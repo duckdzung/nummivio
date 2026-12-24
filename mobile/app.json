@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Nummivio",
+    "slug": "nummivio",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Nummivio dùng Face ID để mở khóa sổ chi tiêu của bạn."
+        }
+      ]
+    ],
+    "ios": {
+      "bundleIdentifier": "app.nummivio.mobile",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "app.nummivio.mobile"
+    }
+  }
+}

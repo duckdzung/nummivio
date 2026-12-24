@@ -1,0 +1,35 @@
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  filelog/backend:
+    include: [/var/log/nummivio/nummivio.log]
+    start_at: end
+    include_file_path: false
+    operators:
+      - type: json_parser
+        parse_from: body
+      - type: move
+        from: attributes.message
+        to: body
+        if: attributes.message != nil
+processors:
+  batch:
+exporters:
+  debug:
+    verbosity: basic
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    logs:
+      receivers: [otlp, filelog/backend]
+      processors: [batch]
+      exporters: [debug]

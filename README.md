@@ -9,7 +9,7 @@ infra/     OpenTelemetry Collector configuration
 docs/      API contract and architecture
 ```
 
-For design and API decisions, see [architecture](docs/architecture.md) and [API contract](docs/api-contract.md).
+For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md).
 
 ## Run locally
 
@@ -38,4 +38,4 @@ npx expo export --platform android --output-dir dist/android
 npx expo export --platform ios --output-dir dist/ios
 ```
 
-Database API integration tests use embedded PostgreSQL. Docker is used for local service startup. Expo bundle export is a build check, not a substitute for testing on physical Android and iOS devices. Never commit real financial data or credentials. No bank integration or actual money transfer is performed by this app.
+Database API integration tests use embedded PostgreSQL. Docker is used for local service startup. Expo bundle export is a build check, not a substitute for testing on physical Android and iOS devices. Never commit real financial data or credentials. JSON backups are not encrypted; store and share them carefully. Budget warnings are shown inside the app; remote push infrastructure is not configured. No bank integration or actual money transfer is performed by this app.

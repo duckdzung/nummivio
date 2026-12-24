@@ -1,0 +1,99 @@
+package com.nummivio.features;
+
+import com.fasterxml.jackson.databind.*;
+import com.nummivio.domain.Entry;
+import java.time.*;
+import java.util.*;
+import java.util.function.Function;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.*;
+
+@Service
+class Backups {
+ private final JdbcTemplate db;
+ private final ObjectMapper json;
+ Backups(JdbcTemplate db,ObjectMapper json){this.db=db;this.json=json.copy().enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES,DeserializationFeature.FAIL_ON_MISSING_CREATOR_PROPERTIES).disable(DeserializationFeature.ACCEPT_FLOAT_AS_INT);}
+ record Wallet(UUID id,String name,String type,Long openingBalance,String icon,Boolean archived){}
+ record Category(UUID id,String name,String type,String icon,UUID parentId,Boolean archived){}
+ record Tag(UUID id,String name){}
+ record Tx(UUID id,String type,Long amount,UUID walletId,UUID toWalletId,UUID categoryId,LocalDate date,String note,UUID clientRequestId,Instant createdAt){}
+ record TxTag(UUID transactionId,UUID tagId){}
+ record Budget(UUID id,UUID categoryId,LocalDate month,Long limit){}
+ record Goal(UUID id,String name,Long targetAmount,LocalDate targetDate,String icon){}
+ record Contribution(UUID id,UUID goalId,Long amount,LocalDate date){}
+ record Rule(UUID id,Entry template,String frequency,LocalDate nextDate,Boolean active,Integer anchorDay){}
+ record Snapshot(Integer version,List<Wallet>wallets,List<Category>categories,List<Tag>tags,List<Tx>transactions,List<TxTag>transactionTags,List<Budget>budgets,List<Goal>goals,List<Contribution>contributions,List<Rule>recurring){}
+ private <T> List<T> rows(UUID user,String select,Class<T> kind){
+  return db.query("select row_to_json(x)::text from ("+select+") x",(r,i)->{
+   try{return json.readValue(r.getString(1),kind);}catch(Exception e){throw new IllegalStateException("Unable to export record",e);}
+  },user);
+ }
+ @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+ public Snapshot snapshot(UUID u){
+  return new Snapshot(1,
+   rows(u,"select id,name,type,opening_balance as \"openingBalance\",icon,archived from wallets where user_id=?",Wallet.class),
+   rows(u,"select id,name,type,icon,parent_id as \"parentId\",archived from categories where user_id=?",Category.class),
+   rows(u,"select id,name from tags where user_id=?",Tag.class),
+   rows(u,"select id,type,amount,wallet_id as \"walletId\",to_wallet_id as \"toWalletId\",category_id as \"categoryId\",date,note,client_request_id as \"clientRequestId\",created_at as \"createdAt\" from transactions where user_id=?",Tx.class),
+   rows(u,"select tt.transaction_id as \"transactionId\",tt.tag_id as \"tagId\" from transaction_tags tt join transactions t on tt.transaction_id=t.id join tags g on tt.tag_id=g.id and g.user_id=t.user_id where t.user_id=?",TxTag.class),
+   rows(u,"select id,category_id as \"categoryId\",month,amount as \"limit\" from budgets where user_id=?",Budget.class),
+   rows(u,"select id,name,target_amount as \"targetAmount\",target_date as \"targetDate\",icon from goals where user_id=?",Goal.class),
+   rows(u,"select c.id,c.goal_id as \"goalId\",c.amount,c.date from contributions c join goals g on c.goal_id=g.id where g.user_id=?",Contribution.class),
+   rows(u,"select id,template,frequency,next_date as \"nextDate\",active,anchor_day as \"anchorDay\" from recurring where user_id=?",Rule.class));
+ }
+ private static IllegalArgumentException invalid(){return new IllegalArgumentException("Invalid backup");}
+ private static <T> T req(T v){if(v==null)throw invalid();return v;}
+ private static String string(String s){if(req(s).isBlank()||s.length()>128)throw invalid();return s;}
+ private static long signed(Long v){long n=req(v);if(n< -Entry.MAX||n>Entry.MAX)throw invalid();return n;}
+ private static long positive(Long v){long n=signed(v);if(n<=0)throw invalid();return n;}
+ private static <T> Map<UUID,UUID> ids(List<T> rows,Function<T,UUID> f){
+  var out=new HashMap<UUID,UUID>();for(T row:req(rows))if(out.put(req(f.apply(req(row))),UUID.randomUUID())!=null)throw invalid();return out;
+ }
+ private static UUID get(Map<UUID,UUID> map,UUID id){return req(map.get(req(id)));}
+ private static UUID opt(Map<UUID,UUID> map,UUID id){return id==null?null:get(map,id);}
+ private static <T> Map<UUID,T> index(List<T> list,Function<T,UUID> key){Map<UUID,T> m=new HashMap<>();list.forEach(x->m.put(key.apply(x),x));return m;}
+ private static Entry remap(Entry e,Map<UUID,UUID>w,Map<UUID,UUID>c,Map<UUID,UUID>t,Map<UUID,Category>categories){
+  req(e);if(e.categoryId()!=null&&!getCategory(categories,e.categoryId()).type().equals(e.type()))throw invalid();
+  return new Entry(e.type(),e.amount(),get(w,e.walletId()),opt(w,e.toWalletId()),opt(c,e.categoryId()),e.date(),e.note(),e.tagIds().stream().map(id->get(t,id)).toList(),null);
+ }
+ private static Category getCategory(Map<UUID,Category> cs,UUID id){return req(cs.get(req(id)));}
+ @Transactional(isolation=Isolation.SERIALIZABLE)
+ public void restore(UUID u,JsonNode tree){
+  Snapshot s;
+  try{s=json.treeToValue(tree,Snapshot.class);}catch(Exception e){throw invalid();}
+  if(s==null||!Integer.valueOf(1).equals(s.version()))throw invalid();
+  var w=ids(s.wallets(),Wallet::id);var c=ids(s.categories(),Category::id);var t=ids(s.tags(),Tag::id);var tx=ids(s.transactions(),Tx::id);
+  var b=ids(s.budgets(),Budget::id);var g=ids(s.goals(),Goal::id);var co=ids(s.contributions(),Contribution::id);var r=ids(s.recurring(),Rule::id);
+  req(s.transactionTags());
+  var cs=index(s.categories(),Category::id);
+  for(Category category:s.categories()){
+   var seen=new HashSet<UUID>();Category cursor=category;
+   while(cursor!=null){if(!seen.add(cursor.id())||!req(cursor.type()).equals(category.type()))throw invalid();cursor=cursor.parentId()==null?null:getCategory(cs,cursor.parentId());}
+  }
+  // Account lock serializes replacement and prevents deletion during restoration.
+  if(db.queryForList("select id from users where id=? for update",u).isEmpty())throw invalid();
+  for(String table:List.of("recurring","budgets","goals","transactions","tags","categories","wallets"))
+   db.update("delete from "+table+" where user_id=?",u);
+  for(Wallet x:s.wallets())db.update("insert into wallets(id,user_id,name,type,opening_balance,icon,archived) values(?,?,?,?,?,?,?)",get(w,x.id()),u,string(x.name()),req(x.type()),signed(x.openingBalance()),x.icon(),req(x.archived()));
+  for(Category x:s.categories())db.update("insert into categories(id,user_id,name,type,icon,archived) values(?,?,?,?,?,?)",get(c,x.id()),u,string(x.name()),req(x.type()),x.icon(),req(x.archived()));
+  for(Category x:s.categories())if(x.parentId()!=null)db.update("update categories set parent_id=? where id=? and user_id=?",get(c,x.parentId()),get(c,x.id()),u);
+  for(Tag x:s.tags())db.update("insert into tags(id,user_id,name) values(?,?,?)",get(t,x.id()),u,string(x.name()));
+  for(Tx x:s.transactions()){
+   Entry e=remap(new Entry(x.type(),x.amount(),x.walletId(),x.toWalletId(),x.categoryId(),x.date(),x.note(),List.of(),null),w,c,t,cs);
+   db.update("insert into transactions(id,user_id,type,amount,wallet_id,to_wallet_id,category_id,date,note,client_request_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",get(tx,x.id()),u,e.type(),e.amount(),e.walletId(),e.toWalletId(),e.categoryId(),e.date(),e.note(),x.clientRequestId(),OffsetDateTime.ofInstant(req(x.createdAt()),ZoneOffset.UTC));
+  }
+  for(TxTag x:s.transactionTags())db.update("insert into transaction_tags(transaction_id,tag_id) values(?,?)",get(tx,req(x).transactionId()),get(t,x.tagId()));
+  for(Budget x:s.budgets()){
+   if(req(x.month()).getDayOfMonth()!=1||!"EXPENSE".equals(getCategory(cs,x.categoryId()).type()))throw invalid();
+   db.update("insert into budgets(id,user_id,category_id,month,amount) values(?,?,?,?,?)",get(b,x.id()),u,get(c,x.categoryId()),x.month(),positive(x.limit()));
+  }
+  for(Goal x:s.goals())db.update("insert into goals(id,user_id,name,target_amount,target_date,icon) values(?,?,?,?,?,?)",get(g,x.id()),u,string(x.name()),positive(x.targetAmount()),req(x.targetDate()),req(x.icon()));
+  for(Contribution x:s.contributions())db.update("insert into contributions(id,goal_id,amount,date) values(?,?,?,?)",get(co,x.id()),get(g,x.goalId()),positive(x.amount()),req(x.date()));
+  for(Rule x:s.recurring()){
+   var e=remap(x.template(),w,c,t,cs);
+   String encoded;try{encoded=json.writeValueAsString(e);}catch(Exception ex){throw invalid();}
+   db.update("insert into recurring(id,user_id,template,frequency,next_date,active,anchor_day) values(?,?,?::jsonb,?,?,?,?)",get(r,x.id()),u,encoded,Recurrence.Frequency.valueOf(req(x.frequency())).name(),req(x.nextDate()),req(x.active()),req(x.anchorDay()));
+  }
+ }
+}

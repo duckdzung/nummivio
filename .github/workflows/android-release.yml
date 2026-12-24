@@ -66,12 +66,14 @@ jobs:
           node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync("app.json","utf8")); a.expo.version=process.env.VERSION.split("-")[0]; a.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER); fs.writeFileSync("app.json", JSON.stringify(a,null,2)+"\n")'
           npx expo prebuild --platform android --no-install --non-interactive
           chmod +x android/gradlew
-      - name: Install Android SDK components
-        shell: bash
+      - name: Set up Android SDK and install build components
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006'
+      - name: Check SDK tools
         run: |
-          set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;27.1.12297006"
+          command -v sdkmanager
+          test -x "${ANDROID_HOME}/build-tools/36.0.0/apksigner"
       - name: Assemble signed test APK (embedded JS, no Metro)
         working-directory: mobile/android
         run: ./gradlew :app:assembleRelease --no-daemon --stacktrace

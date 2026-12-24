@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { View, Text, Pressable, Alert, ActivityIndicator } from "react-native";
+import { View, Text, Pressable, Alert, BackHandler } from "react-native";
 import Svg, { Circle, Polyline } from "react-native-svg";
 import * as Crypto from "expo-crypto";
 import { ApiClient } from "../api";
@@ -13,8 +13,11 @@ import {
   Choices,
   vnd,
   localDate,
+  Money,
+  SectionLabel,
 } from "../components";
 import { useTheme } from "../theme";
+import { Wordmark, Icon, IconBadge, Illustration, Contours, StateArt, BrandLoading, walletIcon, categoryIcon } from "../brand";
 type W = {
   id: string;
   name: string;
@@ -117,7 +120,7 @@ export function Auth({ api }: { api: ApiClient }) {
   if (recovery !== "off")
     return (
       <Page>
-        <Muted>NUMMIVIO / TÀI KHOẢN</Muted>
+        <Wordmark/>
         <Title>Đặt lại mật khẩu</Title>
         {recovery === "email" ? (
           <Field
@@ -159,7 +162,7 @@ export function Auth({ api }: { api: ApiClient }) {
           onPress={recover}
         />
         <Btn
-          title="Trở về đăng nhập"
+          title="Trở về đăng nhập" icon="back" secondary
           disabled={busy}
           onPress={() => {
             setRecovery("off");
@@ -187,11 +190,15 @@ export function Auth({ api }: { api: ApiClient }) {
   }
   return (
     <Page>
-      <Muted>SỔ THU CHI CÁ NHÂN</Muted>
-      <Title>Nummivio.</Title>
-      <Text style={{ fontSize: 23, marginBottom: 24, color: c.text }}>
-        Hiểu từng khoản, nhẹ đầu mỗi ngày.
-      </Text>
+      <Wordmark/>
+      <View style={{backgroundColor:c.surface,borderRadius:24,overflow:"hidden",alignItems:"center",padding:12,gap:4}}>
+        <Contours/>
+        <Illustration name="onboarding" width={226}/>
+        <Text style={{fontWeight:"700",fontSize:21,letterSpacing:-.5,color:c.text,textAlign:"center"}}>Hiểu từng khoản, nhẹ đầu mỗi ngày.</Text>
+        <Text style={{fontSize:13,color:c.muted,marginBottom:8}}>Money, made clear.</Text>
+      </View>
+      <Btn title="Xem thử với dữ liệu mẫu" icon="spark" disabled={busy} onPress={()=>api.startDemo()} />
+      <Text style={{fontSize:12,lineHeight:17,color:c.muted,textAlign:"center"}}>Không cần tài khoản hay máy chủ. Chỉ dùng dữ liệu mẫu, tự mất khi thoát.</Text>
       <Title>{reg ? "Tạo tài khoản" : "Chào bạn"}</Title>
       {reg && <Field label="Tên của bạn" value={name} onChangeText={N} />}
       <Field
@@ -211,7 +218,7 @@ export function Auth({ api }: { api: ApiClient }) {
       />
       {!reg && (
         <Btn
-          title="Quên mật khẩu?"
+          title="Quên mật khẩu?" secondary icon="key"
           onPress={() => {
             setRecovery("email");
             X("");
@@ -256,11 +263,13 @@ export function Core({
   start,
   onExitForm,
   goSettings,
+  registerGuard,
 }: {
   api: ApiClient;
   start: "home" | "wallets" | "form";
   onExitForm: () => void;
   goSettings: () => void;
+  registerGuard?: (guard:((go:()=>void)=>void)|null)=>void;
 }) {
   const c = useTheme();
   const [stack, stackSet] = useState<Route[]>([{ name: start }]),
@@ -343,12 +352,13 @@ export function Core({
   const wallet = (id?: string) => wm.find((w) => w.id === id)?.name || "Ví";
   const cat = (t: T) =>
     cs.find((z) => z.id === t.categoryId)?.name || label(t.type);
-  function rows(a: T[]) {
+  function rows(a: T[], searching=false) {
     return a.length ? (
       a.map((t) => (
         <Pressable
           key={t.id}
           accessibilityRole="button"
+          accessibilityLabel={cat(t)+" · "+t.date+" · "+amt(t)}
           onPress={() => push({ name: "detail", t })}
           style={{
             paddingVertical: 13,
@@ -356,11 +366,12 @@ export function Core({
             borderColor: c.border,
             flexDirection: "row",
             justifyContent: "space-between",
-            gap: 8,
+            alignItems: "center",
+            gap: 10,
           }}
         >
-          <View style={{ width: 32, alignItems: "center", justifyContent: "center" }}>
-            <Text style={{ fontSize: 25 }}>{cs.find((x) => x.id === t.categoryId)?.icon || (t.type === "TRANSFER" ? "↔" : "💰")}</Text>
+          <View style={{ width: 40,height:40,borderRadius:14,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}>
+            <Icon name={categoryIcon(cat(t),t.type,cs.find(x=>x.id===t.categoryId)?.icon)} size={22}/>
           </View>
           <View style={{ flex: 1 }}>
             <Text style={{ fontSize: 17, color: c.text }}>{cat(t)}</Text>
@@ -368,22 +379,23 @@ export function Core({
               {t.date} · {t.note || wallet(t.walletId)}
             </Muted>
           </View>
-          <Text style={{ fontSize: 16, color: c.ink }}>{amt(t)}</Text>
+          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{ fontSize: 16,fontWeight:"700",fontVariant:["tabular-nums"],maxWidth:"44%",color:c.ink }}>{amt(t)}</Text>
         </Pressable>
       ))
     ) : (
-      <Muted>Chưa có giao dịch.</Muted>
+      <StateArt name={searching?"search-empty":"transaction-empty"} title={searching?"Không tìm thấy giao dịch":"Chưa có giao dịch"} description={searching?"Thử từ khóa hoặc bộ lọc khác.":"Những khoản thu chi mới sẽ xuất hiện ở đây."} compact/>
     );
   }
   if (busy)
     return (
       <Page>
-        <ActivityIndicator accessibilityLabel="Đang tải" />
+        <BrandLoading/>
       </Page>
     );
   if (err)
     return (
       <Page>
+        <StateArt name={/network|fetch|kết nối/i.test(err)?"offline":"error"} title="Chưa tải được dữ liệu" description="Kiểm tra kết nối hoặc thử lại."/>
         <ErrorLine s={err} />
         <Btn title="Thử lại" onPress={() => F((x) => x + 1)} />
       </Page>
@@ -397,8 +409,8 @@ export function Core({
         cats={cs}
         tags={tags}
         route={r}
+        registerGuard={registerGuard}
         back={start === "form" && stack.length === 1 ? onExitForm : back}
-        createWallet={() => push({ name: "walletForm" })}
         saved={() => changed({ name: "home" })}
       />
     );
@@ -406,14 +418,17 @@ export function Core({
     return (
       <WalletForm api={api} wallet={r.w} back={back} saved={() => changed()} />
     );
-  const previous = <Btn title="‹ Quay lại" onPress={back} />;
+  const previous = <Row><Btn title="Quay lại" icon="back" secondary onPress={back} /></Row>;
   if (r.name === "detail" && r.t) {
     const t = r.t;
     return (
       <Page>
         {previous}
-        <Muted>{label(t.type)}</Muted>
-        <Title>{amt(t)}</Title>
+        <View style={{padding:20,borderRadius:22,backgroundColor:c.highlight,gap:8}}>
+          <IconBadge name={categoryIcon(cat(t),t.type,cs.find(x=>x.id===t.categoryId)?.icon)} size={44}/>
+          <Muted>{label(t.type)}</Muted>
+          <Text accessibilityRole="header" adjustsFontSizeToFit numberOfLines={1} style={{fontSize:34,letterSpacing:-1,fontWeight:"700",fontVariant:["tabular-nums"],color:c.ink}}>{amt(t)}</Text>
+        </View>
         <Text style={{ color: c.text }}>
           {cat(t)} · {t.date}
         </Text>
@@ -430,10 +445,10 @@ export function Core({
         </Muted>
         <Btn
           primary
-          title="Sửa giao dịch"
+          title="Sửa giao dịch" icon="edit"
           onPress={() => push({ name: "form", t })}
         />
-        <Btn title="Xóa giao dịch" onPress={() => remove(t)} />
+        <Btn title="Xóa giao dịch" icon="trash" danger onPress={() => remove(t)} />
       </Page>
     );
   }
@@ -443,20 +458,13 @@ export function Core({
         <Muted>TÀI SẢN</Muted>
         <Title>Ví của tôi</Title>
         <Muted>Tổng số dư hiện tại · gồm cả ví lưu trữ</Muted>
-        <Title>{vnd(wm.reduce((a, w) => a + w.balance, 0))}</Title>
-        <Btn title="＋ Tạo ví" onPress={() => push({ name: "walletForm" })} />
-        {wm.map((w) => (
-          <Btn
-            key={w.id}
-            title={
-              w.name +
-              " · " +
-              vnd(w.balance) +
-              (w.archived ? " · Đã lưu trữ" : "")
-            }
-            onPress={() => push({ name: "wallet", w })}
-          />
-        ))}
+        <View style={{backgroundColor:c.highlight,borderRadius:22,padding:18,gap:6,overflow:"hidden"}}><Contours/><Icon name="wallet" size={26}/><Money value={wm.reduce((a,w)=>a+w.balance,0)}/></View>
+        <Btn title="Tạo ví" icon="plus" onPress={() => push({ name: "walletForm" })} />
+        {wm.length===0&&<StateArt name="wallet-empty" title="Bắt đầu với một chiếc ví" description="Theo dõi số dư và từng khoản chi ở cùng một nơi."/>}
+        {wm.map(w=><Pressable key={w.id} accessibilityRole="button" onPress={()=>push({name:"wallet",w})} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:10,borderBottomWidth:1,borderColor:c.border}}>
+          <View style={{width:48,height:48,borderRadius:16,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name={walletIcon(w.type)} size={25}/></View>
+          <View style={{flex:1}}><Text style={{fontSize:17,fontWeight:"600",color:c.ink}}>{w.name}</Text><Muted>{w.archived?"Đã lưu trữ":wt.find(t=>t[0]===w.type)?.[1]||w.type}</Muted></View><Text style={{color:c.ink,fontSize:16,fontWeight:"600"}}>{vnd(w.balance)}</Text><Icon name="next" size={16}/>
+        </Pressable>)}
       </Page>
     );
   if (r.name === "wallet" && r.w) {
@@ -465,13 +473,16 @@ export function Core({
       <Page>
         {previous}
         <Title>{w.name}</Title>
-        <Muted>Số dư hiện tại</Muted>
-        <Title>{vnd(w.balance)}</Title>
+        <View style={{padding:20,borderRadius:22,backgroundColor:c.highlight,gap:8,overflow:"hidden"}}>
+          <Contours/><IconBadge name={walletIcon(w.type)} size={46}/>
+          <Muted>Số dư hiện tại</Muted><Money value={w.balance}/>
+          {w.archived&&<Text style={{fontSize:12,color:c.ink}}>Đã lưu trữ</Text>}
+        </View>
         <Row>
-          <Btn title="Sửa ví" onPress={() => push({ name: "walletForm", w })} />
+          <Btn title="Sửa ví" icon="edit" onPress={() => push({ name: "walletForm", w })} />
           {!w.archived && (
             <Btn
-              title="Điều chỉnh số dư"
+              title="Điều chỉnh số dư" icon="adjustment"
               onPress={() => push({ name: "form", w, kind: "ADJUSTMENT" })}
             />
           )}
@@ -534,7 +545,7 @@ export function Core({
           value={walletFilter}
           change={WF}
         />
-        {rows(items)}
+        {rows(items,!!(query||filter||walletFilter))}
       </Page>
     );
   }
@@ -550,33 +561,26 @@ export function Core({
     monthTs = ts.filter((t) => t.date >= from && t.date <= to);
   return (
     <Page>
-      <Row>
-        <Muted>NUMMIVIO / SỔ CHI TIÊU</Muted>
-        <Btn title="Cá nhân" onPress={goSettings} />
-      </Row>
-      <Row>
-        <Btn
-          title="‹"
-          onPress={() => {
-            O((x) => x - 1);
-            D(0);
-          }}
-        />
-        <Text style={{ color: c.text }}>
-          Tháng {first.getMonth() + 1}/{first.getFullYear()}
-        </Text>
-        <Btn
-          title="›"
-          disabled={offset >= 0}
-          onPress={() => {
-            O((x) => x + 1);
-            D(0);
-          }}
-        />
-      </Row>
-      <View style={{ alignItems: "center", paddingVertical: 14, gap: 6 }}>
-        <Muted>Đã chi trong tháng</Muted>
-        <Text accessibilityRole="header" adjustsFontSizeToFit numberOfLines={1} style={{ fontSize: 42, letterSpacing: -2, fontWeight: "600", color: c.text }}>{vnd(s?.expense || 0)}</Text>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+        <Wordmark size={25}/>
+        <Pressable accessibilityRole="button" accessibilityLabel="Cá nhân và cài đặt" onPress={goSettings} style={{width:44,height:44,borderRadius:22,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name="profile" size={23}/></Pressable>
+      </View>
+      <View style={{padding:20,gap:9,backgroundColor:c.highlight,borderRadius:24,overflow:"hidden"}}>
+        <Contours/>
+        <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+          <Text style={{fontSize:14,fontWeight:"600",color:c.ink}}>Tổng số dư hiện tại</Text><Icon name="wallet" size={22}/>
+        </View>
+        <Money value={wm.reduce((sum,w)=>sum+w.balance,0)} size={40}/>
+        <Text style={{fontSize:12,color:c.ink}}>Bao gồm cả ví đã lưu trữ</Text>
+      </View>
+      <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
+        <View style={{flex:1}}><Text style={{fontSize:19,fontWeight:"700",color:c.ink}}>Chi tiêu</Text><Muted>Theo từng ngày</Muted></View>
+        <Money value={s?.expense||0} size={21}/>
+      </View>
+      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Tháng trước" onPress={()=>{O(x=>x-1);D(0)}} style={{minHeight:44,minWidth:44,borderRadius:14,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name="back" size={20}/></Pressable>
+        <View style={{flexDirection:"row",alignItems:"center",gap:7}}><Icon name="calendar" size={18}/><Text style={{color:c.ink,fontWeight:"600"}}>Tháng {first.getMonth()+1}/{first.getFullYear()}</Text></View>
+        <Pressable disabled={offset>=0} accessibilityRole="button" accessibilityLabel="Tháng sau" accessibilityState={{disabled:offset>=0}} onPress={()=>{O(x=>x+1);D(0)}} style={{minHeight:44,minWidth:44,borderRadius:14,backgroundColor:c.surface,alignItems:"center",justifyContent:"center",opacity:offset>=0?.4:1}}><Icon name="next" size={20}/></Pressable>
       </View>
       {wm.filter((w) => !w.archived).length === 0 && (
         <Btn
@@ -588,11 +592,12 @@ export function Core({
       <View
         accessible
         accessibilityLabel="Biểu đồ chi theo ngày; chọn ngày bằng hai nút bên dưới"
+        style={{backgroundColor:c.surface,borderRadius:18,paddingHorizontal:8,paddingVertical:10}}
       >
         <Svg
           width="100%"
-          height={100}
-          viewBox="0 0 300 94"
+          height={108}
+          viewBox="0 0 300 100"
           preserveAspectRatio="none"
         >
           <Polyline
@@ -602,18 +607,18 @@ export function Core({
             points={data
               .map(
                 (v, i) =>
-                  (i * 296) / Math.max(1, n - 1) +
-                  2 +
+                  (i * 280) / Math.max(1, n - 1) +
+                  10 +
                   "," +
-                  (90 - (v / max) * 84),
+                  (90 - (v / max) * 78),
               )
               .join(" ")}
           />
           <Circle
-            cx={(day * 296) / Math.max(1, n - 1) + 2}
-            cy={90 - ((data[day] || 0) / max) * 84}
-            r={4}
-            fill={c.bg}
+            cx={(Math.min(day,n-1)*280)/Math.max(1,n-1)+10}
+            cy={90 - ((data[day] || 0) / max) * 78}
+            r={5}
+            fill={c.highlight}
             stroke={c.ink}
             strokeWidth={2}
           />
@@ -621,7 +626,7 @@ export function Core({
       </View>
       <Row>
         <Btn
-          title="‹ Ngày"
+          title="Ngày trước" icon="back" secondary
           disabled={day === 0}
           onPress={() => D((i) => i - 1)}
         />
@@ -629,15 +634,15 @@ export function Core({
           {day + 1}/{first.getMonth() + 1} · {vnd(data[day] || 0)}
         </Text>
         <Btn
-          title="Ngày ›"
+          title="Ngày sau" icon="next" secondary
           disabled={day >= n - 1}
           onPress={() => D((i) => i + 1)}
         />
       </Row>
-      <Muted>GIAO DỊCH GẦN ĐÂY</Muted>
+      <SectionLabel>GIAO DỊCH GẦN ĐÂY</SectionLabel>
       {rows(monthTs.slice(0, 5))}
       <Btn
-        title="Xem tất cả giao dịch"
+        title="Xem tất cả giao dịch" icon="receipt" secondary
         onPress={() => push({ name: "list" })}
       />
     </Page>
@@ -652,7 +657,7 @@ function WalletForm({
   api: ApiClient;
   wallet?: W;
   back: () => void;
-  saved: () => void;
+  saved: (created?: W) => void;
 }) {
   const [name, N] = useState(w?.name || ""),
     [type, K] = useState(w?.type || "CASH"),
@@ -669,11 +674,12 @@ function WalletForm({
         (!/^-?\d+$/.test(amount) || !Number.isSafeInteger(Number(amount)))
       )
         throw Error("Số dư phải là số nguyên VND.");
-      const body = { name: name.trim(), type, icon: w?.icon || "wallet" };
-      if (w) await api.patch("/wallets/" + w.id, body);
-      else
-        await api.post("/wallets", { ...body, openingBalance: Number(amount) });
-      saved();
+      const body = { name: name.trim(), type, icon: w?.icon || walletIcon(type) };
+      if (w) {await api.patch("/wallets/" + w.id,body);saved();}
+      else {
+        const created=await api.post<W>("/wallets",{...body,openingBalance:Number(amount)});
+        saved(created);
+      }
     } catch (e) {
       X((e as Error).message);
     } finally {
@@ -682,10 +688,10 @@ function WalletForm({
   }
   return (
     <Page>
-      <Btn title="‹ Quay lại" onPress={back} />
-      <Title>{w ? "Sửa ví" : "Ví mới"}</Title>
+      <Row><Btn title="Quay lại" icon="back" secondary onPress={back}/></Row>
+      <Title>{w?"Sửa ví":"Ví mới"}</Title><IconBadge name={walletIcon(type)} size={56} highlight/>
       <Field label="Tên ví" value={name} onChangeText={N} />
-      <Choices items={wt} value={type} change={K} />
+      <Choices items={wt} value={type} change={K} iconFor={walletIcon}/>
       {!w && (
         <Field
           label="Số dư ban đầu (₫)"
@@ -695,7 +701,7 @@ function WalletForm({
         />
       )}
       <ErrorLine s={err} />
-      <Btn primary title="Lưu ví" disabled={busy} onPress={save} />
+      <Btn primary title="Lưu ví" icon="check" disabled={busy} onPress={save} />
     </Page>
   );
 }
@@ -707,7 +713,7 @@ function TxForm({
   route,
   back,
   saved,
-  createWallet,
+  registerGuard,
 }: {
   api: ApiClient;
   w: W[];
@@ -716,10 +722,14 @@ function TxForm({
   route: Route;
   back: () => void;
   saved: () => void;
-  createWallet: () => void;
+  registerGuard?: (guard:((go:()=>void)=>void)|null)=>void;
 }) {
+  const [newWallets,setNewWallets]=useState<W[]>([]);
+  const [newCats,setNewCats]=useState<C[]>([]);
+  const [creatingWallet,setCreatingWallet]=useState(false);
+  const [details,setDetails]=useState(!!route.t);
   const old = route.t,
-    active = w.filter(
+    active = [...w,...newWallets].filter(
       (w) => !w.archived || w.id === old?.walletId || w.id === old?.toWalletId,
     );
   const [kind, K] = useState(old?.type || route.kind || "EXPENSE"),
@@ -733,10 +743,32 @@ function TxForm({
     [busy, B] = useState(false),
     [err, X] = useState(""),
     [rid] = useState(() => Crypto.randomUUID());
-  const byKind = cats.filter(
+  const byKind = [...cats,...newCats].filter(
       (c) => c.type === kind && (!c.archived || c.id === old?.categoryId),
     ),
     normal = ["INCOME", "EXPENSE"].includes(kind);
+  const dirty=amount!==(old?String(old.amount):"")||note!==(old?.note||"")||date!==(old?.date||localDate())||kind!==(old?.type||route.kind||"EXPENSE")||source!==(old?.walletId||route.w?.id||w.find(x=>!x.archived)?.id||"")||dest!==(old?.toWalletId||"")||cat!==(old?.categoryId||"")||ids.join(",")!==(old?.tagIds||[]).join(",");
+  function leave(){
+    if(busy)return;
+    if(creatingWallet){setCreatingWallet(false);return;}
+    if(!dirty){back();return;}
+    Alert.alert("Bỏ thay đổi chưa lưu?","Giao dịch chưa được ghi vào sổ.",[{text:"Tiếp tục sửa",style:"cancel"},{text:"Bỏ thay đổi",style:"destructive",onPress:back}]);
+  }
+  useEffect(()=>{const sub=BackHandler.addEventListener("hardwareBackPress",()=>{leave();return true;});return()=>sub.remove();});
+  useEffect(()=>{
+    registerGuard?.(go=>{
+      if(busy)return;
+      if(!dirty&&!creatingWallet){go();return;}
+      Alert.alert("Bỏ thay đổi chưa lưu?","Giao dịch chưa được ghi vào sổ.",[{text:"Tiếp tục sửa",style:"cancel"},{text:"Rời màn hình",style:"destructive",onPress:go}]);
+    });
+    return ()=>registerGuard?.(null);
+  },[registerGuard,dirty,busy,creatingWallet]);
+  async function createCategory(name:string){
+    if(busy)return;
+    B(true);X("");
+    try{const created=await api.post<C>("/categories",{name,type:kind,icon:categoryIcon(name,kind)});setNewCats(xs=>[...xs,created]);C(created.id);}
+    catch(e){X((e as Error).message);}finally{B(false);}
+  }
   async function submit() {
     B(true);
     X("");
@@ -774,12 +806,17 @@ function TxForm({
       B(false);
     }
   }
+  if(creatingWallet)return <WalletForm api={api} back={()=>setCreatingWallet(false)} saved={created=>{
+    if(created){setNewWallets(xs=>[...xs,created]);if(!source)W(created.id);else if(kind==="TRANSFER"&&!dest)T(created.id);}
+    setCreatingWallet(false);
+  }}/>;
   return (
     <Page>
-      <Btn title="‹ Quay lại" onPress={back} />
-      <Title>{old ? "Sửa giao dịch" : "Ghi giao dịch"}</Title>
+      <Row><Btn title="Quay lại" icon="back" secondary onPress={leave}/></Row>
+      <Title>{old?"Sửa giao dịch":"Ghi giao dịch"}</Title>
       <Choices
         items={types}
+        iconFor={k=>categoryIcon("",k)}
         value={kind}
         change={(k) => {
           K(k);
@@ -787,12 +824,15 @@ function TxForm({
           X("");
         }}
       />
+      {kind==="TRANSFER"&&<Muted>Chuyển giữa hai ví, không tính vào tổng thu/chi.</Muted>}
+      {kind==="ADJUSTMENT"&&<Muted>Nhập chênh lệch dương hoặc âm để điều chỉnh số dư ví.</Muted>}
       <Field
         label={kind === "ADJUSTMENT" ? "Chênh lệch (+/− ₫)" : "Số tiền (₫)"}
         keyboardType={
           kind === "ADJUSTMENT" ? "numbers-and-punctuation" : "number-pad"
         }
-        autoFocus={!old}
+        autoFocus={!old&&active.length>0}
+        style={{fontSize:28,fontWeight:"700",fontVariant:["tabular-nums"],minHeight:68}}
         value={amount}
         onChangeText={A}
       />
@@ -802,11 +842,12 @@ function TxForm({
       <Muted>{kind === "TRANSFER" ? "Từ ví" : "Ví"}</Muted>
       <Choices
         items={active.map((w) => [w.id, w.name])}
+        iconFor={id=>walletIcon(active.find(w=>w.id===id)?.type||"OTHER")}
         value={source}
-        change={W}
+        change={id=>{W(id);if(id===dest)T("");}}
       />
       {(!active.length || (kind === "TRANSFER" && active.length < 2)) && (
-        <Btn title="＋ Tạo ví" onPress={createWallet} />
+        <Btn title="Tạo ví" icon="plus" onPress={()=>setCreatingWallet(true)} />
       )}
       {kind === "TRANSFER" && (
         <>
@@ -815,6 +856,7 @@ function TxForm({
             items={active
               .filter((w) => w.id !== source)
               .map((w) => [w.id, w.name])}
+            iconFor={id=>walletIcon(active.find(w=>w.id===id)?.type||"OTHER")}
             value={dest}
             change={T}
           />
@@ -825,16 +867,18 @@ function TxForm({
           <Muted>Danh mục</Muted>
           <Choices
             items={byKind.map((c) => [c.id, c.name])}
+            iconFor={id=>{const item=byKind.find(c=>c.id===id);return categoryIcon(item?.name||"",kind,item?.icon);}}
             value={cat}
             change={C}
           />
-          {!byKind.length && (
-            <Muted>Tạo danh mục trong Cá nhân → Danh mục.</Muted>
-          )}
+          {!byKind.length&&<View style={{gap:8}}><Muted>Chưa có danh mục {kind==="INCOME"?"thu":"chi"}. Tạo nhanh để ghi khoản này.</Muted>
+            <Row>{(kind==="INCOME"?["Lương","Thu nhập khác"]:["Ăn uống","Di chuyển","Chi khác"]).map(name=><Btn key={name} title={"Tạo "+name} icon="plus" disabled={busy} onPress={()=>void createCategory(name)}/>)}</Row>
+          </View>}
         </>
       )}
-      <Field label="Ngày (YYYY-MM-DD)" value={date} onChangeText={D} />
-      <Field label="Ghi chú (tùy chọn)" value={note} onChangeText={N} />
+      <Btn title={details?"Ẩn chi tiết":"Chi tiết · ngày, ghi chú, nhãn"} icon={details?"chevron-up":"chevron-down"} secondary onPress={()=>setDetails(v=>!v)}/>
+      {details&&<><Field label="Ngày (YYYY-MM-DD)" value={date} onChangeText={D}/>
+      <Field label="Ghi chú (tùy chọn)" value={note} onChangeText={N}/>
       {tags.length > 0 && (
         <>
           <Muted>Thẻ</Muted>
@@ -842,8 +886,9 @@ function TxForm({
             {tags.map((g) => (
               <Btn
                 key={g.id}
-                title={"#" + g.name}
-                primary={ids.includes(g.id)}
+                title={g.name}
+                icon="tag"
+                selected={ids.includes(g.id)}
                 onPress={() =>
                   I((a) =>
                     a.includes(g.id)
@@ -856,9 +901,10 @@ function TxForm({
           </Row>
         </>
       )}
+      </>}
       <ErrorLine s={err} />
       <Btn
-        primary
+        primary icon="check"
         title={
           busy ? "Đang lưu…" : "Lưu " + label(kind).toLocaleLowerCase("vi")
         }

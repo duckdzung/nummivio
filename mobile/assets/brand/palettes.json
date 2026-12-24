@@ -1,0 +1,24 @@
+{
+  "light": {
+    "ink": "#171B17",
+    "paper": "#FAF9F5",
+    "surface": "#F0F1E9",
+    "soft": "#E6E9DC",
+    "accent": "#D9E5B6",
+    "dot": "#A7B85D",
+    "sub": "#73786B",
+    "line": "#C6CBBA",
+    "none": "none"
+  },
+  "dark": {
+    "ink": "#F3F3EE",
+    "paper": "#10110F",
+    "surface": "#1D1E1B",
+    "soft": "#30362C",
+    "accent": "#44573B",
+    "dot": "#BDCFA0",
+    "sub": "#ABB4A3",
+    "line": "#434C3D",
+    "none": "none"
+  }
+}

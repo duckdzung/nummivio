@@ -30,5 +30,6 @@ jobs:
           node-version: '22'
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: npm run test:demo --if-present
       - run: npx expo export --platform android --output-dir dist/android
       - run: npx expo export --platform ios --output-dir dist/ios

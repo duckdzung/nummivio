@@ -63,6 +63,7 @@ jobs:
           set -euo pipefail
           npm ci
           npx tsc --noEmit
+          npm run test:demo --if-present
           node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync("app.json","utf8")); a.expo.version=process.env.VERSION.split("-")[0]; a.expo.android.versionCode=Number(process.env.GITHUB_RUN_NUMBER); fs.writeFileSync("app.json", JSON.stringify(a,null,2)+"\n")'
           npx expo prebuild --platform android --no-install --non-interactive
           chmod +x android/gradlew
@@ -107,6 +108,11 @@ jobs:
           Backend: configure repository variable EXPO_PUBLIC_API_URL with an accessible HTTPS backend before creating a release for a physical device. Without it, the app uses its local-development URL and cannot reach a remote server.
           SHA-256 checksum is included.
           EOF
+          if [ -f mobile/src/demo.ts ]; then
+            cat >> release-notes.md <<'DEMO'
+          Offline trial: choose “Xem thử với dữ liệu mẫu” from the sign-in screen. Sample data and edits stay in an isolated in-memory demo; exiting or restarting resets it. Live account use still needs the backend.
+          DEMO
+          fi
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --repo "$GITHUB_REPOSITORY" --clobber
           else

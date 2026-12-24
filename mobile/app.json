@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nummivio",
     "slug": "nummivio",
-    "version": "1.0.0",
+    "version": "0.1.1",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": [
@@ -16,10 +16,44 @@
     ],
     "ios": {
       "bundleIdentifier": "app.nummivio.mobile",
-      "supportsTablet": false
+      "supportsTablet": false,
+      "splash": {
+        "image": "./assets/brand/splash.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#FAF9F5",
+        "dark": {
+          "image": "./assets/brand/splash-dark.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#10110F"
+        }
+      },
+      "buildNumber": "2"
     },
     "android": {
-      "package": "app.nummivio.mobile"
-    }
+      "package": "app.nummivio.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/brand/adaptive-foreground.png",
+        "backgroundColor": "#171B17",
+        "monochromeImage": "./assets/brand/adaptive-monochrome.png"
+      },
+      "splash": {
+        "image": "./assets/brand/splash.png",
+        "resizeMode": "contain",
+        "backgroundColor": "#FAF9F5",
+        "dark": {
+          "image": "./assets/brand/splash-dark.png",
+          "resizeMode": "contain",
+          "backgroundColor": "#10110F"
+        }
+      },
+      "versionCode": 2
+    },
+    "icon": "./assets/brand/icon.png",
+    "splash": {
+      "image": "./assets/brand/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FAF9F5"
+    },
+    "primaryColor": "#44573B"
   }
 }

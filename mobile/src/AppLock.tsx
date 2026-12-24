@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useRef } from "react";
-import { AppState, Alert, ActivityIndicator } from "react-native";
+import { AppState, Alert } from "react-native";
 import * as Local from "expo-local-authentication";
 import * as Store from "expo-secure-store";
-import { Page, Title, Muted, Btn } from "./components";
+import { Page, Btn } from "./components";
+import { BrandLoading, StateArt, Wordmark } from "./brand";
 const ask = () =>
   Local.authenticateAsync({
     promptMessage: "Mở khóa Nummivio",
@@ -87,20 +88,19 @@ export function AppLock({
       B(false);
     }
   }
-  if (!ready) return <ActivityIndicator />;
+  if (!ready) return <BrandLoading />;
   if (locked && enabled)
     return (
       <Page>
-        <Muted>NUMMIVIO / RIÊNG TƯ</Muted>
-        <Title>Sổ đang khóa</Title>
-        <Muted>Xác thực trên thiết bị để xem dữ liệu của bạn.</Muted>
+        <Wordmark/>
+        <StateArt name="secure" title="Sổ đang khóa" description="Xác thực trên thiết bị để xem dữ liệu của bạn."/>
         <Btn
           primary
-          title="Mở khóa"
+          title="Mở khóa" icon="lock"
           disabled={busy}
           onPress={() => verify(false)}
         />
-        <Btn title="Đăng xuất" onPress={logout} />
+        <Btn title="Đăng xuất" icon="logout" onPress={logout} />
       </Page>
     );
   return (

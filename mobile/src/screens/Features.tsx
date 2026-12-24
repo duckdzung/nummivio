@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Alert, ScrollView, View, Text, Pressable, TextInput, Share, RefreshControl, ActivityIndicator } from 'react-native';
+import { Alert, ScrollView, View, Text, Pressable, TextInput, Share, RefreshControl } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Files from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import {useTheme} from '../theme';
+import {StateArt, BrandLoading, Icon, IconBadge, IconName, Contours, categoryIcon, walletIcon} from '../brand';
+import {Btn, Field as SharedField, Title, Money, Muted} from '../components';
 import type { ApiClient } from '../api';
 type P = {
   api: ApiClient;
@@ -16,7 +18,7 @@ const iso = (d: Date) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, 
 const today = () => iso(new Date());
 function ui() {
   const c = useTheme();
-  return {fg:c.text,bg:c.bg,line:c.line,sub:c.muted};
+  return {...c,fg:c.text,sub:c.muted};
 }
 function T({
   children,
@@ -29,61 +31,30 @@ function T({
   return <Text style={{
     color: c.fg,
     fontSize: large ? 28 : 16,
-    fontWeight: large ? '600' : '400',
+    letterSpacing: large ? -.9 : 0,
+    fontWeight: large ? '700' : '400',
     marginVertical: 4
   }}>{children}</Text>;
 }
-function B({
-  label,
-  go,
-  active = false
-}: {
-  label: string;
-  go: () => void;
-  active?: boolean;
-}) {
-  const c = ui();
-  return <Pressable accessibilityRole="button" accessibilityState={{
-    selected: active
-  }} onPress={go} style={{
-    borderWidth: 1,
-    borderColor: c.fg,
-    backgroundColor: active ? c.fg : c.bg,
-    borderRadius: 24,
-    paddingHorizontal: 14,
-    minHeight: 44,
-    justifyContent: 'center',
-    alignSelf: 'flex-start',
-    marginRight: 6,
-    marginVertical: 3
-  }}><Text style={{
-      color: active ? c.bg : c.fg,
-      fontWeight: '500'
-    }}>{label}</Text></Pressable>;
+function actionIcon(label:string):IconName|undefined {
+  if (/^Lưu|^Ghi nhận/.test(label)) return "check";
+  if (/^Tạo|^Thêm|^Đặt hạn/.test(label)) return "plus";
+  if (/^Sửa|^Đổi/.test(label)) return "edit";
+  if (/^Xóa/.test(label)) return "trash";
+  if (/^Chia sẻ|^Xuất/.test(label)) return "upload";
+  if (/^Mở tệp|^Chọn bản/.test(label)) return "download";
+  if (/^Khôi phục/.test(label)) return "restore";
+  if (/^Lưu trữ/.test(label)) return "archive";
+  if (/^‹/.test(label)) return "back";
+  if (/›$/.test(label)) return "next";
+  if (/^Đăng xuất/.test(label)) return "logout";
+  return undefined;
 }
-function Field({
-  label,
-  value,
-  set,
-  numeric = false,
-  multi = false
-}: {
-  label: string;
-  value: string;
-  set: (s: string) => void;
-  numeric?: boolean;
-  multi?: boolean;
-}) {
-  const c = ui();
-  return <View><Text style={{
-      color: c.sub,
-      marginTop: 10
-    }}>{label}</Text><TextInput accessibilityLabel={label} style={{
-      color: c.fg,
-      borderBottomColor: c.line,
-      borderBottomWidth: 1,
-      minHeight: 44
-    }} value={value} onChangeText={set} multiline={multi} keyboardType={numeric ? 'numeric' : 'default'} autoCapitalize="none" /></View>;
+function B({label,go,active=false,icon}:{label:string;go:()=>void;active?:boolean;icon?:IconName}) {
+  return <View style={{alignSelf:"flex-start",maxWidth:"100%"}}><Btn title={label} onPress={go} selected={active} icon={icon||actionIcon(label)} danger={/^Xóa/.test(label)}/></View>;
+}
+function Field({label,value,set,numeric=false,multi=false}:{label:string;value:string;set:(s:string)=>void;numeric?:boolean;multi?:boolean}) {
+  return <SharedField label={label} value={value} onChangeText={set} multiline={multi} keyboardType={numeric?"numeric":"default"} autoCapitalize="none"/>;
 }
 function Wrap({
   children
@@ -92,7 +63,7 @@ function Wrap({
 }) {
   return <View style={{
     flexDirection: 'row',
-    flexWrap: 'wrap'
+    flexWrap: 'wrap',gap:8
   }}>{children}</View>;
 }
 function Page({
@@ -114,9 +85,9 @@ function Page({
     backgroundColor: c.bg
   }} keyboardShouldPersistTaps="handled" contentContainerStyle={{
     padding: 20,
-    paddingBottom: 100,
-    gap: 8
-  }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} tintColor={c.fg} />}><T large>{title}</T>{busy && <ActivityIndicator color={c.fg} />} {!!error && <View accessibilityLiveRegion="polite"><T>{error}</T><B label="Thử lại" go={load} /></View>}{children}</ScrollView>;
+    paddingBottom: 44,
+    gap: 13
+  }} refreshControl={<RefreshControl refreshing={busy} onRefresh={load} tintColor={c.fg} />}><Title>{title}</Title>{busy && <BrandLoading/>} {!!error && <View accessibilityLiveRegion="polite"><StateArt name={/network|fetch|kết nối/i.test(error)?"offline":"error"} title="Chưa thể hoàn thành" compact/><Text accessibilityRole="alert" style={{color:c.danger}}>{error}</Text><B label="Thử lại" icon="refresh" go={load} /></View>}{children}</ScrollView>;
 }
 function useRemote(fn: () => Promise<void>, deps: any[], changed?: () => void) {
   const [busy, b] = useState(false),
@@ -204,12 +175,15 @@ function Picks({
   value: string;
   set: (s: string) => void;
 }) {
-  return <Wrap>{rows.map(r => <B key={r.id} label={(r.icon || '') + ' ' + r.name} active={value === r.id} go={() => set(r.id)} />)}</Wrap>;
+  const c=useTheme();
+  return <Wrap>{rows.map(r=><Pressable key={r.id} accessibilityRole="button" accessibilityState={{selected:value===r.id}} onPress={()=>set(r.id)} style={{flexDirection:"row",alignItems:"center",gap:6,paddingHorizontal:12,minHeight:44,borderRadius:24,borderWidth:1,borderColor:value===r.id?c.ink:c.border,backgroundColor:value===r.id?c.highlight:c.bg,margin:3}}><Icon name={["CASH","BANK","E_WALLET","SAVINGS","OTHER"].includes(r.type)?walletIcon(r.type):categoryIcon(r.name,r.type,r.icon)} size={18}/><Text style={{color:c.ink,fontWeight:value===r.id?"600":"400"}}>{r.name}</Text></Pressable>)}</Wrap>;
+
 }
 export function BudgetScreen({
   api,
   onChanged
 }: P) {
+  const theme=useTheme();
   const [month, m] = useState(today().slice(0, 7)),
     [tab, t] = useState(false),
     [bs, b] = useState<Row[]>([]),
@@ -222,7 +196,8 @@ export function BudgetScreen({
     [day, d] = useState(today()),
     [gid, h] = useState(''),
     [hist, j] = useState<Row[]>([]),
-    [contrib, v] = useState('');
+    [contrib, v] = useState(''),
+    [editing,setEditing]=useState(false);
   const r = useRemote(async () => {
     let [a, e, f, z] = await Promise.all([list(api, '/budgets?month=' + month), list(api, '/goals'), list(api, '/categories'), gid ? list(api, '/goals/' + gid + '/contributions') : Promise.resolve([])]);
     b(a);
@@ -231,6 +206,7 @@ export function BudgetScreen({
     j(z);
   }, [api, month, gid], onChanged);
   function reset() {
+    setEditing(false);
     i('');
     k('');
     s('');
@@ -238,16 +214,19 @@ export function BudgetScreen({
     d(today());
   }
   return <Page title="Kế hoạch" {...r}><Wrap>{['Ngân sách', 'Mục tiêu'].map((x, a) => <B key={x} label={x} active={tab === !!a} go={() => {
-        t(!!a);
+        t(!!a);h('');
         reset();
       }} />)}</Wrap>{!tab && <Period month={month} set={x => {
       m(x);
       reset();
-    }} />}{(tab ? gs : bs).length === 0 && !r.busy && <T>{tab ? 'Chưa có mục tiêu tiết kiệm.' : 'Chưa đặt hạn mức cho tháng này.'}</T>}{(tab ? gs : bs).map(x => <View key={x.id} style={{
-      paddingVertical: 10,
-      borderBottomColor: '#999',
-      borderBottomWidth: 0.5
-    }}><T large>{tab ? x.icon + ' ' + x.name : cs.find(y => y.id === x.categoryId)?.name || 'Danh mục'}</T><T>{tab ? money(x.savedAmount) + ' / ' + money(x.targetAmount) + ' · ' + x.targetDate : money(x.spent) + ' / ' + money(x.limit)}</T>{!tab && <T>{x.remaining < 0 ? 'Vượt ' + money(-x.remaining) : x.spent >= x.limit * .8 ? 'Sắp hết · còn ' + money(x.remaining) : 'Còn ' + money(x.remaining)}</T>}<Wrap><B label="Sửa" go={() => {
+    }} />}{(tab ? gs : bs).length === 0 && !r.busy && !r.error && <StateArt name={tab?'goal-empty':'budget-empty'} title={tab?'Chưa có mục tiêu tiết kiệm':'Chưa đặt hạn mức cho tháng này'} description={tab?'Gieo hạt cho kế hoạch của bạn.':'Bắt đầu với một hạn mức nhỏ.'}/>}{(tab ? gs : bs).map(x => <View key={x.id} style={{
+      padding: 16,gap:8,
+      borderRadius:20,
+      borderColor: theme.border,
+      borderWidth: 1,
+      backgroundColor:theme.surface
+    }}><View style={{flexDirection:'row',alignItems:'center',gap:8}}><View style={{backgroundColor:theme.highlight,width:40,height:40,borderRadius:14,alignItems:'center',justifyContent:'center'}}><Icon name={tab?'goal':categoryIcon(cs.find(y=>y.id===x.categoryId)?.name||'','EXPENSE')} size={22}/></View><T large>{tab?x.name:cs.find(y=>y.id===x.categoryId)?.name||'Danh mục'}</T></View><T>{tab ? money(x.savedAmount) + ' / ' + money(x.targetAmount) + ' · ' + x.targetDate : money(x.spent) + ' / ' + money(x.limit)}</T><View accessibilityLabel={tab?"Tiến độ mục tiêu":"Tiến độ ngân sách"} style={{height:8,borderRadius:6,overflow:"hidden",backgroundColor:theme.surface,marginVertical:5}}><View style={{height:8,borderRadius:6,width:`${Math.min(100,Math.max(0,(tab?x.savedAmount/Math.max(x.targetAmount,1):x.spent/Math.max(x.limit,1))*100))}%`,backgroundColor:!tab&&x.remaining<0?theme.danger:theme.ink}}/></View>{!tab && <T>{x.remaining < 0 ? 'Vượt ' + money(-x.remaining) : x.spent >= x.limit * .8 ? 'Sắp hết · còn ' + money(x.remaining) : 'Còn ' + money(x.remaining)}</T>}<Wrap><B label="Sửa" go={() => {
+          setEditing(true);
           i(x.id);
           k(x.categoryId || '');
           s(String(tab ? x.targetAmount : x.limit));
@@ -263,14 +242,14 @@ export function BudgetScreen({
             date: today()
           });
           v('');
-        })} /><T>Khoản góp không trừ tiền trong ví.</T></View>}</View>)}<T large>{id ? 'Chỉnh sửa' : tab ? 'Tạo mục tiêu' : 'Đặt hạn mức'}</T>{tab ? <><Field label="Tên mục tiêu" value={name} set={n} /><Field label="Ngày hoàn thành (YYYY-MM-DD)" value={day} set={d} /></> : !id && <Picks rows={cs.filter(x => x.type === 'EXPENSE' && !x.archived)} value={cat} set={k} />}<Field label={tab ? 'Số tiền mục tiêu (₫)' : 'Hạn mức (₫)'} value={sum} set={s} numeric /><Wrap><B label="Lưu" active go={() => void r.act(async () => {
+        })} /><T>Khoản góp không trừ tiền trong ví.</T></View>}</View>)}{!editing?<Btn title={tab?"Tạo mục tiêu":"Đặt hạn mức"} primary icon="plus" onPress={()=>setEditing(true)}/>:<View style={{gap:12,padding:15,borderWidth:1,borderColor:theme.border,borderRadius:18}}><T large>{id ? 'Chỉnh sửa' : tab ? 'Tạo mục tiêu' : 'Đặt hạn mức'}</T>{tab ? <><Field label="Tên mục tiêu" value={name} set={n} /><Field label="Ngày hoàn thành (YYYY-MM-DD)" value={day} set={d} /></> : !id && <Picks rows={cs.filter(x => x.type === 'EXPENSE' && !x.archived)} value={cat} set={k} />}<Field label={tab ? 'Số tiền mục tiêu (₫)' : 'Hạn mức (₫)'} value={sum} set={s} numeric /><Wrap><B label="Lưu" active go={() => void r.act(async () => {
         if (tab && !name.trim() || !tab && !cat) throw Error('Nhập tên mục tiêu hoặc chọn danh mục.');
         const data = tab ? {
           name: name.trim(),
           targetAmount: amount(sum),
           targetDate: date(day),
           ...(!id ? {
-            icon: '◎'
+            icon: 'goal'
           } : {})
         } : id ? {
           limit: amount(sum)
@@ -282,7 +261,7 @@ export function BudgetScreen({
         const path = tab ? '/goals' : '/budgets';
         if (id) await api.patch(path + '/' + id, data);else await api.post(path, data);
         reset();
-      })} />{!!id && <B label="Hủy sửa" go={reset} />}</Wrap></Page>;
+      })} /><B label="Hủy" go={reset}/></Wrap></View>}</Page>;
 }
 export function ReportsScreen({
   api
@@ -309,17 +288,47 @@ export function ReportsScreen({
     w(d);
     t(e);
   }, [api, q, filter]);
-  const color = ui();
-  return <Page title="Báo cáo" {...r}><Wrap>{['Tháng', 'Năm'].map(x => <B key={x} label={x} active={x === kind} go={() => {
-        k(x);
-        f('');
-      }} />)}</Wrap>{kind === 'Tháng' ? <Period month={month} set={m} /> : <Wrap>{[-1, 0, 1].map(x => <B key={x} label={String(+month.slice(0, 4) + x)} active={!x} go={() => m(String(+month.slice(0, 4) + x) + month.slice(4))} />)}</Wrap>}{a && <><T>Thu trừ chi trong kỳ</T><T large>{money(a.net)}</T><T>Thu {money(a.income)} · Chi {money(a.expense)}</T><T>Số dư hiện tại: {money(a.balance)}</T><T large>Chi theo ngày</T>{!a.byDay?.length && <T>Chưa có giao dịch trong kỳ.</T>}{a.byDay?.map((v: Row) => <View key={v.date}><T>{v.date} · {money(v.expense)}</T><View style={{
-          height: 4,
-          width: 100 * v.expense / Math.max(1, ...a.byDay.map((x: Row) => x.expense)) + '%' as any,
-          backgroundColor: color.fg
-        }} /></View>)}<T large>Danh mục</T>{a.byCategory?.map((v: Row) => <B key={v.categoryId || 'none'} label={(cats.find(x => x.id === v.categoryId)?.name || 'Không phân loại') + ' · ' + money(v.amount)} go={() => {
-        if (v.categoryId) f('categoryId=' + v.categoryId);
-      }} />)}<T large>Ví</T>{a.byWallet?.map((v: Row) => <B key={v.walletId} label={(wallets.find(x => x.id === v.walletId)?.name || 'Ví') + ' · Thu ' + money(v.income) + ' / Chi ' + money(v.expense)} go={() => f('walletId=' + v.walletId)} />)}{!!filter && <><T large>Giao dịch trong kỳ</T><B label="Đóng chi tiết" go={() => f('')} />{tx.map(x => <T key={x.id}>{x.date} · {x.note || x.type} · {money(x.amount)}</T>)}{!tx.length && <T>Không có giao dịch.</T>}</>}</>}</Page>;
+  const color=ui();
+  return <Page title="Báo cáo" {...r}>
+    <Wrap>{["Tháng","Năm"].map(x=><B key={x} label={x} active={x===kind} go={()=>{k(x);f("");}}/>)}</Wrap>
+    {kind==="Tháng"?<Period month={month} set={x=>{m(x);f("");}}/>:<Wrap>{[-1,0,1].map(x=><B key={x} label={String(+month.slice(0,4)+x)} active={!x} go={()=>{m(String(+month.slice(0,4)+x)+month.slice(4));f("");}}/>)}</Wrap>}
+    {a&&!r.busy&&!r.error&&<>
+      <View style={{backgroundColor:color.highlight,borderRadius:22,padding:18,gap:8,overflow:"hidden"}}>
+        <Contours/><Icon name="chart-line" size={24}/><Muted>Thu trừ chi trong kỳ</Muted><Money value={a.net}/>
+        <Text style={{color:color.ink,fontSize:13}}>Số dư hiện tại: {money(a.balance)}</Text>
+      </View>
+      <View style={{flexDirection:"row",gap:8}}>
+        {([{name:"Thu",value:a.income,icon:"income"},{name:"Chi",value:a.expense,icon:"expense"}] as const).map(x=><View key={x.name} style={{flex:1,padding:12,borderRadius:15,backgroundColor:color.surface,gap:6}}><Icon name={x.icon} size={22}/><Muted>{x.name}</Muted><Money value={x.value} size={21}/></View>)}
+      </View>
+      <T large>Chi theo ngày</T>
+      {!a.byDay?.length&&<StateArt name="reports-empty" title="Chưa có dữ liệu trong kỳ" compact/>}
+      {a.byDay?.map((v:Row)=><View key={v.date} style={{gap:4,paddingVertical:6}}>
+        <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:8}}>
+          <Muted>{v.date}</Muted><Text style={{color:color.ink,fontWeight:"600",fontVariant:["tabular-nums"]}}>{money(v.expense)}</Text>
+        </View>
+        <View style={{height:6,borderRadius:5,backgroundColor:color.surface,overflow:"hidden"}}>
+          <View style={{height:6,borderRadius:5,width:`${Math.min(100,Math.max(0,100*v.expense/Math.max(1,...a.byDay.map((x:Row)=>x.expense))))}%`,backgroundColor:color.ink}}/>
+        </View>
+      </View>)}
+      <T large>Danh mục</T>
+      {a.byCategory?.map((v:Row)=>{
+        const item=cats.find(x=>x.id===v.categoryId),name=item?.name||"Không phân loại";
+        return <Pressable disabled={!v.categoryId} accessibilityRole="button" key={v.categoryId||"none"} onPress={()=>{if(v.categoryId)f("categoryId="+v.categoryId);}} style={{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:9,borderBottomColor:color.border,borderBottomWidth:1}}>
+          <IconBadge name={categoryIcon(name,item?.type||"EXPENSE",item?.icon)}/><Text style={{flex:1,color:color.ink}}>{name}</Text><Text style={{color:color.ink,fontWeight:"700",maxWidth:"42%"}}>{money(v.amount)}</Text>{!!v.categoryId&&<Icon name="next" size={16}/>}
+        </Pressable>;
+      })}
+      <T large>Ví</T>
+      {a.byWallet?.map((v:Row)=>{
+        const item=wallets.find(x=>x.id===v.walletId);
+        return <Pressable key={v.walletId} accessibilityRole="button" onPress={()=>f("walletId="+v.walletId)} style={{flexDirection:"row",alignItems:"center",gap:10,paddingVertical:10,borderBottomColor:color.border,borderBottomWidth:1}}>
+          <IconBadge name={walletIcon(item?.type||"OTHER")}/><View style={{flex:1}}><T>{item?.name||"Ví"}</T><Muted>Thu {money(v.income)} · Chi {money(v.expense)}</Muted></View><Icon name="next" size={16}/>
+        </Pressable>;
+      })}
+      {!!filter&&<View style={{backgroundColor:color.surface,borderRadius:16,padding:12,gap:8}}><T large>Giao dịch trong kỳ</T><B label="Đóng chi tiết" go={()=>f("")} icon="close"/>
+      {tx.map(x=><View key={x.id} style={{flexDirection:"row",alignItems:"center",gap:8}}><IconBadge name={categoryIcon(cats.find(c=>c.id===x.categoryId)?.name||x.note||"",x.type)}/><View style={{flex:1}}><T>{x.note||x.type}</T><Muted>{x.date}</Muted></View><Text style={{color:color.ink,fontWeight:"600"}}>{money(x.amount)}</Text></View>)}
+      {!tx.length&&<StateArt name="search-empty" title="Không có giao dịch" compact/>}</View>}
+    </>}
+  </Page>;
 }
 const columns = ['clientRequestId', 'type', 'amount', 'walletId', 'toWalletId', 'categoryId', 'date', 'note', 'tagIds'];
 function csvEscape(v: unknown) {
@@ -407,18 +416,18 @@ export function SettingsScreen({
     ci('');
     mm('');
   }
-  return <Page title="Cài đặt" {...r}><Wrap>{['Tài khoản', 'Danh mục', 'Nhãn', 'Định kỳ', 'Dữ liệu'].map(x => <B key={x} label={x} active={x === tab} go={() => {
+  return <Page title="Cài đặt" {...r}><Wrap>{(['Tài khoản','Danh mục','Nhãn','Định kỳ','Dữ liệu'] as const).map(x => <B key={x} label={x} icon={({"Tài khoản":"profile","Danh mục":"category","Nhãn":"tag","Định kỳ":"recurring","Dữ liệu":"backup"} as const)[x]} active={x === tab} go={() => {
         reset();
         t(x);
-      }} />)}</Wrap>{tab === 'Tài khoản' && <><T>{me.email}</T><Field label="Tên hiển thị" value={name} set={n} /><Field label="Múi giờ" value={zone} set={z} /><B label="Lưu hồ sơ" active go={() => void r.act(() => api.patch('/me', {
+      }} />)}</Wrap>{tab === 'Tài khoản' && <><View style={{flexDirection:"row",alignItems:"center",gap:10}}><IconBadge name="profile" size={50} highlight/><View style={{flex:1}}><T>{me.displayName||"Tài khoản"}</T><Muted>{me.email}</Muted></View></View>{api.isDemo&&<Muted>Hồ sơ mẫu lưu tạm trên máy, khóa sinh trắc học và xóa tài khoản chỉ có ở tài khoản thật.</Muted>}<Field label="Tên hiển thị" value={name} set={n} /><Field label="Múi giờ" value={zone} set={z} /><B label="Lưu hồ sơ" active go={() => void r.act(() => api.patch('/me', {
         displayName: name.trim(),
         timezone: zone.trim()
-      }))} />{onLogout && <B label="Đăng xuất" go={onLogout} />}<B label="Xóa tài khoản" go={() => confirm('Xóa tài khoản và toàn bộ dữ liệu?', () => void r.act(async () => {
+      }))} />{onLogout && <B label="Đăng xuất" go={onLogout} />}{!api.isDemo&&<B label="Xóa tài khoản" go={() => confirm('Xóa tài khoản và toàn bộ dữ liệu?', () => void r.act(async () => {
         await api.del('/me');
         await api.clear();
         onLogout?.();
-      }))} /></>}
-{tab === 'Danh mục' && <>{cats.map(x => <View key={x.id}><T>{x.icon} {x.name} · {x.type === 'INCOME' ? 'Thu' : 'Chi'}{x.archived ? ' · Đã lưu trữ' : ''}</T><Wrap><B label="Đổi tên" go={() => {
+      }))} />}</>}
+{tab === 'Danh mục' && <>{cats.map(x => <View key={x.id} style={{gap:6,paddingVertical:6}}><View style={{flexDirection:"row",alignItems:"center",gap:8}}><IconBadge name={categoryIcon(x.name,x.type,x.icon)}/><View style={{flex:1}}><T>{x.name}</T><Muted>{x.type === 'INCOME' ? 'Thu' : 'Chi'}{x.archived ? ' · Đã lưu trữ' : ''}</Muted></View></View><Wrap><B label="Đổi tên" go={() => {
             k(x.id);
             n(x.name);
             ty(x.type);
@@ -431,7 +440,7 @@ export function SettingsScreen({
         });else await api.post('/categories', {
           name: name.trim(),
           type,
-          icon: '○'
+          icon: categoryIcon(name,type)
         });
         k('');
         n('');
@@ -443,7 +452,7 @@ export function SettingsScreen({
         });
         kt('');
       })} /></>}
-{tab === 'Định kỳ' && <>{!rules.length && <T>Chưa có lịch định kỳ.</T>}{rules.map(x => <View key={x.id}><T>{x.transaction.note || 'Giao dịch'} · {money(x.transaction.amount)}</T><T>{FREQ[x.frequency]} · {x.nextDate} · {x.active ? 'Đang chạy' : 'Tạm dừng'}</T><Wrap><B label="Đổi lịch" go={() => {
+{tab === 'Định kỳ' && <>{!rules.length && !r.busy && !r.error && <StateArt name="recurring-empty" title="Chưa có lịch định kỳ" compact/>}{rules.map(x => <View key={x.id}><T>{x.transaction.note || 'Giao dịch'} · {money(x.transaction.amount)}</T><T>{FREQ[x.frequency]} · {x.nextDate} · {x.active ? 'Đang chạy' : 'Tạm dừng'}</T><Wrap><B label="Đổi lịch" go={() => {
             ri(x.id);
             ff(x.frequency);
             nn(x.nextDate);
@@ -475,7 +484,8 @@ export function SettingsScreen({
         }
         reset();
       })} />{!!rule && <B label="Hủy sửa" go={reset} />}</>}
-{tab === 'Dữ liệu' && <><BackupControls api={api} onChanged={()=>{pv([]);rawSet('');void r.load();onChanged?.()}}/><T large>Giao dịch CSV</T><T>Xuất nội dung CSV qua bảng chia sẻ của điện thoại. Dữ liệu bao gồm ghi chú giao dịch; chỉ chia sẻ với người nhận đáng tin cậy.</T><B label="Chia sẻ CSV" go={() => void r.act(async () => {
+{tab === 'Dữ liệu' && api.isDemo&&<StateArt name="document-lock" title="Dữ liệu mẫu chỉ lưu tạm" description="Nhập/xuất tệp, sao lưu và khôi phục chỉ có trong tài khoản thật; DEMO không truy cập tệp cá nhân."/>}
+{tab === 'Dữ liệu' && !api.isDemo && <><BackupControls api={api} onChanged={()=>{pv([]);rawSet('');void r.load();onChanged?.()}}/><T large>Giao dịch CSV</T><T>Xuất nội dung CSV qua bảng chia sẻ của điện thoại. Dữ liệu bao gồm ghi chú giao dịch; chỉ chia sẻ với người nhận đáng tin cậy.</T><B label="Chia sẻ CSV" go={() => void r.act(async () => {
         const xs = await list(api, '/transactions');
         const csv = [columns.join(','), ...xs.map(x => columns.map(key => csvEscape(key === 'clientRequestId' ? x.clientRequestId || x.id : key === 'tagIds' ? (x.tagIds || []).join(';') : x[key])).join(','))].join('\r\n');
         if (!Files.cacheDirectory || !(await Sharing.isAvailableAsync())) {

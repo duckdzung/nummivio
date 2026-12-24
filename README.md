@@ -1,6 +1,6 @@
 # nummivio
 
-**Money, made clear.** A monochrome personal expense tracker for Android and iOS, with a separate Java backend.
+**Money, made clear.** A minimal personal expense tracker with the Clarity 02 ivory, ink and pistachio visual system for Android and iOS, with a separate Java backend.
 
 ```
 mobile/    Expo + React Native + TypeScript
@@ -9,7 +9,10 @@ infra/     OpenTelemetry Collector configuration
 docs/      API contract and architecture
 ```
 
-For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md).
+For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md), and [Clarity 02 UX rules](docs/ux-clarity-02.md). The approved visual source files and usage guide live in [mobile/assets/brand](mobile/assets/brand).
+
+## Try the app without a backend
+On the sign-in screen, choose the offline demo entry. It creates a separate session with fictional VND transactions, wallets, budgets and goals. Demo interactions are local and do not send requests to the backend or modify a real account; the sample ledger is reset when leaving demo mode or restarting the app. Do not enter real financial data in this mode. Account management and backup/import/export operations are reserved for the live mode.
 
 ## Run locally
 
@@ -29,11 +32,15 @@ For design and API decisions, see [architecture](docs/architecture.md), [API con
    Use Android emulator `http://10.0.2.2:8080`, iOS simulator `http://localhost:8080`, or your development machine's LAN IP for a physical phone. The phone must be able to reach the backend. Use HTTPS in production; follow native development network policy. `EXPO_PUBLIC_API_URL` is just the API origin, not a secret.
 5. Register an account, create a wallet, and enter a transaction. Password recovery is available when the optional SMTP environment variables in `.env.example` are configured; it is disabled by default. Use Expo Go for compatible preview or development builds as required by native dependencies (iOS Face ID requires a development build).
 
+## Android test releases
+Pushing a version tag such as `v0.1.1` triggers Android APK Release, which builds a test-signed release APK with bundled JavaScript, verifies its signature, and publishes the APK and SHA-256 checksum to the private GitHub Release. Manual workflow dispatch can create a new tag; existing tags are never moved. This signing configuration is for testing only, not a Play Store release. Without an accessible backend, the offline demo is available for UI and local feature testing.
+
 ## Verify
 
 ```sh
 cd backend && mvn verify
 cd ../mobile && npm ci && npx tsc --noEmit
+npm run test:demo
 npx expo export --platform android --output-dir dist/android
 npx expo export --platform ios --output-dir dist/ios
 ```

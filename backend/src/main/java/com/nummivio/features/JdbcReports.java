@@ -18,6 +18,17 @@ class JdbcReports implements ReportOperations {
   var result=db.queryForMap("select "+totals+scope,user,from,to);
   var inc=new java.math.BigDecimal(result.get("income").toString());var exp=new java.math.BigDecimal(result.get("expense").toString());result.put("net",inc.subtract(exp));
   result.put("byCategory",db.queryForList("select category_id as \"categoryId\",sum(amount) amount"+scope+" and type='EXPENSE' group by category_id order by amount desc",user,from,to));
+  // A second projection, not additional expenses: each posting contributes to exactly one root.
+  result.put("byParentCategory",db.queryForList("""
+      with recursive families(id,root) as (
+        select id,id from categories where user_id=? and parent_id is null
+        union select c.id,f.root from categories c join families f on c.parent_id=f.id where c.user_id=?
+      )
+      select coalesce(f.root,t.category_id) as "categoryId",sum(t.amount) as amount
+        from transactions t left join families f on t.category_id=f.id
+        where t.user_id=? and t.type='EXPENSE' and t.date between ? and ?
+        group by coalesce(f.root,t.category_id) order by amount desc,"categoryId"
+      """,user,user,user,from,to));
   result.put("byDay",db.queryForList("select date,"+totals+scope+" group by date order by date",user,from,to));
   var wallets=db.queryForList("""
    select w.id as "walletId",w.opening_balance+coalesce(sum(case when t.type='TRANSFER' and t.to_wallet_id=w.id then t.amount when t.type in ('EXPENSE','TRANSFER') then -t.amount else t.amount end),0) balance,

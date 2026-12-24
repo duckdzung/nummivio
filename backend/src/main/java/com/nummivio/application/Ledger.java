@@ -5,7 +5,8 @@ import java.time.LocalDate;
 import java.util.*;
 
 public interface Ledger {
-  void validate(UUID owner, Entry entry);
+  /** A retained category can only come from an existing, owner-scoped record, never from HTTP input. */
+  void validate(UUID owner, Entry entry, UUID retainedCategory);
 
   Object save(UUID owner, UUID id, Entry entry);
 

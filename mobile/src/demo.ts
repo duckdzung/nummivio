@@ -47,6 +47,7 @@ const remove = <T extends Item>(items: T[], id: string, label: string) => { cons
 const upsert = <T extends Item>(items: T[], item: T) => { const i = items.findIndex(v => v.id === item.id); if(i < 0) items.push(item); else items[i] = item; return item; };
 const clone = <T>(v:T):T => v == null ? v : JSON.parse(JSON.stringify(v)) as T;
 const descDate = <T extends {date: string; id: string}>(a:T,b:T) => a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+const searchable=(s:string)=>s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d");
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 export class DemoStore {
@@ -73,11 +74,16 @@ export class DemoStore {
     const now=this.now(), y=now.getFullYear(), m=now.getMonth(), today=now.getDate();
     const current=(d:number)=>dateStr(new Date(y,m,Math.min(d,today),12));
     const offset=(months:number,d:number)=>dateStr(new Date(y,m+months,d,12));
+    const daysAgo=(n:number)=>dateStr(new Date(y,m,today-n,12));
     const w=(name:string,type:string,icon:string,openingBalance:number)=>upsert(this.wallets,{id:this.id(),name,type,icon,openingBalance,archived:false}).id;
-    const c=(name:string,type:string,icon:string)=>upsert(this.categories,{id:this.id(),name,type,icon,archived:false,parentId:null}).id;
+    const c=(name:string,type:string,icon:string,parentId:string|null=null)=>upsert(this.categories,{id:this.id(),name,type,icon,archived:false,parentId}).id;
     const cash=w("Tiền mặt","CASH","cash",900000), bank=w("Tài khoản ngân hàng","BANK","bank",4600000), digital=w("Ví điện tử","E_WALLET","ewallet",250000);
-    const food=c("Ăn uống","EXPENSE","food"), coffee=c("Cà phê","EXPENSE","coffee"), transit=c("Di chuyển","EXPENSE","transport"), shop=c("Mua sắm","EXPENSE","shopping"), bills=c("Hóa đơn","EXPENSE","utilities"), fun=c("Giải trí","EXPENSE","entertainment");
-    const salary=c("Lương","INCOME","salary"); c("Thu nhập khác","INCOME","income");
+    const food=c("Ăn uống","EXPENSE","food");
+    const coffee=c("Cà phê","EXPENSE","coffee",food), meal=c("Ăn ngoài","EXPENSE","food",food), market=c("Đi chợ","EXPENSE","shopping",food);
+    const transit=c("Di chuyển","EXPENSE","transport"), petrol=c("Xăng xe","EXPENSE","motorbike",transit), parking=c("Gửi xe","EXPENSE","transport",transit);
+    const shop=c("Mua sắm","EXPENSE","shopping"), bills=c("Hóa đơn","EXPENSE","utilities"), fun=c("Giải trí","EXPENSE","entertainment");
+    const job=c("Công việc","INCOME","work"), salary=c("Lương","INCOME","salary",job);
+    c("Thưởng","INCOME","gift",job); c("Thu nhập khác","INCOME","income");
     const daily=upsert(this.tags,{id:this.id(),name:"hằng ngày"}).id;
     const work=upsert(this.tags,{id:this.id(),name:"công việc"}).id;
     const tx=(type:string,amount:number,walletId:string,categoryId:string|null,day:string,note:string,tagIds:string[]=[],toWalletId:string|null=null)=>{
@@ -86,22 +92,70 @@ export class DemoStore {
     tx("INCOME",12000000,bank,salary,offset(-1,1),"Lương tháng trước",[work]);
     tx("EXPENSE",2600000,bank,bills,offset(-1,4),"Tiền nhà và điện nước");
     tx("EXPENSE",850000,bank,shop,offset(-1,16),"Kệ sách");
-    tx("EXPENSE",175000,cash,food,offset(-1,22),"Bữa tối cuối tuần");
+    tx("EXPENSE",175000,cash,meal,offset(-1,22),"Bữa tối cuối tuần với gia đình");
     tx("INCOME",12500000,bank,salary,current(1),"Lương tháng này",[work]);
-    tx("EXPENSE",2600000,bank,bills,current(3),"Tiền nhà và điện nước");
-    tx("TRANSFER",500000,bank,null,current(5),"Nạp ví điện tử",[],digital);
-    tx("EXPENSE",235000,digital,shop,current(7),"Đồ dùng trong nhà");
-    tx("EXPENSE",38000,cash,coffee,current(10),"Cà phê sáng",[daily]);
-    tx("EXPENSE",120000,cash,transit,current(13),"Đổ xăng");
-    tx("EXPENSE",145000,digital,fun,current(16),"Vé xem phim");
-    tx("EXPENSE",69000,cash,food,current(19),"Bữa trưa văn phòng",[work]);
-    tx("EXPENSE",55000,cash,coffee,current(today),"Cà phê cuối ngày",[daily]);
+    if(today>=3) tx("EXPENSE",2600000,bank,bills,current(3),"Tiền nhà và điện nước");
+    tx("TRANSFER",500000,bank,null,daysAgo(8),"Nạp ví đi chợ",[],digital);
+    tx("EXPENSE",235000,digital,shop,daysAgo(7),"Đèn bàn đọc sách");
+    tx("EXPENSE",38000,cash,coffee,daysAgo(6),"Cà phê sáng trước buổi họp",[work]);
+    tx("EXPENSE",120000,cash,petrol,daysAgo(5),"Đổ xăng trên đường về");
+    tx("EXPENSE",145000,digital,fun,daysAgo(3),"Hai vé phim cuối tuần");
+    tx("EXPENSE",126000,digital,market,daysAgo(2),"Rau, trứng và cá cho ba bữa tối",[daily]);
+    tx("EXPENSE",69000,cash,meal,daysAgo(1),"Bún riêu trưa với Linh",[work]);
+    tx("EXPENSE",5000,cash,parking,daysAgo(0),"Gửi xe ở thư viện");
+    tx("EXPENSE",35000,cash,coffee,daysAgo(0),"Cà phê sữa sau giờ làm",[daily]);
     this.budgets.push({id:this.id(),categoryId:food,month:current(1).slice(0,7),limit:1800000},{id:this.id(),categoryId:coffee,month:current(1).slice(0,7),limit:400000});
     const goal=upsert(this.goals,{id:this.id(),name:"Chuyến đi Đà Lạt",targetAmount:6000000,targetDate:offset(3,20),icon:"goal"});
-    this.contributions.push({id:this.id(),goalId:goal.id,amount:950000,date:offset(-1,24)},{id:this.id(),goalId:goal.id,amount:650000,date:current(9)});
-    this.rules.push({id:this.id(),frequency:"MONTHLY",nextDate:offset(1,3),active:true,transaction:{type:"EXPENSE",amount:2600000,walletId:bank,toWalletId:null,categoryId:bills,date:offset(1,3),note:"Tiền nhà và điện nước",tagIds:[]}});
+    this.contributions.push({id:this.id(),goalId:goal.id,amount:950000,date:offset(-1,24)});
+    if(today>=9) this.contributions.push({id:this.id(),goalId:goal.id,amount:650000,date:current(9)});
+    const nextRent=offset(today<3?0:1,3);
+    this.rules.push({id:this.id(),frequency:"MONTHLY",nextDate:nextRent,active:true,transaction:{type:"EXPENSE",amount:2600000,walletId:bank,toWalletId:null,categoryId:bills,date:nextRent,note:"Tiền nhà và điện nước",tagIds:[]}});
   }
-  private entry(b:Fields):Entry {
+  private hasChildren(id:string) { return this.categories.some(c=>c.parentId===id); }
+  private activeRuleUses(categoryId:string) { return this.rules.some(r=>r.active && r.transaction.categoryId===categoryId); }
+  /** Read scope includes archived children and old postings made directly to this group. */
+  private categoryScope(id:string):Set<string> {
+    return new Set([id,...this.categories.filter(c=>c.parentId===id).map(c=>c.id)]);
+  }
+  private matchSearch(query:string):(t:Tx)=>boolean {
+    const needle=searchable(query);
+    if(!needle) return ()=>true;
+    const categories=new Map(this.categories.map(c=>[c.id,{name:searchable(c.name),parent:c.parentId}]));
+    const wallets=new Map(this.wallets.map(w=>[w.id,searchable(w.name)]));
+    return t=>{
+      const cat=t.categoryId?categories.get(t.categoryId):undefined;
+      const parent=cat?.parent?categories.get(cat.parent):undefined;
+      return [searchable(t.note),cat?.name,parent?.name,wallets.get(t.walletId),t.toWalletId?wallets.get(t.toWalletId):undefined]
+        .some(s=>s?.includes(needle));
+    };
+  }
+  private saveCategory(b:Fields,id?:string):Category {
+    const old=id===undefined?undefined:get(this.categories,id,"danh mục");
+    const name=text(b.name??old?.name,100,"Tên danh mục");
+    const type=choose(b.type??old?.type,normalTypes,"Loại danh mục");
+    const icon=text(b.icon??old?.icon??"category",64,"Biểu tượng",true);
+    const archived=bool(b.archived??old?.archived??false);
+    if(old && old.type!==type) fail("Không thể đổi loại danh mục.");
+    // Omission keeps the link; null explicitly makes this a standalone category.
+    const target=b.parentId===undefined ? old?.parentId??null : b.parentId;
+    const parent=target===null?null:get(this.categories,target,"danh mục cha");
+    if(parent) {
+      if(parent.id===old?.id || parent.parentId!==null || (old && this.hasChildren(old.id)))
+        fail("Danh mục chỉ có hai cấp. Hãy chọn một danh mục cha khác.");
+      if(parent.type!==type) fail("Danh mục cha và con phải cùng loại thu hoặc chi.");
+      if(parent.archived && (!archived || old?.parentId!==parent.id))
+        fail("Hãy khôi phục danh mục cha trước.");
+      if(parent.id!==old?.parentId && !this.hasChildren(parent.id) && this.activeRuleUses(parent.id))
+        fail("Tạm dừng hoặc đổi danh mục của lịch định kỳ trước khi thêm mục con.");
+    }
+    if(old && archived) {
+      if(this.categories.some(c=>c.parentId===old.id && !c.archived))
+        fail("Hãy lưu trữ hoặc di chuyển các mục con trước.");
+      if(this.activeRuleUses(old.id)) fail("Tạm dừng hoặc đổi danh mục của lịch định kỳ trước khi lưu trữ.");
+    }
+    return upsert(this.categories,{id:old?.id??this.id(),name,type,icon,parentId:parent?.id??null,archived});
+  }
+  private entry(b:Fields,retainedCategoryId:string|null=null):Entry {
     const type=choose(b.type,allTypes,"Loại giao dịch"), amount=money(b.amount,type==="ADJUSTMENT");
     const w=get(this.wallets,b.walletId,"ví"); if(w.archived) fail("Ví đã lưu trữ.");
     let toWalletId: string|null=null, categoryId: string|null=null;
@@ -109,7 +163,13 @@ export class DemoStore {
       const t=get(this.wallets,b.toWalletId,"ví nhận"); if(t.archived || t.id===w.id) fail("Chọn hai ví đang hoạt động khác nhau."); toWalletId=t.id;
     } else if(b.toWalletId!=null) fail("Chỉ chuyển ví mới có ví nhận.");
     if(normalTypes.includes(type)) {
-      const c=get(this.categories,b.categoryId,"danh mục"); if(c.archived || c.type!==type) fail("Danh mục không phù hợp.");categoryId=c.id;
+      const c=get(this.categories,b.categoryId,"danh mục");
+      if(c.type!==type) fail("Danh mục không phù hợp với loại giao dịch.");
+      if(c.id!==retainedCategoryId) {
+        if(c.archived) fail("Danh mục đã lưu trữ.");
+        if(this.hasChildren(c.id)) fail("Chọn mục con để ghi giao dịch.");
+      }
+      categoryId=c.id;
     } else if(b.categoryId!=null) fail("Giao dịch này không dùng danh mục.");
     const raw=b.tagIds ?? []; if(!Array.isArray(raw) || raw.length>50) return fail("Nhãn không hợp lệ.");
     const tagIds=raw.map(x=>get(this.tags,x,"nhãn").id);
@@ -140,12 +200,21 @@ export class DemoStore {
       v[k]+=t.amount; day.set(t.date,v); wi.get(t.walletId)![k]+=t.amount;
       if(k==="income") income+=t.amount; else {expense+=t.amount;const id=t.categoryId!;category.set(id,(category.get(id)||0)+t.amount);}
     }
+    // This is an alternative breakdown, not another set of expenses. Fold each
+    // exact-category total once, including any historical amount on the root.
+    const rootId=new Map(this.categories.map(c=>[c.id,c.parentId??c.id]));
+    const byRoot=new Map<string,number>();
+    for(const [id,amount] of category) {
+      const root=rootId.get(id)!; byRoot.set(root,(byRoot.get(root)??0)+amount);
+    }
+    const breakdown=(totals:Map<string,number>)=>[...totals].map(([categoryId,amount])=>({categoryId,amount})).sort((a,b)=>b.amount-a.amount||a.categoryId.localeCompare(b.categoryId));
     return {income,expense,net:income-expense,balance:byWallet.reduce((v,w)=>v+w.balance,0),byWallet,
       byDay:[...day.values()].sort((a,b)=>a.date.localeCompare(b.date)),
-      byCategory:[...category].map(([categoryId,amount])=>({categoryId,amount})).sort((a,b)=>b.amount-a.amount)};
+      byCategory:breakdown(category),byParentCategory:breakdown(byRoot)};
   }
   private budgetView(b:Budget) {
-    const spent=this.txs.filter(t=>t.type==="EXPENSE" && t.categoryId===b.categoryId && t.date.slice(0,7)===b.month).reduce((s,t)=>s+t.amount,0);
+    const scope=this.categoryScope(b.categoryId);
+    const spent=this.txs.filter(t=>t.type==="EXPENSE" && t.categoryId!==null && scope.has(t.categoryId) && t.date.slice(0,7)===b.month).reduce((s,t)=>s+t.amount,0);
     return {...b,spent,remaining:b.limit-spent};
   }
   private goalView(g:Goal) {return {...g,savedAmount:this.contributions.filter(c=>c.goalId===g.id).reduce((s,c)=>s+c.amount,0)};}
@@ -183,15 +252,8 @@ export class DemoStore {
       }
     }
     if(resource==="categories") {
-      if(m==="GET" && noId) return this.categories.slice().sort((a,b)=>Number(a.archived)-Number(b.archived)||a.name.localeCompare(b.name));
-      if(post || patch) {
-        const old=patch?get(this.categories,id,"danh mục"):undefined;
-        const type=choose(b.type??old?.type,normalTypes,"Loại danh mục");
-        if(old && old.type!==type) fail("Không thể đổi loại danh mục.");
-        if(b.parentId!=null) fail("Danh mục con chưa có trong sổ dùng thử.");
-        return upsert(this.categories,{name:text(b.name??old?.name,100,"Tên danh mục"),type,icon:text(b.icon??old?.icon??"category",64,"Biểu tượng",true),
-          parentId:null,archived:bool(b.archived??old?.archived??false),id:old?.id??this.id()});
-      }
+      if(m==="GET" && noId) return this.categories.slice().sort((a,b)=>Number(a.archived)-Number(b.archived)||a.type.localeCompare(b.type)||a.name.localeCompare(b.name,"vi")||a.id.localeCompare(b.id));
+      if(post || patch) return this.saveCategory(b,patch?id:undefined);
     }
     if(resource==="tags") {
       if(m==="GET" && noId) return this.tags.slice().sort((a,b)=>a.name.localeCompare(b.name));
@@ -200,16 +262,20 @@ export class DemoStore {
     }
     if(resource==="transactions") {
       if(m==="GET" && one) return get(this.txs,id,"giao dịch");
-      if(m==="GET" && noId) return this.period(q).filter(t=>
+      if(m==="GET" && noId) {
+        const scope=q.has("categoryId")?this.categoryScope(q.get("categoryId")!):null;
+        const matches=this.matchSearch(q.get("q")??"");
+        return this.period(q).filter(t=>
         (!q.has("walletId")||t.walletId===q.get("walletId")||t.toWalletId===q.get("walletId")) &&
-        (!q.has("categoryId")||t.categoryId===q.get("categoryId")) && (!q.has("type")||t.type===q.get("type")) &&
-        (!q.has("tagId")||t.tagIds.includes(q.get("tagId")!)) && (!q.get("q")||t.note.toLowerCase().includes(q.get("q")!.toLowerCase()))).sort(descDate);
+        (!scope||t.categoryId!==null&&scope.has(t.categoryId)) && (!q.has("type")||t.type===q.get("type")) &&
+        (!q.has("tagId")||t.tagIds.includes(q.get("tagId")!)) && matches(t)).sort(descDate);
+      }
       if(post || patch) {
         const old=patch?get(this.txs,id,"giao dịch"):undefined;
         const rid=old?.clientRequestId??b.clientRequestId??null;
         if(rid!==null && (typeof rid!=="string" || !UUID.test(rid))) return fail("Mã giao dịch không hợp lệ.");
         if(post && rid){const existing=this.txs.find(t=>t.clientRequestId===rid);if(existing)return existing;}
-        return upsert(this.txs,{...this.entry({...old,...b}),id:old?.id??this.id(),createdAt:old?.createdAt??this.now().toISOString(),clientRequestId:rid});
+        return upsert(this.txs,{...this.entry({...old,...b},old?.categoryId),id:old?.id??this.id(),createdAt:old?.createdAt??this.now().toISOString(),clientRequestId:rid});
       }
       if(del){remove(this.txs,id,"giao dịch");return;}
     }
@@ -243,8 +309,13 @@ export class DemoStore {
     if(resource==="recurring") {
       if(m==="GET" && noId)return this.rules.slice().sort((a,b)=>a.nextDate.localeCompare(b.nextDate));
       if(post || patch){const old=patch?get(this.rules,id,"lịch"):undefined;
-        return upsert(this.rules,{transaction:this.entry(obj(b.transaction??old?.transaction)),nextDate:date(b.nextDate??old?.nextDate),
-          frequency:choose(b.frequency??old?.frequency,frequencies,"Chu kỳ"),active:bool(b.active??old?.active??true),id:old?.id??this.id()});
+        const active=bool(b.active??old?.active??true);
+        // Pausing must remain possible even if the saved template references
+        // archived data. Re-activation always checks the current leaf and wallet.
+        const template=old && !active && b.transaction===undefined ? old.transaction :
+          this.entry(obj(b.transaction??old?.transaction),!active?old?.transaction.categoryId:null);
+        return upsert(this.rules,{transaction:template,nextDate:date(b.nextDate??old?.nextDate),
+          frequency:choose(b.frequency??old?.frequency,frequencies,"Chu kỳ"),active,id:old?.id??this.id()});
       }
       if(del){remove(this.rules,id,"lịch");return;}
     }

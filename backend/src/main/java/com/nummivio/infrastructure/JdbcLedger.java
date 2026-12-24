@@ -71,12 +71,29 @@ public class JdbcLedger implements LedgerStore {
       args.add(wallet);
     }
     if (category != null) {
-      sql += " and category_id=?";
+      sql += """
+           and t.category_id in (
+             with recursive family(id) as (
+               select id from categories where user_id=? and id=?
+               union select c.id from categories c join family f on c.parent_id=f.id where c.user_id=?
+             ) select id from family)
+          """;
+      args.add(owner);
       args.add(category);
+      args.add(owner);
     }
-    if (search != null) {
-      sql += " and position(lower(?) in lower(coalesce(note,'')))>0";
-      args.add(search);
+    if (search != null && !search.isBlank()) {
+      sql += """
+           and exists(select 1 from unnest(array[
+             t.note,
+             (select c.name from categories c where c.user_id=t.user_id and c.id=t.category_id),
+             (select p.name from categories c join categories p on p.user_id=c.user_id and p.id=c.parent_id
+                where c.user_id=t.user_id and c.id=t.category_id),
+             (select w.name from wallets w where w.user_id=t.user_id and w.id=t.wallet_id),
+             (select w.name from wallets w where w.user_id=t.user_id and w.id=t.to_wallet_id)]) as fields(label)
+             where position(nummivio_search_key(?) in nummivio_search_key(fields.label))>0)
+          """;
+      args.add(search.strip());
     }
     if (type != null) {
       sql += " and type=?";
@@ -139,7 +156,17 @@ public class JdbcLedger implements LedgerStore {
     return id;
   }
 
-  public void validateReferences(UUID owner, Entry e) {
+  public UUID lockPostedCategory(UUID owner, UUID id) {
+    JdbcCategoryTree.lock(db, owner, false);
+    var result = db.query("select category_id from transactions where user_id=? and id=? for update",
+        (r, i) -> r.getObject(1, UUID.class), owner, id);
+    if (result.isEmpty()) throw missing();
+    return result.get(0);
+  }
+
+  public void validateReferences(UUID owner, Entry e, UUID retainedCategory) {
+    // Match restore lock ordering: catalog, then rows (including for transfers without a category).
+    JdbcCategoryTree.lock(db, owner, false);
     check(
         "select id from wallets where user_id=? and id=? and not archived for share",
         owner,
@@ -149,13 +176,11 @@ public class JdbcLedger implements LedgerStore {
           "select id from wallets where user_id=? and id=? and not archived for share",
           owner,
           e.toWalletId());
-    if (e.categoryId() != null)
-      check(
-          "select id from categories where user_id=? and id=? and type=? and not archived for"
-              + " share",
-          owner,
-          e.categoryId(),
-          e.type());
+    if (e.categoryId() != null) {
+      var tree = JdbcCategoryTree.load(db, owner, e.categoryId());
+      if (!tree.accepts(e.categoryId(), e.type(), e.categoryId().equals(retainedCategory)))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Select an active leaf category of the same type");
+    }
     for (UUID tag : e.tagIds())
       check("select id from tags where user_id=? and id=? for share", owner, tag);
   }

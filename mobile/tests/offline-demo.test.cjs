@@ -26,6 +26,10 @@ const day = () => {const d=new Date();return [d.getFullYear(),String(d.getMonth(
 const month = () => day().slice(0,7);
 const totals = api => api.get("/reports/summary?from=0001-01-01&to=9999-12-31");
 const start = () => {const api=client();api.startDemo();return api;};
+const firstLeaf = (categories,type) => {
+  const leaf=categories.find(c=>!c.archived && c.type===type && !categories.some(x=>x.parentId===c.id));
+  assert.ok(leaf,"selectable "+type+" category");return leaf;
+};
 const rid = "aaac0579-128c-4cc0-b82e-21f1a4206c92";
 function server(response, status=200) {return {status,ok:status>=200&&status<300,text:async()=>JSON.stringify(response)};}
 function deferred(){let resolve; const promise=new Promise(r=>resolve=r);return {promise,resolve};}
@@ -51,7 +55,7 @@ test("demo can be opened and fully browsed without network or native storage",as
 });
 test("correct income, expense, adjustments, transfers, filtering and idempotency",async()=>{
   const api=start(), wallets=await api.get("/wallets"), cats=await api.get("/categories"),[w,w2]=wallets;
-  const cat=cats.find(x=>x.type==="EXPENSE"), inc=cats.find(x=>x.type==="INCOME");
+  const cat=firstLeaf(cats,"EXPENSE"), inc=firstLeaf(cats,"INCOME");
   const before=await totals(api), getBalance=async id=>(await api.get("/wallets")).find(x=>x.id===id).balance;
   const originalW = await getBalance(w.id), originalW2 = await getBalance(w2.id);
   const t={walletId:w.id,categoryId:cat.id,type:"EXPENSE",date:day(),amount:45000,note:"offline-ledger-test",tagIds:[],clientRequestId:rid};
@@ -102,7 +106,7 @@ test("real local wallet, tag, category, budget, goal and recurring controls",asy
 });
 test("invalid entries are atomic; reset or exit discards every mutation",async()=>{
   const api=start(),[w,w2]=await api.get("/wallets"),cs=await api.get("/categories");
-  const b={walletId:w.id,categoryId:cs.find(c=>c.type==="EXPENSE").id,type:"EXPENSE",date:day(),amount:10000};
+  const b={walletId:w.id,categoryId:firstLeaf(cs,"EXPENSE").id,type:"EXPENSE",date:day(),amount:10000};
   const t0=await api.get("/transactions");
   for(const patch of [{amount:0},{amount:2.5},{amount:-2},{date:"2026-02-31"},{tagIds:["unknown"]},{categoryId:cs.find(c=>c.type==="INCOME").id},{toWalletId:w2.id},{type:"TRANSFER",categoryId:null,toWalletId:w.id},{walletId:"no-wallet"}]) await assert.rejects(()=>api.post("/transactions",{...b,...patch}));
   assert.deepEqual(await api.get("/transactions"),t0);
@@ -145,4 +149,145 @@ test("a response to a previous real-account read is not returned after entering 
   await api.boot();const old=api.get("/wallets");await api.logout();api.startDemo();
   pending.resolve(server([{id:"real-wallet"}]));await assert.rejects(old,/đã thay đổi/);
   assert(!(await api.get("/wallets")).some(w=>w.id==="real-wallet"));
+});
+
+test("the Vietnamese sample ledger has distinct notes today and yesterday and valid two-level categories",()=>{
+  const s=new DemoStore(()=>new Date(2028,2,1,9));
+  const cats=s.request("GET","/categories"), rows=s.request("GET","/transactions");
+  for(const c of cats.filter(c=>c.parentId!==null)) {
+    const p=cats.find(p=>p.id===c.parentId);
+    assert.ok(p);assert.equal(p.parentId,null);assert.equal(c.type,p.type);
+  }
+  const food=cats.find(c=>c.name==="Ăn uống"), transit=cats.find(c=>c.name==="Di chuyển");
+  for(const name of ["Cà phê","Ăn ngoài","Đi chợ"])assert.ok(cats.some(c=>c.parentId===food.id&&c.name===name),name);
+  assert.ok(cats.some(c=>c.parentId===transit.id&&c.name==="Gửi xe"));
+  assert.ok(cats.some(c=>c.type==="INCOME"&&c.parentId!==null));
+  const coffee=rows.find(t=>t.date==="2028-03-01" && t.note.includes("Cà phê sữa"));
+  assert.equal(cats.find(c=>c.id===coffee.categoryId).name,"Cà phê");
+  assert.ok(rows.some(t=>t.date==="2028-02-29"&&t.note.includes("Bún riêu")));
+  for(const t of rows.filter(t=>t.categoryId!==null)) assert.ok(!cats.some(c=>c.parentId===t.categoryId),"new seed data is posted to leaves");
+});
+
+test("category mutations stay within two levels and preserve PATCH omission, explicit null and archive semantics",async()=>{
+  const api=start(), add=(name,parentId,type="EXPENSE")=>api.post("/categories",{name,type,parentId});
+  const a=await add("Nhóm A"), b=await add("Nhóm B"), income=await add("Thu",null,"INCOME");
+  const leaf=await add("Bữa nhẹ",a.id);
+  assert.equal((await api.patch("/categories/"+leaf.id,{name:"Ăn nhẹ"})).parentId,a.id);
+  const snapshot=await api.get("/categories");
+  for(const bad of [
+    ()=>add("Cấp ba",leaf.id),
+    ()=>add("Khác loại",income.id),
+    ()=>add("Không tồn tại","11111111-1111-4111-8111-111111111111"),
+    ()=>api.patch("/categories/"+a.id,{parentId:a.id}),
+    ()=>api.patch("/categories/"+a.id,{parentId:b.id}),
+    ()=>api.patch("/categories/"+a.id,{parentId:leaf.id}),
+    ()=>api.patch("/categories/"+a.id,{archived:true}),
+    ()=>api.patch("/categories/"+leaf.id,{type:"INCOME"}),
+  ]) await assert.rejects(bad);
+  assert.deepEqual(await api.get("/categories"),snapshot);
+  assert.equal((await api.patch("/categories/"+leaf.id,{parentId:b.id})).parentId,b.id);
+  await api.patch("/categories/"+leaf.id,{archived:true});
+  await api.patch("/categories/"+b.id,{archived:true});
+  await assert.rejects(()=>api.patch("/categories/"+leaf.id,{archived:false}));
+  await assert.rejects(()=>add("Mới",b.id));
+  assert.equal((await api.patch("/categories/"+leaf.id,{name:"Tên vẫn sửa được"})).archived,true);
+  const detached=await api.patch("/categories/"+leaf.id,{parentId:null,archived:false});
+  assert.equal(detached.archived,false);assert.equal(detached.parentId,null);
+  await api.patch("/categories/"+leaf.id,{parentId:a.id});
+  // UUIDs, not display names, identify distinct categories.
+  assert.notEqual((await add("Tên vẫn sửa được",a.id)).id,leaf.id);
+});
+
+test("legacy direct postings, both child categories and archived history roll up exactly once; wallet moves never count",async()=>{
+  const api=start(), [w,w2]=await api.get("/wallets");
+  const add=(name,parentId)=>api.post("/categories",{name,type:"EXPENSE",parentId});
+  const root=await add("Nhóm thử"), other=await add("Ngoài nhóm");
+  const when="2040-04-12",period="?from=2040-04-01&to=2040-04-30";
+  const post=(categoryId,amount,extra={})=>api.post("/transactions",{type:"EXPENSE",date:when,walletId:w.id,categoryId,amount,...extra});
+  const legacy=await post(root.id,12000,{note:"Trước khi chia nhóm"});
+  const c1=await add("Đồ uống",root.id), c2=await add("Bữa tối",root.id);
+  const dayRows=()=>api.get("/transactions"+period+"&categoryId="+root.id);
+  const historical=await api.patch("/transactions/"+legacy.id,{note:"Sửa ghi chú cũ",amount:15000});
+  assert.equal(historical.categoryId,root.id);
+  await assert.rejects(()=>post(root.id,100));
+  const one=await post(c1.id,35000), two=await post(c2.id,25000);
+  await assert.rejects(()=>api.patch("/transactions/"+one.id,{categoryId:root.id}));
+  await post(c1.id,10000,{date:"2040-03-31"});await post(c2.id,20000,{date:"2040-05-01"});
+  await post(other.id,9000);
+  await post(null,700000,{type:"TRANSFER",toWalletId:w2.id});
+  await post(null,-8000,{type:"ADJUSTMENT"});
+  const income=firstLeaf(await api.get("/categories"),"INCOME");
+  await post(income.id,22000,{type:"INCOME"});
+  await api.patch("/categories/"+c1.id,{archived:true});
+  assert.equal((await api.patch("/transactions/"+one.id,{note:"Sửa sau khi lưu trữ"})).categoryId,c1.id);
+  await assert.rejects(()=>post(c1.id,35000));
+  const ids=rows=>rows.map(x=>x.id).sort();
+  assert.deepEqual(ids(await dayRows()),[legacy.id,one.id,two.id].sort());
+  assert.deepEqual(ids(await api.get("/transactions"+period+"&categoryId="+c1.id)),[one.id]);
+  const parentBudget=await api.post("/budgets",{categoryId:root.id,month:"2040-04",limit:100000});
+  const childBudget=await api.post("/budgets",{categoryId:c2.id,month:"2040-04",limit:30000});
+  assert.equal(parentBudget.spent,75000);assert.equal(parentBudget.remaining,25000);
+  assert.equal(childBudget.spent,25000);assert.equal(childBudget.remaining,5000);
+  const report=await api.get("/reports/summary"+period);
+  const amounts=breakdown=>Object.fromEntries(breakdown.map(x=>[x.categoryId,x.amount]));
+  assert.equal(report.income,22000);assert.equal(report.expense,84000);assert.equal(report.net,-62000);
+  assert.deepEqual(amounts(report.byCategory),{[root.id]:15000,[c1.id]:35000,[c2.id]:25000,[other.id]:9000});
+  assert.deepEqual(amounts(report.byParentCategory),{[root.id]:75000,[other.id]:9000});
+  assert.equal(report.byDay[0].expense,84000);
+  await api.patch("/categories/"+c2.id,{parentId:other.id});
+  assert.equal((await api.get("/transactions/"+two.id)).categoryId,c2.id);
+  assert.deepEqual(amounts((await api.get("/reports/summary"+period)).byParentCategory),{[root.id]:50000,[other.id]:34000});
+  const budgets=await api.get("/budgets?month=2040-04");
+  assert.equal(budgets.find(b=>b.id===parentBudget.id).spent,50000);
+  assert.equal(budgets.find(b=>b.id===childBudget.id).spent,25000);
+  // An archived child still makes the root a group. History must not change.
+  await assert.rejects(()=>post(root.id,100));
+  await api.patch("/categories/"+root.id,{archived:true});
+  assert.equal((await api.patch("/transactions/"+legacy.id,{note:"Lịch sử giữ nguyên"})).categoryId,root.id);
+  assert.deepEqual(ids(await dayRows()),[legacy.id,one.id].sort());
+});
+
+test("active recurring templates block invalidation; pausing preserves history and reactivation requires an active leaf",async()=>{
+  const api=start();
+  const w=await api.post("/wallets",{name:"Ví chu kỳ",type:"CASH"});
+  const old=await api.post("/categories",{name:"Xưa",type:"EXPENSE"});
+  const add=()=>api.post("/categories",{name:"Mới",type:"EXPENSE",parentId:old.id});
+  const tx={type:"EXPENSE",amount:100,date:day(),walletId:w.id,categoryId:old.id};
+  const draft={transaction:tx,nextDate:day(),frequency:"MONTHLY",active:true};
+  const rule=await api.post("/recurring",draft);
+  await assert.rejects(add);await assert.rejects(()=>api.patch("/categories/"+old.id,{archived:true}));
+  await api.patch("/wallets/"+w.id,{archived:true});
+  assert.equal((await api.patch("/recurring/"+rule.id,{active:false})).active,false);
+  await api.patch("/wallets/"+w.id,{archived:false});
+  const child=await add();
+  assert.equal((await api.patch("/recurring/"+rule.id,{transaction:{...tx,note:"Đổi ghi chú"}})).active,false);
+  for(const op of [
+    ()=>api.post("/recurring",draft),
+    ()=>api.post("/recurring",{...draft,active:false}),
+    ()=>api.patch("/recurring/"+rule.id,{active:true}),
+  ]) await assert.rejects(op);
+  const resumed=await api.patch("/recurring/"+rule.id,{active:true,transaction:{...tx,categoryId:child.id}});
+  assert.equal(resumed.transaction.categoryId,child.id);assert.equal(resumed.active,true);
+  await assert.rejects(()=>api.patch("/categories/"+child.id,{archived:true}));
+  await api.patch("/recurring/"+rule.id,{active:false});
+  await api.patch("/categories/"+child.id,{archived:true});
+  await assert.rejects(()=>api.patch("/recurring/"+rule.id,{active:true}));
+  await assert.rejects(()=>api.patch("/recurring/"+rule.id,{active:false,transaction:tx}));
+  assert.equal((await api.get("/recurring")).find(r=>r.id===rule.id).transaction.categoryId,child.id);
+});
+
+test("demo search folds Vietnamese accents literally across note, category hierarchy and both transfer wallets",async()=>{
+  const api=start(), [a,b]=await api.get("/wallets");
+  const cats=await api.get("/categories"), c=cats.find(c=>c.name==="Cà phê");
+  const query="?from=2040-07-01&to=2040-07-31";
+  const post=extra=>api.post("/transactions",{date:"2040-07-12",walletId:a.id,amount:35000,...extra});
+  const entry=await post({type:"EXPENSE",categoryId:c.id,note:"Đá xay 5%_đá"});
+  const tr=await post({type:"TRANSFER",toWalletId:b.id,note:"Chia tiền"});
+  await post({type:"EXPENSE",categoryId:c.id,note:"Ngoài kỳ",date:"2040-06-30"});
+  const find=async q=>(await api.get("/transactions"+query+"&q="+encodeURIComponent(q))).map(x=>x.id).sort();
+  for(const q of [" da xay ","ĐÁ XAY","%_","ca phe","AN UONG","đá xay"])
+    assert.deepEqual(await find(q),[entry.id],q);
+  assert.deepEqual(await find("tien mat"),[entry.id,tr.id].sort());
+  assert.deepEqual(await find("ngan hang"),[tr.id]);
+  assert.deepEqual(await find("khong ton tai"),[]);
 });

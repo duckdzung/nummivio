@@ -1,7 +1,7 @@
 # JSON backup version 1
 - GET /api/v1/backup downloads a consistent snapshot scoped to the bearer account.
 - POST /api/v1/backup/restore accepts a version 1 snapshot and returns 204. This **replaces** the signed-in account's financial data in one transaction. Other accounts, credentials, tokens, locale and profile remain unchanged. Mobile clients must confirm destructive replacement and should invalidate all cached resource IDs after success because IDs are remapped.
-- Unknown schema versions, missing arrays, malformed records, duplicate IDs, dangling or cross-snapshot references and invalid category hierarchies are rejected; a failed restore leaves existing financial data intact.
+- Unknown schema versions, missing arrays, malformed records, duplicate IDs, dangling or cross-snapshot references and invalid category hierarchies (cross-type relations, cycles or more than two levels) are rejected; a failed restore leaves existing financial data intact.
 - Preserve the JSON as an opaque file; this is not an authentication token or encrypted backup. It contains personal financial information and should be stored securely.
 
 Top-level JSON: `{version:1,wallets:[],categories:[],tags:[],transactions:[],transactionTags:[],budgets:[],goals:[],contributions:[],recurring:[]}`.

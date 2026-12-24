@@ -2,6 +2,7 @@ package com.nummivio.delivery;
 
 import com.nummivio.application.Catalog;
 import com.nummivio.application.Catalog.*;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import java.security.Principal;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -40,14 +41,25 @@ public class CatalogApi {
     return c.categories(u(p));
   }
 
+  /** PATCH distinguishes an absent parentId (keep) from explicit null (move to root). */
+  static class CategoryInput {
+    public String name, type, icon;
+    public Boolean archived;
+    private UUID parentId;
+    private boolean parentSpecified;
+    @JsonSetter("parentId")
+    public void setParentId(UUID value) { parentId = value; parentSpecified = true; }
+    Category command() { return new Category(name, type, icon, parentId, archived, parentSpecified); }
+  }
+
   @PostMapping("/categories")
-  Object category(Principal p, @RequestBody Category b) {
-    return c.category(u(p), null, b);
+  Object category(Principal p, @RequestBody CategoryInput b) {
+    return c.category(u(p), null, b.command());
   }
 
   @PatchMapping("/categories/{id}")
-  Object category(Principal p, @PathVariable UUID id, @RequestBody Category b) {
-    return c.category(u(p), id, b);
+  Object category(Principal p, @PathVariable UUID id, @RequestBody CategoryInput b) {
+    return c.category(u(p), id, b.command());
   }
 
   @GetMapping("/tags")

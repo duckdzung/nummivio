@@ -2,6 +2,8 @@ package com.nummivio.features;
 
 import com.fasterxml.jackson.databind.*;
 import com.nummivio.domain.Entry;
+import com.nummivio.domain.CategoryTree;
+import com.nummivio.infrastructure.JdbcCategoryTree;
 import java.time.*;
 import java.util.*;
 import java.util.function.Function;
@@ -61,16 +63,32 @@ class Backups {
  @Transactional(isolation=Isolation.SERIALIZABLE)
  public void restore(UUID u,JsonNode tree){
   Snapshot s;
-  try{s=json.treeToValue(tree,Snapshot.class);}catch(Exception e){throw invalid();}
+  try{
+   // v1 flat backups may omit parentId. Normalize only this optional field, not missing required data.
+   if(tree != null && tree.path("categories").isArray()){
+    for(var row:tree.get("categories"))
+     if(row instanceof com.fasterxml.jackson.databind.node.ObjectNode object && !object.has("parentId"))
+      object.putNull("parentId");
+   }
+   s=json.treeToValue(tree,Snapshot.class);
+  }catch(Exception e){throw invalid();}
   if(s==null||!Integer.valueOf(1).equals(s.version()))throw invalid();
   var w=ids(s.wallets(),Wallet::id);var c=ids(s.categories(),Category::id);var t=ids(s.tags(),Tag::id);var tx=ids(s.transactions(),Tx::id);
   var b=ids(s.budgets(),Budget::id);var g=ids(s.goals(),Goal::id);var co=ids(s.contributions(),Contribution::id);var r=ids(s.recurring(),Rule::id);
   req(s.transactionTags());
   var cs=index(s.categories(),Category::id);
-  for(Category category:s.categories()){
-   var seen=new HashSet<UUID>();Category cursor=category;
-   while(cursor!=null){if(!seen.add(cursor.id())||!req(cursor.type()).equals(category.type()))throw invalid();cursor=cursor.parentId()==null?null:getCategory(cs,cursor.parentId());}
+  var hierarchy=new CategoryTree(s.categories().stream().map(x->new CategoryTree.Node(
+      x.id(),req(x.type()),x.parentId(),req(x.archived()))).toList());
+  hierarchy.checkSnapshot();
+  var wallets=index(s.wallets(),Wallet::id);
+  // Do not silently pause or remap future postings. Inactive historical rules may keep their group.
+  for(Rule rule:s.recurring()){
+   boolean active=req(rule.active());Entry e=req(rule.template());
+   if(e.categoryId()!=null&&!hierarchy.accepts(e.categoryId(),e.type(),!active))throw invalid();
+   if(active && (req(req(wallets.get(e.walletId())).archived()) ||
+       e.toWalletId()!=null && req(req(wallets.get(e.toWalletId())).archived())))throw invalid();
   }
+  JdbcCategoryTree.lock(db,u,true);
   // Account lock serializes replacement and prevents deletion during restoration.
   if(db.queryForList("select id from users where id=? for update",u).isEmpty())throw invalid();
   for(String table:List.of("recurring","budgets","goals","transactions","tags","categories","wallets"))

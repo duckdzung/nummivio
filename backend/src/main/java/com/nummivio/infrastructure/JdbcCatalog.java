@@ -2,6 +2,7 @@ package com.nummivio.infrastructure;
 
 import com.nummivio.application.Catalog;
 import com.nummivio.domain.Entry;
+import com.nummivio.domain.CategoryTree;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -85,52 +86,34 @@ public class JdbcCatalog implements Catalog {
     if (id == null || v.name() != null) valid(v.name());
     if (v.type() != null && !Set.of("INCOME", "EXPENSE").contains(v.type()))
       throw new IllegalArgumentException();
-    db.query("select pg_advisory_xact_lock(hashtextextended(?,1))", rs -> {}, u.toString());
-    String type = v.type();
-    if (id != null) {
-      String old =
-          db.queryForObject(
-              "select type from categories where user_id=? and id=?", String.class, u, id);
-      if (type != null && !type.equals(old))
-        throw new ResponseStatusException(HttpStatus.CONFLICT, "Category type cannot change");
-      type = old;
-    }
+    JdbcCategoryTree.lock(db, u, true);
+    var tree = JdbcCategoryTree.load(db, u, null);
+    boolean create = id == null;
+    if (create) id = UUID.randomUUID();
+    var old = tree.get(id);
+    if (!create && old == null)
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
+    String type = old == null ? v.type() : old.type();
     if (type == null) throw new IllegalArgumentException();
-    if (v.parentId() != null) {
-      var parents =
-          db.queryForList(
-              "with recursive ancestors(id,parent_id) as (select id,parent_id from categories where"
-                  + " user_id=? and id=? and type=? and not archived union select c.id,c.parent_id"
-                  + " from categories c join ancestors a on c.id=a.parent_id) select id from"
-                  + " ancestors",
-              UUID.class,
-              u,
-              v.parentId(),
-              type);
-      if (parents.isEmpty() || id != null && parents.contains(id))
-        throw new IllegalArgumentException();
+    if (old != null && v.type() != null && !type.equals(v.type()))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Category type cannot change");
+    UUID parent = create || v.parentSpecified() ? v.parentId() : old.parentId();
+    boolean archived = v.archived() == null ? old != null && old.archived() : v.archived();
+    tree.checkChange(new CategoryTree.Node(id, type, parent, archived));
+    boolean becomesGroup = parent != null && (old == null || !Objects.equals(parent, old.parentId()))
+        && tree.accepts(parent, type, false);
+    boolean retiresCategory = old != null && !old.archived() && archived;
+    if (becomesGroup && JdbcCategoryTree.hasActiveRule(db, u, parent)
+        || retiresCategory && JdbcCategoryTree.hasActiveRule(db, u, id))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "Update or pause the recurring rule first");
+    if (create) {
+      db.update("insert into categories(id,user_id,name,type,icon,parent_id,archived) values(?,?,?,?,?,?,?)",
+          id, u, v.name().trim(), type, v.icon(), parent, archived);
+    } else {
+      db.update("update categories set name=coalesce(?,name),icon=coalesce(?,icon),parent_id=?,archived=?"
+          + " where user_id=? and id=?",
+          v.name() == null ? null : v.name().trim(), v.icon(), parent, archived, u, id);
     }
-    if (id == null) {
-      id = UUID.randomUUID();
-      db.update(
-          "insert into categories(id,user_id,name,type,icon,parent_id) values(?,?,?,?,?,?)",
-          id,
-          u,
-          v.name().trim(),
-          type,
-          v.icon(),
-          v.parentId());
-    } else
-      db.update(
-          "update categories set"
-              + " name=coalesce(?,name),icon=coalesce(?,icon),parent_id=coalesce(?,parent_id),archived=coalesce(?,archived)"
-              + " where user_id=? and id=?",
-          v.name(),
-          v.icon(),
-          v.parentId(),
-          v.archived(),
-          u,
-          id);
     return db.queryForMap(C + " and id=?", u, id);
   }
 

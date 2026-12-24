@@ -9,7 +9,7 @@ infra/     OpenTelemetry Collector configuration
 docs/      API contract and architecture
 ```
 
-For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md), and [Clarity 02 UX rules](docs/ux-clarity-02.md). The approved visual source files and usage guide live in [mobile/assets/brand](mobile/assets/brand).
+For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md), and [v0.1.2 redesign research and UX rules](docs/ux-redesign-v2.md). The approved visual source files and usage guide live in [mobile/assets/brand](mobile/assets/brand).
 
 ## Try the app without a backend
 On the sign-in screen, choose the offline demo entry. It creates a separate session with fictional VND transactions, wallets, budgets and goals. Demo interactions are local and do not send requests to the backend or modify a real account; the sample ledger is reset when leaving demo mode or restarting the app. Do not enter real financial data in this mode. Account management and backup/import/export operations are reserved for the live mode.

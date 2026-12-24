@@ -8,7 +8,9 @@ import java.util.*;
 public interface LedgerStore {
   Optional<UUID> lockRequest(UUID owner, UUID clientRequestId);
 
-  void validateReferences(UUID owner, Entry entry);
+  UUID lockPostedCategory(UUID owner, UUID id);
+
+  void validateReferences(UUID owner, Entry entry, UUID retainedCategory);
 
   UUID write(UUID owner, UUID id, Entry entry);
 

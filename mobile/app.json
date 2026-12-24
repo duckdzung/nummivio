@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nummivio",
     "slug": "nummivio",
-    "version": "0.1.1",
+    "version": "0.1.2",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": [
@@ -27,7 +27,7 @@
           "backgroundColor": "#10110F"
         }
       },
-      "buildNumber": "2"
+      "buildNumber": "3"
     },
     "android": {
       "package": "app.nummivio.mobile",
@@ -46,7 +46,7 @@
           "backgroundColor": "#10110F"
         }
       },
-      "versionCode": 2
+      "versionCode": 3
     },
     "icon": "./assets/brand/icon.png",
     "splash": {

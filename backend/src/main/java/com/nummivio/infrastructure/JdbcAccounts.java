@@ -1,6 +1,7 @@
 package com.nummivio.infrastructure;
 
 import com.nummivio.application.Accounts;
+import com.nummivio.application.StarterCategories;
 import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.time.*;
@@ -47,7 +48,18 @@ public class JdbcAccounts implements Accounts {
         email.trim().toLowerCase(Locale.ROOT),
         passwords.encode(password),
         name.trim());
+    seedCategories(id, "EXPENSE", StarterCategories.EXPENSE, null);
+    seedCategories(id, "INCOME", StarterCategories.INCOME, null);
     return issue(id);
+  }
+
+  private void seedCategories(UUID owner, String type, List<StarterCategories.Item> items, UUID parent) {
+    for (var item : items) {
+      UUID id = UUID.randomUUID();
+      db.update("insert into categories(id,user_id,type,name,icon,parent_id) values(?,?,?,?,?,?)",
+          id, owner, type, item.name(), item.icon(), parent);
+      seedCategories(owner, type, item.children(), id);
+    }
   }
 
   public Map<String, Object> login(String email, String password) {

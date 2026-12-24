@@ -1,77 +1,13 @@
-import React, { useState, useEffect } from "react";
-import { View, Text, Pressable, Alert, BackHandler } from "react-native";
-import Svg, { Circle, Polyline } from "react-native-svg";
-import * as Crypto from "expo-crypto";
-import { ApiClient } from "../api";
-import {
-  Page,
-  Title,
-  Muted,
-  Btn,
-  Field,
-  Row,
-  Choices,
-  vnd,
-  localDate,
-  Money,
-  SectionLabel,
-} from "../components";
-import { useTheme } from "../theme";
-import { Wordmark, Icon, IconBadge, Illustration, Contours, StateArt, BrandLoading, walletIcon, categoryIcon } from "../brand";
-type W = {
-  id: string;
-  name: string;
-  type: string;
-  balance: number;
-  openingBalance: number;
-  icon: string;
-  archived: boolean;
-};
-type C = {
-  id: string;
-  name: string;
-  type: string;
-  icon: string;
-  archived: boolean;
-};
-type T = {
-  id: string;
-  type: string;
-  amount: number;
-  walletId: string;
-  toWalletId?: string;
-  categoryId?: string;
-  date: string;
-  note?: string;
-  tagIds: string[];
-};
-type S = { expense: number; byDay: { date: string; expense: number }[] };
-const types: [string, string][] = [
-  ["EXPENSE", "Khoản chi"],
-  ["INCOME", "Khoản thu"],
-  ["TRANSFER", "Chuyển ví"],
-  ["ADJUSTMENT", "Điều chỉnh"],
-];
-const wt: [string, string][] = [
-  ["CASH", "Tiền mặt"],
-  ["BANK", "Ngân hàng"],
-  ["E_WALLET", "Ví điện tử"],
-  ["SAVINGS", "Tiết kiệm"],
-  ["OTHER", "Khác"],
-];
-const label = (type: string) => types.find((t) => t[0] === type)?.[1] || type;
-const dateOk = (s: string) =>
-  /^\d{4}-\d\d-\d\d$/.test(s) &&
-  !isNaN(Date.parse(s)) &&
-  new Date(s + "T00:00:00Z").toISOString().slice(0, 10) === s;
-const amt = (t: T) =>
-  (t.type === "EXPENSE"
-    ? "−"
-    : t.type === "TRANSFER"
-      ? "↔ "
-      : t.amount >= 0
-        ? "+"
-        : "") + vnd(t.amount);
+import React,{useMemo,useState,useEffect,useRef} from "react";
+import {View,Text,Pressable,Alert,BackHandler,SectionList,ScrollView,RefreshControl} from "react-native";
+import type {ApiClient} from "../api";
+import {Page,Title,Muted,Btn,Field} from "../components";
+import {useTheme} from "../theme";
+import {Wordmark,Icon,categoryIcon,walletIcon} from "../brand";
+import {Words,Heading,IconButton,Rule,Segment,SearchBox,Sheet,ActionRow,Confirm} from "../LedgerUI";
+import {MonthChooser,CalendarGrid} from "../Calendar";
+import {WalletEditor} from "../WalletEditor";
+import {dayName,shortDate,isoLocal,monthLabel,makeIndex,money,signed,sortTx,matches,groupDays,txAmount,walletPath,walletKinds,kindNames,type Index,type Wallet,type Tx,type Books,type DraftRoute} from "../ledger";
 function ErrorLine({ s }: { s: string }) {
   const c = useTheme();
   return s ? (
@@ -191,15 +127,9 @@ export function Auth({ api }: { api: ApiClient }) {
   return (
     <Page>
       <Wordmark/>
-      <View style={{backgroundColor:c.surface,borderRadius:24,overflow:"hidden",alignItems:"center",padding:12,gap:4}}>
-        <Contours/>
-        <Illustration name="onboarding" width={226}/>
-        <Text style={{fontWeight:"700",fontSize:21,letterSpacing:-.5,color:c.text,textAlign:"center"}}>Hiểu từng khoản, nhẹ đầu mỗi ngày.</Text>
-        <Text style={{fontSize:13,color:c.muted,marginBottom:8}}>Money, made clear.</Text>
-      </View>
-      <Btn title="Xem thử với dữ liệu mẫu" icon="spark" disabled={busy} onPress={()=>api.startDemo()} />
-      <Text style={{fontSize:12,lineHeight:17,color:c.muted,textAlign:"center"}}>Không cần tài khoản hay máy chủ. Chỉ dùng dữ liệu mẫu, tự mất khi thoát.</Text>
-      <Title>{reg ? "Tạo tài khoản" : "Chào bạn"}</Title>
+      <Title>{reg ? "Tạo tài khoản" : "Sổ thu chi của bạn"}</Title>
+      {!reg && <><Btn title="Xem thử với dữ liệu mẫu" icon="receipt" disabled={busy} onPress={()=>api.startDemo()} />
+        <Muted>Thử ngay, không cần đăng nhập. Dữ liệu mẫu sẽ mất khi thoát hoặc đóng ứng dụng.</Muted><Rule/><Words weight="600" size={18}>Đăng nhập</Words></>}
       {reg && <Field label="Tên của bạn" value={name} onChangeText={N} />}
       <Field
         label="Email"
@@ -216,16 +146,7 @@ export function Auth({ api }: { api: ApiClient }) {
         autoComplete={reg ? "new-password" : "current-password"}
         onChangeText={P}
       />
-      {!reg && (
-        <Btn
-          title="Quên mật khẩu?" secondary icon="key"
-          onPress={() => {
-            setRecovery("email");
-            X("");
-            P("");
-          }}
-        />
-      )}
+      {!reg && <Pressable accessibilityRole="button" accessibilityLabel="Quên mật khẩu?" onPress={()=>{setRecovery("email");X("");P("");}} style={{alignSelf:"flex-end",minHeight:44,justifyContent:"center",paddingHorizontal:2}}><Words size={14} weight="600">Quên mật khẩu?</Words></Pressable>}
       <ErrorLine s={err} />
       <Btn
         primary
@@ -233,684 +154,108 @@ export function Auth({ api }: { api: ApiClient }) {
         disabled={busy || !email || !pass || (reg && !name.trim())}
         onPress={submit}
       />
-      <Btn
-        title={
-          reg ? "Đã có tài khoản? Đăng nhập" : "Chưa có tài khoản? Đăng ký"
-        }
-        onPress={() => {
-          R(!reg);
-          X("");
-        }}
-      />
+      <Pressable accessibilityRole="button" accessibilityLabel={reg?"Đăng nhập":"Đăng ký"} onPress={()=>{R(!reg);X("");}} style={{alignSelf:"center",minHeight:48,justifyContent:"center"}}>
+        <Text style={{color:c.muted,fontSize:14}}>{reg?"Đã có tài khoản? ":"Chưa có tài khoản? "}<Text style={{fontWeight:"700",color:c.ink}}>{reg?"Đăng nhập":"Đăng ký"}</Text></Text>
+      </Pressable>
     </Page>
   );
 }
-type Route = {
-  name:
-    | "home"
-    | "wallets"
-    | "wallet"
-    | "walletForm"
-    | "list"
-    | "detail"
-    | "form";
-  w?: W;
-  t?: T;
-  kind?: string;
-};
-export function Core({
-  api,
-  start,
-  onExitForm,
-  goSettings,
-  registerGuard,
-}: {
-  api: ApiClient;
-  start: "home" | "wallets" | "form";
-  onExitForm: () => void;
-  goSettings: () => void;
-  registerGuard?: (guard:((go:()=>void)=>void)|null)=>void;
-}) {
-  const c = useTheme();
-  const [stack, stackSet] = useState<Route[]>([{ name: start }]),
-    r = stack[stack.length - 1],
-    push = (v: Route) => stackSet((a) => [...a, v]),
-    back = () =>
-      stackSet((a) => (a.length > 1 ? a.slice(0, -1) : [{ name: "home" }]));
-  const [wm, WW] = useState<W[]>([]),
-    [cs, CC] = useState<C[]>([]),
-    [ts, TT] = useState<T[]>([]),
-    [tags, TG] = useState<{ id: string; name: string }[]>([]),
-    [s, SS] = useState<S | null>(null),
-    [busy, B] = useState(true),
-    [err, X] = useState(""),
-    [refresh, F] = useState(0),
-    [offset, O] = useState(0),
-    [query, Q] = useState(""),
-    [filter, K] = useState(""),
-    [walletFilter, WF] = useState(""),
-    [day, D] = useState(0);
-  const now = new Date(),
-    first = new Date(now.getFullYear(), now.getMonth() + offset, 1),
-    last = new Date(first.getFullYear(), first.getMonth() + 1, 0),
-    from = localDate(first),
-    to = localDate(last),
-    month = from.slice(0, 7);
-  useEffect(() => {
-    let live = true;
-    B(true);
-    X("");
-    Promise.all([
-      api.get<W[]>("/wallets"),
-      api.get<C[]>("/categories"),
-      api.get<T[]>("/transactions"),
-      api.get<S>("/reports/summary?from=" + from + "&to=" + to),
-      api.get<{ id: string; name: string }[]>("/tags"),
-    ])
-      .then(([w, c, t, summary, g]) => {
-        if (live) {
-          WW(w);
-          CC(c);
-          TT(t);
-          SS(summary);
-          TG(g);
-        }
-      })
-      .catch((e) => {
-        if (live) X(e.message);
-      })
-      .finally(() => {
-        if (live) B(false);
-      });
-    return () => {
-      live = false;
-    };
-  }, [api, from, to, refresh]);
-  function changed(dest?: Route) {
-    if (start === "form" && dest?.name === "home") {
-      onExitForm();
-      return;
-    }
-    F((v) => v + 1);
-    if (dest) stackSet([dest]);
-    else back();
-  }
-  function remove(t: T) {
-    Alert.alert("Xóa giao dịch?", "Số dư và báo cáo sẽ được cập nhật.", [
-      { text: "Hủy", style: "cancel" },
-      {
-        text: "Xóa",
-        style: "destructive",
-        onPress: () =>
-          api
-            .del("/transactions/" + t.id)
-            .then(() => changed({ name: "list" }))
-            .catch((e) => X(e.message)),
-      },
-    ]);
-  }
-  const wallet = (id?: string) => wm.find((w) => w.id === id)?.name || "Ví";
-  const cat = (t: T) =>
-    cs.find((z) => z.id === t.categoryId)?.name || label(t.type);
-  function rows(a: T[], searching=false) {
-    return a.length ? (
-      a.map((t) => (
-        <Pressable
-          key={t.id}
-          accessibilityRole="button"
-          accessibilityLabel={cat(t)+" · "+t.date+" · "+amt(t)}
-          onPress={() => push({ name: "detail", t })}
-          style={{
-            paddingVertical: 13,
-            borderBottomWidth: 1,
-            borderColor: c.border,
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: 10,
-          }}
-        >
-          <View style={{ width: 40,height:40,borderRadius:14,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}>
-            <Icon name={categoryIcon(cat(t),t.type,cs.find(x=>x.id===t.categoryId)?.icon)} size={22}/>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 17, color: c.text }}>{cat(t)}</Text>
-            <Muted>
-              {t.date} · {t.note || wallet(t.walletId)}
-            </Muted>
-          </View>
-          <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{ fontSize: 16,fontWeight:"700",fontVariant:["tabular-nums"],maxWidth:"44%",color:c.ink }}>{amt(t)}</Text>
-        </Pressable>
-      ))
-    ) : (
-      <StateArt name={searching?"search-empty":"transaction-empty"} title={searching?"Không tìm thấy giao dịch":"Chưa có giao dịch"} description={searching?"Thử từ khóa hoặc bộ lọc khác.":"Những khoản thu chi mới sẽ xuất hiện ở đây."} compact/>
-    );
-  }
-  if (busy)
-    return (
-      <Page>
-        <BrandLoading/>
-      </Page>
-    );
-  if (err)
-    return (
-      <Page>
-        <StateArt name={/network|fetch|kết nối/i.test(err)?"offline":"error"} title="Chưa tải được dữ liệu" description="Kiểm tra kết nối hoặc thử lại."/>
-        <ErrorLine s={err} />
-        <Btn title="Thử lại" onPress={() => F((x) => x + 1)} />
-      </Page>
-    );
-  if (r.name === "form")
-    return (
-      <TxForm
-        key={r.t?.id || r.kind || "new"}
-        api={api}
-        w={wm}
-        cats={cs}
-        tags={tags}
-        route={r}
-        registerGuard={registerGuard}
-        back={start === "form" && stack.length === 1 ? onExitForm : back}
-        saved={() => changed({ name: "home" })}
-      />
-    );
-  if (r.name === "walletForm")
-    return (
-      <WalletForm api={api} wallet={r.w} back={back} saved={() => changed()} />
-    );
-  const previous = <Row><Btn title="Quay lại" icon="back" secondary onPress={back} /></Row>;
-  if (r.name === "detail" && r.t) {
-    const t = r.t;
-    return (
-      <Page>
-        {previous}
-        <View style={{padding:20,borderRadius:22,backgroundColor:c.highlight,gap:8}}>
-          <IconBadge name={categoryIcon(cat(t),t.type,cs.find(x=>x.id===t.categoryId)?.icon)} size={44}/>
-          <Muted>{label(t.type)}</Muted>
-          <Text accessibilityRole="header" adjustsFontSizeToFit numberOfLines={1} style={{fontSize:34,letterSpacing:-1,fontWeight:"700",fontVariant:["tabular-nums"],color:c.ink}}>{amt(t)}</Text>
-        </View>
-        <Text style={{ color: c.text }}>
-          {cat(t)} · {t.date}
-        </Text>
-        <Text style={{ color: c.text }}>
-          {wallet(t.walletId)}
-          {t.toWalletId ? " → " + wallet(t.toWalletId) : ""}
-        </Text>
-        <Text style={{ color: c.text }}>{t.note || "Không có ghi chú"}</Text>
-        <Muted>
-          {tags
-            .filter((g) => t.tagIds?.includes(g.id))
-            .map((g) => "#" + g.name)
-            .join(" ")}
-        </Muted>
-        <Btn
-          primary
-          title="Sửa giao dịch" icon="edit"
-          onPress={() => push({ name: "form", t })}
-        />
-        <Btn title="Xóa giao dịch" icon="trash" danger onPress={() => remove(t)} />
-      </Page>
-    );
-  }
-  if (r.name === "wallets")
-    return (
-      <Page>
-        <Muted>TÀI SẢN</Muted>
-        <Title>Ví của tôi</Title>
-        <Muted>Tổng số dư hiện tại · gồm cả ví lưu trữ</Muted>
-        <View style={{backgroundColor:c.highlight,borderRadius:22,padding:18,gap:6,overflow:"hidden"}}><Contours/><Icon name="wallet" size={26}/><Money value={wm.reduce((a,w)=>a+w.balance,0)}/></View>
-        <Btn title="Tạo ví" icon="plus" onPress={() => push({ name: "walletForm" })} />
-        {wm.length===0&&<StateArt name="wallet-empty" title="Bắt đầu với một chiếc ví" description="Theo dõi số dư và từng khoản chi ở cùng một nơi."/>}
-        {wm.map(w=><Pressable key={w.id} accessibilityRole="button" onPress={()=>push({name:"wallet",w})} style={{flexDirection:"row",alignItems:"center",gap:12,paddingVertical:10,borderBottomWidth:1,borderColor:c.border}}>
-          <View style={{width:48,height:48,borderRadius:16,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name={walletIcon(w.type)} size={25}/></View>
-          <View style={{flex:1}}><Text style={{fontSize:17,fontWeight:"600",color:c.ink}}>{w.name}</Text><Muted>{w.archived?"Đã lưu trữ":wt.find(t=>t[0]===w.type)?.[1]||w.type}</Muted></View><Text style={{color:c.ink,fontSize:16,fontWeight:"600"}}>{vnd(w.balance)}</Text><Icon name="next" size={16}/>
-        </Pressable>)}
-      </Page>
-    );
-  if (r.name === "wallet" && r.w) {
-    const w = wm.find((w) => w.id === r.w?.id) || r.w;
-    return (
-      <Page>
-        {previous}
-        <Title>{w.name}</Title>
-        <View style={{padding:20,borderRadius:22,backgroundColor:c.highlight,gap:8,overflow:"hidden"}}>
-          <Contours/><IconBadge name={walletIcon(w.type)} size={46}/>
-          <Muted>Số dư hiện tại</Muted><Money value={w.balance}/>
-          {w.archived&&<Text style={{fontSize:12,color:c.ink}}>Đã lưu trữ</Text>}
-        </View>
-        <Row>
-          <Btn title="Sửa ví" icon="edit" onPress={() => push({ name: "walletForm", w })} />
-          {!w.archived && (
-            <Btn
-              title="Điều chỉnh số dư" icon="adjustment"
-              onPress={() => push({ name: "form", w, kind: "ADJUSTMENT" })}
-            />
-          )}
-        </Row>
-        <Btn
-          title={w.archived ? "Khôi phục ví" : "Lưu trữ ví"}
-          onPress={() =>
-            Alert.alert(
-              w.archived ? "Khôi phục ví?" : "Lưu trữ ví?",
-              "Lịch sử giao dịch được giữ nguyên.",
-              [
-                { text: "Hủy" },
-                {
-                  text: "Xác nhận",
-                  onPress: () =>
-                    api
-                      .patch("/wallets/" + w.id, { archived: !w.archived })
-                      .then(() => changed({ name: "wallets" }))
-                      .catch((e) => X(e.message)),
-                },
-              ],
-            )
-          }
-        />
-        <Muted>LỊCH SỬ GIAO DỊCH</Muted>
-        {rows(ts.filter((t) => t.walletId === w.id || t.toWalletId === w.id))}
-      </Page>
-    );
-  }
-  if (r.name === "list") {
-    const items = ts.filter(
-      (t) =>
-        (!filter || filter === t.type) &&
-        (!walletFilter || [t.walletId, t.toWalletId].includes(walletFilter)) &&
-        [cat(t), t.note, wallet(t.walletId), t.date]
-          .join(" ")
-          .toLocaleLowerCase("vi")
-          .includes(query.trim().toLocaleLowerCase("vi")),
-    );
-    return (
-      <Page>
-        {previous}
-        <Title>Giao dịch</Title>
-        <Field
-          label="Tìm giao dịch"
-          placeholder="Danh mục, ngày, ví, ghi chú…"
-          value={query}
-          onChangeText={Q}
-        />
-        <Choices
-          items={[["", "Mọi loại"], ...types]}
-          value={filter}
-          change={K}
-        />
-        <Choices
-          items={[
-            ["", "Mọi ví"],
-            ...wm.map((w) => [w.id, w.name] as [string, string]),
-          ]}
-          value={walletFilter}
-          change={WF}
-        />
-        {rows(items,!!(query||filter||walletFilter))}
-      </Page>
-    );
-  }
-  const data = Array.from(
-    { length: offset === 0 ? now.getDate() : last.getDate() },
-    (_, i) =>
-      s?.byDay.find(
-        (x) => x.date === month + "-" + String(i + 1).padStart(2, "0"),
-      )?.expense || 0,
-  );
-  const max = Math.max(1, ...data),
-    n = data.length,
-    monthTs = ts.filter((t) => t.date >= from && t.date <= to);
-  return (
-    <Page>
-      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-        <Wordmark size={25}/>
-        <Pressable accessibilityRole="button" accessibilityLabel="Cá nhân và cài đặt" onPress={goSettings} style={{width:44,height:44,borderRadius:22,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name="profile" size={23}/></Pressable>
-      </View>
-      <View style={{padding:20,gap:9,backgroundColor:c.highlight,borderRadius:24,overflow:"hidden"}}>
-        <Contours/>
-        <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-          <Text style={{fontSize:14,fontWeight:"600",color:c.ink}}>Tổng số dư hiện tại</Text><Icon name="wallet" size={22}/>
-        </View>
-        <Money value={wm.reduce((sum,w)=>sum+w.balance,0)} size={40}/>
-        <Text style={{fontSize:12,color:c.ink}}>Bao gồm cả ví đã lưu trữ</Text>
-      </View>
-      <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",flexWrap:"wrap",gap:8}}>
-        <View style={{flex:1}}><Text style={{fontSize:19,fontWeight:"700",color:c.ink}}>Chi tiêu</Text><Muted>Theo từng ngày</Muted></View>
-        <Money value={s?.expense||0} size={21}/>
-      </View>
-      <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Tháng trước" onPress={()=>{O(x=>x-1);D(0)}} style={{minHeight:44,minWidth:44,borderRadius:14,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name="back" size={20}/></Pressable>
-        <View style={{flexDirection:"row",alignItems:"center",gap:7}}><Icon name="calendar" size={18}/><Text style={{color:c.ink,fontWeight:"600"}}>Tháng {first.getMonth()+1}/{first.getFullYear()}</Text></View>
-        <Pressable disabled={offset>=0} accessibilityRole="button" accessibilityLabel="Tháng sau" accessibilityState={{disabled:offset>=0}} onPress={()=>{O(x=>x+1);D(0)}} style={{minHeight:44,minWidth:44,borderRadius:14,backgroundColor:c.surface,alignItems:"center",justifyContent:"center",opacity:offset>=0?.4:1}}><Icon name="next" size={20}/></Pressable>
-      </View>
-      {wm.filter((w) => !w.archived).length === 0 && (
-        <Btn
-          primary
-          title="Tạo ví đầu tiên"
-          onPress={() => push({ name: "walletForm" })}
-        />
-      )}
-      <View
-        accessible
-        accessibilityLabel="Biểu đồ chi theo ngày; chọn ngày bằng hai nút bên dưới"
-        style={{backgroundColor:c.surface,borderRadius:18,paddingHorizontal:8,paddingVertical:10}}
-      >
-        <Svg
-          width="100%"
-          height={108}
-          viewBox="0 0 300 100"
-          preserveAspectRatio="none"
-        >
-          <Polyline
-            fill="none"
-            stroke={c.ink}
-            strokeWidth="2"
-            points={data
-              .map(
-                (v, i) =>
-                  (i * 280) / Math.max(1, n - 1) +
-                  10 +
-                  "," +
-                  (90 - (v / max) * 78),
-              )
-              .join(" ")}
-          />
-          <Circle
-            cx={(Math.min(day,n-1)*280)/Math.max(1,n-1)+10}
-            cy={90 - ((data[day] || 0) / max) * 78}
-            r={5}
-            fill={c.highlight}
-            stroke={c.ink}
-            strokeWidth={2}
-          />
-        </Svg>
-      </View>
-      <Row>
-        <Btn
-          title="Ngày trước" icon="back" secondary
-          disabled={day === 0}
-          onPress={() => D((i) => i - 1)}
-        />
-        <Text style={{ color: c.text }}>
-          {day + 1}/{first.getMonth() + 1} · {vnd(data[day] || 0)}
-        </Text>
-        <Btn
-          title="Ngày sau" icon="next" secondary
-          disabled={day >= n - 1}
-          onPress={() => D((i) => i + 1)}
-        />
-      </Row>
-      <SectionLabel>GIAO DỊCH GẦN ĐÂY</SectionLabel>
-      {rows(monthTs.slice(0, 5))}
-      <Btn
-        title="Xem tất cả giao dịch" icon="receipt" secondary
-        onPress={() => push({ name: "list" })}
-      />
-    </Page>
-  );
+type Shared={books:Books;onEdit:(route:DraftRoute)=>void;onRefresh:()=>void;refreshing:boolean;active:boolean};
+type LedgerProps=Shared & {onSettings:()=>void;onDemo?:()=>void;onDateContext:(day?:string)=>void};
+function Total({n,size=33}:{n:number;size?:number}){const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontWeight:"700",fontSize:size,letterSpacing:-1.2,fontVariant:["tabular-nums"],color:c.ink}}>{money(n)}</Text>;}
+function Empty({title,body}:{title:string;body?:string}){return <View style={{paddingVertical:22,gap:6,alignItems:"flex-start"}}><Words size={17} weight="600">{title}</Words>{!!body&&<Words muted size={14}>{body}</Words>}</View>;}
+function EntryRow({entry:t,index:i,open,wallet}:{entry:Tx;index:Index;open:()=>void;wallet?:string}){
+  const c=useTheme(),cat=t.categoryId?i.cats.get(t.categoryId):undefined;
+  const title=t.note?.trim()||cat?.name||kindNames[t.type],path=i.path(t.categoryId),w=walletPath(t,i),detail=[path?.trim(),w].filter(Boolean).join(" · ");
+  const display=txAmount(t,wallet);
+  return <Pressable accessibilityRole="button" accessibilityLabel={[title,display,detail,shortDate(t.date,true)].join(", ")} accessibilityHint="Mở để xem hoặc sửa giao dịch" onPress={open} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:10,minHeight:60,opacity:pressed?.65:1})}>
+    <View style={{width:26,alignItems:"center"}}><Icon name={categoryIcon(cat?.name||"",t.type,cat?.icon)} size={21}/></View>
+    <View style={{flex:1,borderBottomWidth:.6,borderColor:c.border,minHeight:60,paddingVertical:8,justifyContent:"center",gap:2}}>
+      <View style={{flexDirection:"row",alignItems:"baseline",gap:12}}><Words size={16} weight="600" numberOfLines={1} style={{flex:1,minWidth:0}}>{title}</Words>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.7} style={{maxWidth:"48%",fontWeight:"700",fontVariant:["tabular-nums"],fontSize:16,color:c.ink,textAlign:"right"}}>{display}</Text></View>
+      <Words size={12.5} muted numberOfLines={2}>{detail}</Words>
+    </View>
+  </Pressable>;
 }
-function WalletForm({
-  api,
-  wallet: w,
-  back,
-  saved,
-}: {
-  api: ApiClient;
-  wallet?: W;
-  back: () => void;
-  saved: (created?: W) => void;
-}) {
-  const [name, N] = useState(w?.name || ""),
-    [type, K] = useState(w?.type || "CASH"),
-    [amount, A] = useState("0"),
-    [err, X] = useState(""),
-    [busy, B] = useState(false);
-  async function save() {
-    B(true);
-    X("");
-    try {
-      if (!name.trim()) throw Error("Nhập tên ví.");
-      if (
-        !w &&
-        (!/^-?\d+$/.test(amount) || !Number.isSafeInteger(Number(amount)))
-      )
-        throw Error("Số dư phải là số nguyên VND.");
-      const body = { name: name.trim(), type, icon: w?.icon || walletIcon(type) };
-      if (w) {await api.patch("/wallets/" + w.id,body);saved();}
-      else {
-        const created=await api.post<W>("/wallets",{...body,openingBalance:Number(amount)});
-        saved(created);
-      }
-    } catch (e) {
-      X((e as Error).message);
-    } finally {
-      B(false);
-    }
-  }
-  return (
-    <Page>
-      <Row><Btn title="Quay lại" icon="back" secondary onPress={back}/></Row>
-      <Title>{w?"Sửa ví":"Ví mới"}</Title><IconBadge name={walletIcon(type)} size={56} highlight/>
-      <Field label="Tên ví" value={name} onChangeText={N} />
-      <Choices items={wt} value={type} change={K} iconFor={walletIcon}/>
-      {!w && (
-        <Field
-          label="Số dư ban đầu (₫)"
-          keyboardType="numbers-and-punctuation"
-          value={amount}
-          onChangeText={A}
-        />
-      )}
-      <ErrorLine s={err} />
-      <Btn primary title="Lưu ví" icon="check" disabled={busy} onPress={save} />
-    </Page>
-  );
+type Group=ReturnType<typeof groupDays>[number];
+function DayTitle({g}:{g:Group}){
+ const name=dayName(g.title);return <View style={{flexDirection:"row",alignItems:"baseline",justifyContent:"space-between",gap:6,paddingTop:15,paddingBottom:3}}><Words size={13} muted weight="700" style={{flex:1}}>{name?name+" · ":""}{shortDate(g.title,g.title.slice(0,4)!==isoLocal().slice(0,4))}</Words><Words size={13} muted weight="600">{signed(g.net)}</Words></View>;
 }
-function TxForm({
-  api,
-  w,
-  cats,
-  tags,
-  route,
-  back,
-  saved,
-  registerGuard,
-}: {
-  api: ApiClient;
-  w: W[];
-  cats: C[];
-  tags: { id: string; name: string }[];
-  route: Route;
-  back: () => void;
-  saved: () => void;
-  registerGuard?: (guard:((go:()=>void)=>void)|null)=>void;
-}) {
-  const [newWallets,setNewWallets]=useState<W[]>([]);
-  const [newCats,setNewCats]=useState<C[]>([]);
-  const [creatingWallet,setCreatingWallet]=useState(false);
-  const [details,setDetails]=useState(!!route.t);
-  const old = route.t,
-    active = [...w,...newWallets].filter(
-      (w) => !w.archived || w.id === old?.walletId || w.id === old?.toWalletId,
-    );
-  const [kind, K] = useState(old?.type || route.kind || "EXPENSE"),
-    [amount, A] = useState(old ? String(old.amount) : ""),
-    [source, W] = useState(old?.walletId || route.w?.id || active[0]?.id || ""),
-    [dest, T] = useState(old?.toWalletId || ""),
-    [cat, C] = useState(old?.categoryId || ""),
-    [date, D] = useState(old?.date || localDate()),
-    [note, N] = useState(old?.note || ""),
-    [ids, I] = useState<string[]>(old?.tagIds || []),
-    [busy, B] = useState(false),
-    [err, X] = useState(""),
-    [rid] = useState(() => Crypto.randomUUID());
-  const byKind = [...cats,...newCats].filter(
-      (c) => c.type === kind && (!c.archived || c.id === old?.categoryId),
-    ),
-    normal = ["INCOME", "EXPENSE"].includes(kind);
-  const dirty=amount!==(old?String(old.amount):"")||note!==(old?.note||"")||date!==(old?.date||localDate())||kind!==(old?.type||route.kind||"EXPENSE")||source!==(old?.walletId||route.w?.id||w.find(x=>!x.archived)?.id||"")||dest!==(old?.toWalletId||"")||cat!==(old?.categoryId||"")||ids.join(",")!==(old?.tagIds||[]).join(",");
-  function leave(){
-    if(busy)return;
-    if(creatingWallet){setCreatingWallet(false);return;}
-    if(!dirty){back();return;}
-    Alert.alert("Bỏ thay đổi chưa lưu?","Giao dịch chưa được ghi vào sổ.",[{text:"Tiếp tục sửa",style:"cancel"},{text:"Bỏ thay đổi",style:"destructive",onPress:back}]);
-  }
-  useEffect(()=>{const sub=BackHandler.addEventListener("hardwareBackPress",()=>{leave();return true;});return()=>sub.remove();});
-  useEffect(()=>{
-    registerGuard?.(go=>{
-      if(busy)return;
-      if(!dirty&&!creatingWallet){go();return;}
-      Alert.alert("Bỏ thay đổi chưa lưu?","Giao dịch chưa được ghi vào sổ.",[{text:"Tiếp tục sửa",style:"cancel"},{text:"Rời màn hình",style:"destructive",onPress:go}]);
-    });
-    return ()=>registerGuard?.(null);
-  },[registerGuard,dirty,busy,creatingWallet]);
-  async function createCategory(name:string){
-    if(busy)return;
-    B(true);X("");
-    try{const created=await api.post<C>("/categories",{name,type:kind,icon:categoryIcon(name,kind)});setNewCats(xs=>[...xs,created]);C(created.id);}
-    catch(e){X((e as Error).message);}finally{B(false);}
-  }
-  async function submit() {
-    B(true);
-    X("");
-    try {
-      const n = Number(amount);
-      if (
-        !/^-?\d+$/.test(amount) ||
-        !Number.isSafeInteger(n) ||
-        Math.abs(n) > 9e15 ||
-        n === 0 ||
-        (kind !== "ADJUSTMENT" && n < 0)
-      )
-        throw Error("Nhập số tiền nguyên, khác 0 và hợp lệ.");
-      if (!source) throw Error("Chọn ví.");
-      if (!dateOk(date)) throw Error("Ngày không hợp lệ (YYYY-MM-DD).");
-      if (normal && !cat) throw Error("Chọn danh mục.");
-      if (kind === "TRANSFER" && (!dest || source === dest))
-        throw Error("Chọn hai ví khác nhau.");
-      const b = {
-        type: kind,
-        amount: n,
-        walletId: source,
-        toWalletId: kind === "TRANSFER" ? dest : null,
-        categoryId: normal ? cat : null,
-        date,
-        note: note.trim(),
-        tagIds: ids,
-      };
-      if (old) await api.patch("/transactions/" + old.id, b);
-      else await api.post("/transactions", { ...b, clientRequestId: rid });
-      saved();
-    } catch (e) {
-      X((e as Error).message);
-    } finally {
-      B(false);
-    }
-  }
-  if(creatingWallet)return <WalletForm api={api} back={()=>setCreatingWallet(false)} saved={created=>{
-    if(created){setNewWallets(xs=>[...xs,created]);if(!source)W(created.id);else if(kind==="TRANSFER"&&!dest)T(created.id);}
-    setCreatingWallet(false);
-  }}/>;
-  return (
-    <Page>
-      <Row><Btn title="Quay lại" icon="back" secondary onPress={leave}/></Row>
-      <Title>{old?"Sửa giao dịch":"Ghi giao dịch"}</Title>
-      <Choices
-        items={types}
-        iconFor={k=>categoryIcon("",k)}
-        value={kind}
-        change={(k) => {
-          K(k);
-          C("");
-          X("");
-        }}
-      />
-      {kind==="TRANSFER"&&<Muted>Chuyển giữa hai ví, không tính vào tổng thu/chi.</Muted>}
-      {kind==="ADJUSTMENT"&&<Muted>Nhập chênh lệch dương hoặc âm để điều chỉnh số dư ví.</Muted>}
-      <Field
-        label={kind === "ADJUSTMENT" ? "Chênh lệch (+/− ₫)" : "Số tiền (₫)"}
-        keyboardType={
-          kind === "ADJUSTMENT" ? "numbers-and-punctuation" : "number-pad"
-        }
-        autoFocus={!old&&active.length>0}
-        style={{fontSize:28,fontWeight:"700",fontVariant:["tabular-nums"],minHeight:68}}
-        value={amount}
-        onChangeText={A}
-      />
-      {Number.isSafeInteger(Number(amount)) && amount !== "" && (
-        <Muted>{vnd(Number(amount))}</Muted>
-      )}
-      <Muted>{kind === "TRANSFER" ? "Từ ví" : "Ví"}</Muted>
-      <Choices
-        items={active.map((w) => [w.id, w.name])}
-        iconFor={id=>walletIcon(active.find(w=>w.id===id)?.type||"OTHER")}
-        value={source}
-        change={id=>{W(id);if(id===dest)T("");}}
-      />
-      {(!active.length || (kind === "TRANSFER" && active.length < 2)) && (
-        <Btn title="Tạo ví" icon="plus" onPress={()=>setCreatingWallet(true)} />
-      )}
-      {kind === "TRANSFER" && (
-        <>
-          <Muted>Đến ví</Muted>
-          <Choices
-            items={active
-              .filter((w) => w.id !== source)
-              .map((w) => [w.id, w.name])}
-            iconFor={id=>walletIcon(active.find(w=>w.id===id)?.type||"OTHER")}
-            value={dest}
-            change={T}
-          />
-        </>
-      )}
-      {normal && (
-        <>
-          <Muted>Danh mục</Muted>
-          <Choices
-            items={byKind.map((c) => [c.id, c.name])}
-            iconFor={id=>{const item=byKind.find(c=>c.id===id);return categoryIcon(item?.name||"",kind,item?.icon);}}
-            value={cat}
-            change={C}
-          />
-          {!byKind.length&&<View style={{gap:8}}><Muted>Chưa có danh mục {kind==="INCOME"?"thu":"chi"}. Tạo nhanh để ghi khoản này.</Muted>
-            <Row>{(kind==="INCOME"?["Lương","Thu nhập khác"]:["Ăn uống","Di chuyển","Chi khác"]).map(name=><Btn key={name} title={"Tạo "+name} icon="plus" disabled={busy} onPress={()=>void createCategory(name)}/>)}</Row>
-          </View>}
-        </>
-      )}
-      <Btn title={details?"Ẩn chi tiết":"Chi tiết · ngày, ghi chú, nhãn"} icon={details?"chevron-up":"chevron-down"} secondary onPress={()=>setDetails(v=>!v)}/>
-      {details&&<><Field label="Ngày (YYYY-MM-DD)" value={date} onChangeText={D}/>
-      <Field label="Ghi chú (tùy chọn)" value={note} onChangeText={N}/>
-      {tags.length > 0 && (
-        <>
-          <Muted>Thẻ</Muted>
-          <Row>
-            {tags.map((g) => (
-              <Btn
-                key={g.id}
-                title={g.name}
-                icon="tag"
-                selected={ids.includes(g.id)}
-                onPress={() =>
-                  I((a) =>
-                    a.includes(g.id)
-                      ? a.filter((id) => id !== g.id)
-                      : [...a, g.id],
-                  )
-                }
-              />
-            ))}
-          </Row>
-        </>
-      )}
-      </>}
-      <ErrorLine s={err} />
-      <Btn
-        primary icon="check"
-        title={
-          busy ? "Đang lưu…" : "Lưu " + label(kind).toLocaleLowerCase("vi")
-        }
-        disabled={busy}
-        onPress={submit}
-      />
-    </Page>
-  );
+type Filters={kind:string;wallet:string;category:string};
+const blankFilters:Filters={kind:"",wallet:"",category:""};
+function FilterPanel({filters,data,index,apply,close}:{filters:Filters;data:Books;index:Index;apply:(f:Filters)=>void;close:()=>void}){
+ const [draft,D]=useState(filters),[open,O]=useState<keyof Filters|null>(null);
+ const catList=data.categories.filter(c=>!draft.kind||c.type===draft.kind).slice().sort((a,b)=>index.path(a.id).localeCompare(index.path(b.id),"vi"));
+ const groups:Record<keyof Filters,{label:string;all:string;options:[string,string][]}>={
+   kind:{label:"Loại giao dịch",all:"Mọi loại",options:Object.entries(kindNames)},wallet:{label:"Ví",all:"Mọi ví",options:data.wallets.map(w=>[w.id,w.name+(w.archived?" · Đã lưu trữ":"")])},category:{label:"Danh mục",all:"Mọi danh mục",options:catList.map(c=>[c.id,index.path(c.id)+(index.parents.has(c.id)?" · Cả nhóm":"")])}
+ };
+ return <Sheet title="Lọc giao dịch" onClose={close} footer={<Btn primary title="Áp dụng" onPress={()=>apply(draft)}/>}>
+   {(Object.keys(groups) as (keyof Filters)[]).filter(k=>k!=="category"||!["TRANSFER","ADJUSTMENT"].includes(draft.kind)).map(k=>{const g=groups[k];return <View key={k}><ActionRow label={g.label} caption={g.options.find(x=>x[0]===draft[k])?.[1]||g.all} endIcon={open===k?"chevron-up":"chevron-down"} onPress={()=>O(open===k?null:k)}/>{open===k&&([["",g.all],...g.options]).map(([id,name])=><ActionRow key={id||"all"} label={name} indent selected={draft[k]===id} endIcon={draft[k]===id?"check":null} onPress={()=>{D(prev=>({...prev,[k]:id,...(k==="kind"?{category:""}:{})}));O(null);}}/>)}<Rule/></View>;})}
+   <ActionRow label="Xóa bộ lọc" icon="refresh" endIcon={null} onPress={()=>D(blankFilters)}/>
+ </Sheet>;
+}
+export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDemo,onDateContext}:LedgerProps){
+ const c=useTheme(),today=isoLocal(),nowMonth=today.slice(0,7);
+ const [month,M]=useState(nowMonth),[mode,V]=useState("list"),[day,D]=useState(today),[query,Q]=useState(""),[searching,S]=useState(false),[filters,F]=useState<Filters>(blankFilters),[sheet,P]=useState<"month"|"filters"|null>(null);
+ const index=useMemo(()=>makeIndex(books),[books]);
+ // Older clients and imports could post future dates. Preserve visibility and edits without
+ // letting an accidental new future posting change today's available balance.
+ const ledgerMax=useMemo(()=>books.transactions.reduce((last,t)=>t.date>last?t.date:last,today),[books.transactions,today]);
+ const monthly=useMemo(()=>sortTx(books.transactions.filter(t=>t.date.startsWith(month+"-"))),[books.transactions,month]);
+ const filtered=useMemo(()=>monthly.filter(t=>matches(t,index,{month,query,...filters})),[monthly,index,month,query,filters]);
+ const summary=useMemo(()=>monthly.reduce((n,t)=>{if(t.type==="INCOME")n.income+=t.amount;else if(t.type==="EXPENSE")n.expense+=t.amount;return n;},{income:0,expense:0}),[monthly]);
+ const {counts,daily}=useMemo(()=>{const counts=new Set<string>(),daily:Record<string,number>={};for(const t of filtered){counts.add(t.date);if(t.type==="EXPENSE")daily[t.date]=(daily[t.date]||0)+t.amount;}return {counts,daily};},[filtered]);
+ const grouped=useMemo(()=>groupDays(mode==="calendar"?filtered.filter(t=>t.date===day):filtered,filters.wallet||undefined),[filtered,day,mode,filters.wallet]);
+ const filteredCount=Number(!!filters.kind)+Number(!!filters.wallet)+Number(!!filters.category);
+ const setMonth=(m:string)=>{M(m);const last=new Date(Number(m.slice(0,4)),Number(m.slice(5,7)),0,12).getDate();const candidate=m===nowMonth?today:m+"-"+String(Math.min(Number(day.slice(-2))||1,last)).padStart(2,"0");D(candidate>ledgerMax?ledgerMax:candidate);P(null);};
+ useEffect(()=>{onDateContext(mode==="calendar"||month>nowMonth?day:undefined);},[day,mode,month,nowMonth,onDateContext]);
+ const clear=()=>{F(blankFilters);Q("");};
+ const sectionHeader=<View style={{gap:7}}>
+  <Heading title="Sổ chi tiêu">{onDemo&&<Pressable accessibilityRole="button" accessibilityLabel="Dữ liệu demo và tùy chọn" onPress={onDemo} style={{minHeight:44,justifyContent:"center"}}><View style={{borderRadius:6,backgroundColor:c.highlight,paddingVertical:3,paddingHorizontal:7}}><Words size={11} weight="700">Demo</Words></View></Pressable>}<IconButton label={searching?"Đóng tìm kiếm":"Tìm giao dịch"} name={searching?"close":"search"} onPress={()=>{S(!searching);if(searching)Q("");}}/><IconButton label="Cá nhân và cài đặt" name="settings" onPress={onSettings}/></Heading>
+  <View style={{gap:2,paddingTop:2,paddingBottom:0}}><Words muted size={13} weight="600">Số dư hiện tại</Words><Total n={books.wallets.reduce((sum,w)=>sum+w.balance,0)}/></View>
+  <Pressable accessibilityRole="button" accessibilityLabel={"Chọn kỳ, "+monthLabel(month)} onPress={()=>P("month")} style={{flexDirection:"row",alignItems:"center",gap:8,minHeight:42,alignSelf:"flex-start"}}><Words size={14} weight="700">{monthLabel(month)}</Words><Icon name="chevron-down" size={15}/></Pressable>
+  <View style={{flexDirection:"row",gap:8,paddingBottom:8}}><View style={{flex:1,gap:3}}><Words muted size={12}>Thu</Words><Text numberOfLines={1} adjustsFontSizeToFit style={{fontWeight:"700",color:c.dark?"#BCD8C3":"#326249",fontVariant:["tabular-nums"],fontSize:18}}>{money(summary.income)}</Text></View><View style={{flex:1,gap:3}}><Words muted size={12}>Chi</Words><Text numberOfLines={1} adjustsFontSizeToFit style={{fontWeight:"700",color:c.ink,fontVariant:["tabular-nums"],fontSize:18}}>{money(summary.expense)}</Text></View></View>
+  <Rule/><View style={{paddingTop:6}}><Segment options={[[ "list","Danh sách" ],["calendar","Lịch"]]} value={mode} onChange={V}/></View>
+  {(searching||filteredCount>0)&&<View style={{gap:4}}>
+    {searching&&<SearchBox value={query} onChange={Q} placeholder="Tìm ghi chú, danh mục, ví…" autoFocus/>}
+    <View style={{flexDirection:"row",alignItems:"center",gap:8,flexWrap:"wrap"}}><ActionRow label={filteredCount?"Bộ lọc ("+filteredCount+")":"Bộ lọc"} icon="filter" endIcon={null} onPress={()=>P("filters")}/>{(filteredCount>0||!!query)&&<ActionRow label="Xóa lọc" endIcon={null} onPress={clear}/>}</View>
+    {(filteredCount>0||!!query)&&<Words size={13} muted>{filtered.length} giao dịch trong {monthLabel(month).toLowerCase()}</Words>}
+  </View>}
+  {mode==="calendar"&&<><CalendarGrid month={month} selected={day} max={ledgerMax} dailyAmounts={daily} activeDays={counts} onSelect={D} onMonthChange={setMonth}/><Rule/><Words muted size={12}>Số nhỏ trong lịch là tiền chi từng ngày.</Words>{day>today&&<Words muted size={13}>Đây là ngày trong tương lai. Bạn vẫn có thể xem hoặc sửa giao dịch đã ghi.</Words>}</>}
+ </View>;
+ return <><SectionList sections={grouped} keyExtractor={t=>t.id} stickySectionHeadersEnabled={false} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingHorizontal:20,paddingTop:5,paddingBottom:88}}
+   refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink}/>} ListHeaderComponent={sectionHeader} renderSectionHeader={({section})=><DayTitle g={section}/>}
+   renderItem={({item})=><EntryRow entry={item} index={index} wallet={filters.wallet||undefined} open={()=>onEdit({tx:item})}/>}
+   ListEmptyComponent={<Empty title={filteredCount||query?"Không có kết quả":mode==="calendar"?"Không có giao dịch ngày "+shortDate(day):"Tháng này chưa có giao dịch"} body={filteredCount||query?"Thử từ khóa khác hoặc xóa bộ lọc.":mode==="calendar"?"Chọn ngày khác hoặc ghi khoản cho ngày đang xem.":"Chạm Ghi khoản để thêm giao dịch."}/>}/>
+   {sheet==="month"&&<Sheet title="Chọn kỳ xem sổ" onClose={()=>P(null)}><MonthChooser month={month} max={ledgerMax.slice(0,7)} onSelect={setMonth}/></Sheet>}
+   {sheet==="filters"&&<FilterPanel filters={filters} data={books} index={index} apply={f=>{F(f);P(null);}} close={()=>P(null)}/>}
+ </>;
+}
+
+export function WalletsScreen({api,books,onEdit,onRefresh,refreshing,active,onWalletContext,onChanged}:{api:ApiClient;onWalletContext:(id?:string)=>void;onChanged:(msg:string)=>void}&Shared){
+ const c=useTheme(),[wid,W]=useState<string|null>(null),[edit,E]=useState<Wallet|"new"|null>(null),[menu,M]=useState(false),[archive,A]=useState(false),[archivedVisible,AV]=useState(false),[busy,B]=useState(false),[error,X]=useState(""),lock=useRef(false);
+ const index=useMemo(()=>makeIndex(books),[books]),w=wid?index.wallets.get(wid):undefined;
+ const grouped=useMemo(()=>w?groupDays(sortTx(books.transactions.filter(t=>t.walletId===w.id||t.toWalletId===w.id)),w.id):[],[w,books.transactions]);
+ useEffect(()=>{onWalletContext(w?.id);},[w,onWalletContext]);
+ useEffect(()=>{if(!active||!wid||edit||menu||archive)return;const h=BackHandler.addEventListener("hardwareBackPress",()=>{W(null);return true;});return()=>h.remove();},[active,wid,edit,menu,archive]);
+ async function setArchived(){if(!w||lock.current)return;lock.current=true;B(true);A(false);X("");try{await api.patch("/wallets/"+w.id,{archived:!w.archived});onChanged(w.archived?"Đã khôi phục ví.":"Đã lưu trữ ví.");}catch(e){X((e as Error).message);}finally{lock.current=false;B(false);}}
+ const editor=edit&&<WalletEditor api={api} wallet={edit==="new"?undefined:edit} onClose={()=>E(null)} onSaved={saved=>{E(null);W(saved.id);onChanged(edit==="new"?"Đã tạo ví.":"Đã cập nhật ví.");}}/>;
+ if(w)return <><SectionList sections={grouped} keyExtractor={t=>t.id} stickySectionHeadersEnabled={false} contentContainerStyle={{paddingHorizontal:20,paddingTop:5,paddingBottom:88}}
+  refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}
+  ListHeaderComponent={<View style={{gap:9}}><View style={{flexDirection:"row",alignItems:"center"}}><IconButton name="back" label="Trở về danh sách ví" onPress={()=>W(null)}/><View style={{flex:1}}><Words size={24} weight="700" header>{w.name}</Words></View><IconButton name="settings" label="Tùy chọn ví" onPress={()=>M(true)} disabled={busy}/></View>
+    <Words size={13} muted>{walletKinds[w.type]}{w.archived?" · Đã lưu trữ":""}</Words><Total n={w.balance}/><Rule/><Words size={16} weight="700">Giao dịch trong ví</Words>{!!error&&<Words danger>{error}</Words>}</View>}
+  renderSectionHeader={({section})=><DayTitle g={section}/>} renderItem={({item})=><EntryRow entry={item} index={index} wallet={w.id} open={()=>onEdit({tx:item})}/>} ListEmptyComponent={<Empty title="Chưa có giao dịch trong ví này"/>}/>
+  {editor}
+  {menu&&<Sheet title={w.name} onClose={()=>M(false)}><ActionRow label="Sửa ví" icon="edit" onPress={()=>{M(false);E(w);}}/>{!w.archived&&<ActionRow label="Chuyển sang ví khác" icon="transfer" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"TRANSFER"});}}/>}{!w.archived&&<ActionRow label="Điều chỉnh số dư" icon="adjustment" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"ADJUSTMENT"});}}/>}<ActionRow label={w.archived?"Khôi phục ví":"Lưu trữ ví"} icon={w.archived?"restore":"archive"} onPress={()=>{M(false);A(true);}}/></Sheet>}
+  {archive&&<Confirm title={w.archived?"Khôi phục ví?":"Lưu trữ ví?"} detail="Lịch sử giao dịch và số dư được giữ nguyên." cancel={()=>A(false)} confirm={w.archived?"Khôi phục":"Lưu trữ"} action={()=>void setArchived()}/>}
+ </>;
+ const list=books.wallets.filter(w=>!w.archived||archivedVisible),hasArchived=books.wallets.some(w=>w.archived);
+ return <><ScrollView contentContainerStyle={{paddingHorizontal:20,paddingTop:5,paddingBottom:88,gap:10}} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}>
+  <Heading title="Ví của tôi"><IconButton name="plus" label="Tạo ví mới" onPress={()=>E("new")}/></Heading>
+  <View style={{gap:3}}><Words size={13} muted weight="600">Số dư tất cả ví</Words><Total n={books.wallets.reduce((n,v)=>n+v.balance,0)}/>{hasArchived&&<Words muted size={12}>Bao gồm ví đã lưu trữ.</Words>}</View><Rule/>
+  {list.map(x=><React.Fragment key={x.id}><Pressable accessibilityRole="button" accessibilityLabel={x.name+", "+money(x.balance)} onPress={()=>{X("");W(x.id);}} style={{flexDirection:"row",alignItems:"center",gap:12,minHeight:55}}><Icon name={walletIcon(x.type)} size={23}/><View style={{flex:1,gap:2}}><Words weight="600">{x.name}</Words><Words size={13} muted>{x.archived?"Đã lưu trữ":walletKinds[x.type]}</Words></View><Words weight="700" style={{maxWidth:"42%",textAlign:"right"}}>{money(x.balance)}</Words><Icon name="next" size={16}/></Pressable><Rule/></React.Fragment>)}
+  {!list.length&&<Empty title={books.wallets.length?"Không có ví đang hoạt động":"Chưa có ví"} body="Tạo ví để ghi thu, chi và theo dõi số dư."/>}
+  {!list.length&&<Btn primary title="Tạo ví" onPress={()=>E("new")}/>}
+  {hasArchived&&<ActionRow label={archivedVisible?"Ẩn ví đã lưu trữ":"Hiện ví đã lưu trữ"} icon="archive" endIcon={null} onPress={()=>AV(!archivedVisible)}/>}
+ </ScrollView>{editor}</>;
 }

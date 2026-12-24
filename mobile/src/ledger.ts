@@ -1,0 +1,65 @@
+/** Read models and display rules shared by the transaction editor and the ledger. */
+export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean};
+export type Category = {id:string; name:string; type:string; icon?:string; parentId?:string|null; archived:boolean};
+export type Tag = {id:string;name:string};
+export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string};
+export type Books = {wallets:Wallet[];categories:Category[];tags:Tag[];transactions:Tx[]};
+export type DraftRoute = {tx?:Tx; walletId?:string; date?:string; kind?:string};
+export const kindNames:Record<string,string> = {EXPENSE:"Khoản chi",INCOME:"Khoản thu",TRANSFER:"Chuyển ví",ADJUSTMENT:"Điều chỉnh"};
+export const walletKinds:Record<string,string>={CASH:"Tiền mặt",BANK:"Ngân hàng",E_WALLET:"Ví điện tử",SAVINGS:"Tiết kiệm",OTHER:"Khác"};
+const fmt = new Intl.NumberFormat("vi-VN");
+export const money=(n:number)=>fmt.format(n)+" ₫";
+export const signed=(n:number)=>(n<0?"−":n>0?"+":"")+money(Math.abs(n));
+export const normalizeSearch=(s:string)=>s.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/đ/g,"d").replace(/\s+/g," ");
+export const isoLocal=(d=new Date())=>[String(d.getFullYear()).padStart(4,"0"),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
+export function atNoon(iso:string){const [y,m,d]=iso.split("-").map(Number);return new Date(y,m-1,d||1,12);}
+export function relativeDay(n:number,from=new Date()){const d=new Date(from.getFullYear(),from.getMonth(),from.getDate()+n,12);return isoLocal(d);}
+export const validDate=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&isoLocal(atNoon(s))===s;
+export const monthLabel=(s:string)=>"Tháng "+Number(s.slice(5,7))+", "+s.slice(0,4);
+export function shiftMonth(s:string,n:number){const d=atNoon(s+"-01");d.setMonth(d.getMonth()+n);return isoLocal(d).slice(0,7);}
+export function shortDate(s:string,includeYear=false){if(!validDate(s))return "Chọn ngày";return s.slice(8,10)+"/"+s.slice(5,7)+(includeYear?"/"+s.slice(0,4):"");}
+export function dayName(s:string,today=isoLocal()){return s===today?"Hôm nay":s===relativeDay(-1,atNoon(today))?"Hôm qua":"";}
+export function dayDisplay(s:string,year=false,today=isoLocal()){const name=dayName(s,today);return (name?name+", ":"")+shortDate(s,year || s.slice(0,4)!==today.slice(0,4));}
+export function makeIndex(books:Books){
+  const cats=new Map(books.categories.map(c=>[c.id,c])), wallets=new Map(books.wallets.map(w=>[w.id,w]));
+  const parents=new Set(books.categories.flatMap(c=>c.parentId?[c.parentId]:[]));
+  const path=(id?:string|null)=>{const c=id?cats.get(id):undefined;if(!c)return ""; const p=c.parentId?cats.get(c.parentId):undefined;return p?p.name+" › "+c.name:c.name;};
+  const leaf=(c:Category)=>!c.archived&&!parents.has(c.id)&&(!c.parentId||!!cats.get(c.parentId)&&!cats.get(c.parentId)?.archived);
+  const walletName=(id?:string|null)=>id?wallets.get(id)?.name||"Ví đã xóa":"";
+  return {cats,wallets,parents,path,leaf,walletName};
+}
+export type Index=ReturnType<typeof makeIndex>;
+export function movement(t:Tx,walletId?:string) {
+  if(t.type==="TRANSFER") return !walletId?0:walletId===t.toWalletId?t.amount:walletId===t.walletId?-t.amount:0;
+  return t.type==="EXPENSE"?-t.amount:t.amount;
+}
+export function txAmount(t:Tx,walletId?:string){return t.type==="TRANSFER"&&!walletId?"↔ "+money(t.amount):signed(movement(t,walletId));}
+export function walletPath(t:Tx,i:Index){return i.walletName(t.walletId)+(t.type==="TRANSFER"&&t.toWalletId?" → "+i.walletName(t.toWalletId):"");}
+export function sortTx(ts:Tx[]){return [...ts].sort((a,b)=>b.date.localeCompare(a.date)||(b.createdAt||"").localeCompare(a.createdAt||""));}
+export function groupDays(ts:Tx[],walletId?:string){
+  const days=new Map<string,{title:string;data:Tx[];net:number}>();
+  for(const t of ts){let day=days.get(t.date);if(!day){day={title:t.date,data:[],net:0};days.set(t.date,day);}day.data.push(t);day.net+=movement(t,walletId);}
+  return [...days.values()];
+}
+export function recentLeaves(ts:Tx[],kind:string,i:Index,max=3){
+  const seen=new Set<string>(), out:Category[]=[];
+  for(const t of ts){const c=t.categoryId?i.cats.get(t.categoryId):undefined;if(t.type!==kind||!c||!i.leaf(c)||seen.has(c.id))continue;seen.add(c.id);out.push(c);if(out.length>=max)break;}
+  return out;
+}
+export function matches(t:Tx,i:Index,criteria:{month:string;query?:string;kind?:string;wallet?:string;category?:string}){
+  const {month,kind,wallet,category}=criteria;
+  if(!t.date.startsWith(month+"-")||kind&&t.type!==kind||wallet&&t.walletId!==wallet&&t.toWalletId!==wallet)return false;
+  if(category&&t.categoryId!==category&&(!t.categoryId||i.cats.get(t.categoryId)?.parentId!==category))return false;
+  const q=normalizeSearch(criteria.query||"");
+  if(!q)return true;
+  const words=normalizeSearch([t.note,i.path(t.categoryId),walletPath(t,i),kindNames[t.type],t.date,shortDate(t.date,true),money(t.amount),String(t.amount)].join(" "));
+  return q.split(" ").every(w=>words.includes(w));
+}
+
+/** Suggested complete amounts replace, never multiply, the amount already entered. */
+export function amountPresets(digits:string):number[]{
+  const prefix=digits.replace(/^0+/,"").replace(/0+$/,"");
+  if(!prefix)return [10000,50000,100000];
+  const leading=Number(prefix.slice(0,3));
+  return [1000,10000,100000].map(scale=>leading*scale);
+}

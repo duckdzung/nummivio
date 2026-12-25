@@ -3,6 +3,7 @@ package com.nummivio.features;
 import com.fasterxml.jackson.databind.*;
 import com.nummivio.domain.Entry;
 import com.nummivio.domain.CategoryTree;
+import com.nummivio.domain.BudgetScope;
 import com.nummivio.infrastructure.JdbcCategoryTree;
 import java.time.*;
 import java.util.*;
@@ -21,7 +22,7 @@ class Backups {
  record Tag(UUID id,String name){}
  record Tx(UUID id,String type,Long amount,UUID walletId,UUID toWalletId,UUID categoryId,LocalDate date,String note,UUID clientRequestId,Instant createdAt){}
  record TxTag(UUID transactionId,UUID tagId){}
- record Budget(UUID id,UUID categoryId,LocalDate month,Long limit){}
+ record Budget(UUID id,UUID categoryId,List<UUID>categoryIds,LocalDate month,Long limit){}
  record Goal(UUID id,String name,Long targetAmount,LocalDate targetDate,String icon){}
  record Contribution(UUID id,UUID goalId,Long amount,LocalDate date){}
  record Rule(UUID id,Entry template,String frequency,LocalDate nextDate,Boolean active,Integer anchorDay){}
@@ -39,7 +40,8 @@ class Backups {
    rows(u,"select id,name from tags where user_id=?",Tag.class),
    rows(u,"select id,type,amount,wallet_id as \"walletId\",to_wallet_id as \"toWalletId\",category_id as \"categoryId\",date,note,client_request_id as \"clientRequestId\",created_at as \"createdAt\" from transactions where user_id=?",Tx.class),
    rows(u,"select tt.transaction_id as \"transactionId\",tt.tag_id as \"tagId\" from transaction_tags tt join transactions t on tt.transaction_id=t.id join tags g on tt.tag_id=g.id and g.user_id=t.user_id where t.user_id=?",TxTag.class),
-   rows(u,"select id,category_id as \"categoryId\",month,amount as \"limit\" from budgets where user_id=?",Budget.class),
+   
+   rows(u,"select b.id,b.category_id as \"categoryId\",array(select bc.category_id from budget_categories bc where bc.budget_id=b.id order by bc.category_id) as \"categoryIds\",b.month,b.amount as \"limit\" from budgets b where user_id=?",Budget.class),
    rows(u,"select id,name,target_amount as \"targetAmount\",target_date as \"targetDate\",icon from goals where user_id=?",Goal.class),
    rows(u,"select c.id,c.goal_id as \"goalId\",c.amount,c.date from contributions c join goals g on c.goal_id=g.id where g.user_id=?",Contribution.class),
    rows(u,"select id,template,frequency,next_date as \"nextDate\",active,anchor_day as \"anchorDay\" from recurring where user_id=?",Rule.class));
@@ -70,6 +72,15 @@ class Backups {
      if(row instanceof com.fasterxml.jackson.databind.node.ObjectNode object && !object.has("parentId"))
       object.putNull("parentId");
    }
+   // Version 1 single-category backups omit categoryIds. New snapshots still expose the
+   // singleton alias for older clients, and include the full scope for shared limits.
+   if(tree != null && tree.path("budgets").isArray()){
+    for(var row:tree.get("budgets"))
+     if(row instanceof com.fasterxml.jackson.databind.node.ObjectNode object){
+      if(!object.has("categoryIds"))object.putNull("categoryIds");
+      if(!object.has("categoryId"))object.putNull("categoryId");
+     }
+   }
    s=json.treeToValue(tree,Snapshot.class);
   }catch(Exception e){throw invalid();}
   if(s==null||!Integer.valueOf(1).equals(s.version()))throw invalid();
@@ -80,6 +91,20 @@ class Backups {
   var hierarchy=new CategoryTree(s.categories().stream().map(x->new CategoryTree.Node(
       x.id(),req(x.type()),x.parentId(),req(x.archived()))).toList());
   hierarchy.checkSnapshot();
+  // Prevalidate every budget scope before replacing any rows. A snapshot may retain a
+  // redundant parent/child pair created by explicit later regrouping, or archived members.
+  record Allocation(LocalDate month,UUID category){}
+  var scopes=new HashMap<UUID,BudgetScope>();
+  var allocated=new HashSet<Allocation>();
+  for(Budget budget:s.budgets()){
+   if(req(budget.month()).getDayOfMonth()!=1)throw invalid();
+   positive(budget.limit());
+   var scope=BudgetScope.of(budget.categoryId(),budget.categoryIds());
+   scope.validate(hierarchy,scope.categoryIds());
+   for(UUID category:scope.categoryIds())
+    if(!allocated.add(new Allocation(budget.month(),category)))throw invalid();
+   scopes.put(budget.id(),scope);
+  }
   var wallets=index(s.wallets(),Wallet::id);
   // Do not silently pause or remap future postings. Inactive historical rules may keep their group.
   for(Rule rule:s.recurring()){
@@ -103,8 +128,12 @@ class Backups {
   }
   for(TxTag x:s.transactionTags())db.update("insert into transaction_tags(transaction_id,tag_id) values(?,?)",get(tx,req(x).transactionId()),get(t,x.tagId()));
   for(Budget x:s.budgets()){
-   if(req(x.month()).getDayOfMonth()!=1||!"EXPENSE".equals(getCategory(cs,x.categoryId()).type()))throw invalid();
-   db.update("insert into budgets(id,user_id,category_id,month,amount) values(?,?,?,?,?)",get(b,x.id()),u,get(c,x.categoryId()),x.month(),positive(x.limit()));
+   BudgetScope scope=scopes.get(x.id());UUID budget=get(b,x.id());
+   db.update("insert into budgets(id,user_id,category_id,month,amount) values(?,?,?,?,?)",
+       budget,u,opt(c,scope.legacyId()),x.month(),positive(x.limit()));
+   for(UUID category:scope.categoryIds())
+    db.update("insert into budget_categories(budget_id,user_id,month,category_id) values(?,?,?,?)",
+        budget,u,x.month(),get(c,category));
   }
   for(Goal x:s.goals())db.update("insert into goals(id,user_id,name,target_amount,target_date,icon) values(?,?,?,?,?,?)",get(g,x.id()),u,string(x.name()),positive(x.targetAmount()),req(x.targetDate()),req(x.icon()));
   for(Contribution x:s.contributions())db.update("insert into contributions(id,goal_id,amount,date) values(?,?,?,?)",get(co,x.id()),get(g,x.goalId()),positive(x.amount()),req(x.date()));

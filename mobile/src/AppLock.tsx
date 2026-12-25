@@ -1,28 +1,30 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
-import { Alert, AppState, Pressable, Text, View } from "react-native";
+import { AppState, Pressable,  View } from "react-native";
+import {AppText as Text} from "./Typography";
 import * as Local from "expo-local-authentication";
 import * as Store from "expo-secure-store";
 import { Icon } from "./brand";
-import { Action, Caption, Heading, Pending } from "./secondary";
+import { Action, Empty, Notice, Pending, errorMessage } from "./secondary";
 import { useTheme } from "./theme";
 
-type DeviceLock = {enabled:boolean;busy:boolean;toggle:()=>void};
+type DeviceLock = {enabled:boolean;busy:boolean;error:string;toggle:()=>Promise<boolean|undefined>};
 const LockContext=createContext<DeviceLock|null>(null);
 
 /** Render only inside the real account's security settings, never inside the demo. */
-export function LockSetting() {
+export function LockSetting({onFeedback}:{onFeedback?:(message:string)=>void}={}) {
   const s=useContext(LockContext),c=useTheme(); if(!s)return null;
-  return <Pressable accessibilityRole="switch" accessibilityLabel="Khóa ứng dụng trên thiết bị"
-    accessibilityState={{checked:s.enabled,disabled:s.busy}} disabled={s.busy} onPress={s.toggle}
+  const toggle=async()=>{const result=await s.toggle();if(result!==undefined)onFeedback?.(result?"Đã bật khóa ứng dụng.":"Đã tắt khóa ứng dụng.")};
+  return <View><Pressable accessibilityRole="switch" accessibilityLabel="Khóa ứng dụng trên thiết bị"
+    accessibilityState={{checked:s.enabled,disabled:s.busy,busy:s.busy}} disabled={s.busy} onPress={()=>void toggle()}
     style={{flexDirection:"row",alignItems:"center",borderBottomWidth:1,borderBottomColor:c.line,gap:11,minHeight:60,paddingVertical:9}}>
     <Icon name="fingerprint" size={22}/><View style={{flex:1,gap:3}}><Text style={{fontSize:16,fontWeight:"600",color:c.ink}}>Khóa ứng dụng</Text>
     <Text style={{fontSize:13,color:c.muted}}>Yêu cầu xác thực khi mở lại sổ</Text></View>
-    <Text style={{fontSize:14,fontWeight:"600",color:c.ink}}>{s.enabled?"Đang bật":"Đang tắt"}</Text>
-  </Pressable>;
+    <Text style={{fontSize:14,fontWeight:"600",color:c.ink}}>{s.busy?"Đang xác thực…":s.enabled?"Đang bật":"Đang tắt"}</Text>
+  </Pressable><Notice error={s.error}/></View>;
 }
 export function AppLock({id,logout,children}:{id:string;settings?:boolean;logout:()=>void;children:React.ReactNode}) {
   const c=useTheme(),key="nummivio.lock."+id;
-  const [ready,R]=useState(false),[enabled,E]=useState(false),[locked,L]=useState(true),[busy,B]=useState(false);
+  const [ready,R]=useState(false),[enabled,E]=useState(false),[locked,L]=useState(true),[busy,B]=useState(false),[error,X]=useState("");
   const running=useRef(false);
   useEffect(()=>{
     let alive=true;
@@ -32,7 +34,7 @@ export function AppLock({id,logout,children}:{id:string;settings?:boolean;logout
   },[key]);
   useEffect(()=>{const s=AppState.addEventListener("change",next=>{if(enabled&&next==="background")L(true)});return ()=>s.remove()},[enabled]);
   async function verify(toggle:boolean){
-    if(running.current)return;running.current=true;B(true);
+    if(running.current)return;running.current=true;B(true);X("");
     try{
       if(toggle&&!enabled&&(!(await Local.hasHardwareAsync())||!(await Local.isEnrolledAsync())))
         throw Error("Đăng ký vân tay hoặc khuôn mặt trên thiết bị trước khi bật khóa.");
@@ -42,13 +44,13 @@ export function AppLock({id,logout,children}:{id:string;settings?:boolean;logout
         return;
       }
       if(toggle){await Store.setItemAsync(key,enabled?"0":"1");E(!enabled)}
-      L(false);
-    }catch(e){Alert.alert("Khóa ứng dụng",e instanceof Error?e.message:String(e))}finally{running.current=false;B(false)}
+      L(false);return toggle?!enabled:undefined;
+    }catch(e){X(errorMessage(e));return undefined}finally{running.current=false;B(false)}
   }
-  if(!ready)return <Pending/>;
+  if(!ready)return <Pending art/>;
   if(locked&&enabled)return <View style={{flex:1,justifyContent:"center",paddingHorizontal:28,gap:16,backgroundColor:c.bg}}>
-    <Icon name="lock" size={31}/><Heading>Sổ đang khóa</Heading><Caption>Xác thực trên thiết bị để xem dữ liệu.</Caption>
-    <Action label="Mở khóa" tone="primary" go={()=>void verify(false)} disabled={busy}/><Action label="Đăng xuất" go={logout} disabled={busy}/>
+    <Empty art="secure" title="Sổ đang khóa" body="Xác thực trên thiết bị để xem dữ liệu."/>
+    <Notice error={error}/><Action label="Mở khóa" tone="primary" icon="lock" go={()=>void verify(false)} busy={busy}/><Action label="Đăng xuất" go={logout} disabled={busy}/>
   </View>;
-  return <LockContext.Provider value={{enabled,busy,toggle:()=>void verify(true)}}>{children}</LockContext.Provider>;
+  return <LockContext.Provider value={{enabled,busy,error,toggle:()=>verify(true)}}>{children}</LockContext.Provider>;
 }

@@ -9,7 +9,7 @@ public final class StarterCategories {
     Item(String name, String icon, Item... children) { this(name, icon, List.of(children)); }
   }
   public static final List<Item> EXPENSE = List.of(
-      new Item("Ăn uống","food",new Item("Ăn ngoài","food"),new Item("Cà phê","coffee"),new Item("Đi chợ","shopping")),
+      new Item("Ăn uống","food",new Item("Ăn ngoài","food"),new Item("Cà phê","coffee"),new Item("Đi chợ","market")),
       new Item("Di chuyển","transport",new Item("Gửi xe","transport"),new Item("Xăng xe","motorbike")),
       new Item("Hóa đơn","utilities",new Item("Điện nước","utilities"),new Item("Internet","utilities")),
       new Item("Mua sắm","shopping"),new Item("Giải trí","entertainment"),new Item("Chi khác","other"));

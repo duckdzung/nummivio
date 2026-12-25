@@ -13,7 +13,7 @@ public final class JdbcCategoryTree {
     db.query("select " + lock + "(hashtextextended(?,1))", rs -> {}, owner.toString());
   }
 
-  static CategoryTree load(JdbcTemplate db, UUID owner, UUID focus) {
+  public static CategoryTree load(JdbcTemplate db, UUID owner, UUID focus) {
     String sql = "select id,type,parent_id,archived from categories where user_id=?";
     // A posting needs only the selected category, its parent, and children (including archived).
     Object[] args = {owner};

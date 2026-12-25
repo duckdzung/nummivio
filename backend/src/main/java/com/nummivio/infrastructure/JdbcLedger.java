@@ -156,26 +156,41 @@ public class JdbcLedger implements LedgerStore {
     return id;
   }
 
-  public UUID lockPostedCategory(UUID owner, UUID id) {
+  public Posted lockPosted(UUID owner, UUID id) {
     JdbcCategoryTree.lock(db, owner, false);
-    var result = db.query("select category_id from transactions where user_id=? and id=? for update",
-        (r, i) -> r.getObject(1, UUID.class), owner, id);
+    var result = db.query("""
+        select type,amount,wallet_id,to_wallet_id,category_id
+        from transactions where user_id=? and id=? for update
+        """, (r, i) -> new Posted(r.getString(1), r.getLong(2), r.getObject(3, UUID.class),
+            r.getObject(4, UUID.class), r.getObject(5, UUID.class)), owner, id);
     if (result.isEmpty()) throw missing();
     return result.get(0);
   }
 
-  public void validateReferences(UUID owner, Entry e, UUID retainedCategory) {
+  public void validateReferences(UUID owner, Entry e, UUID retainedCategory, Posted original) {
     // Match restore lock ordering: catalog, then rows (including for transfers without a category).
     JdbcCategoryTree.lock(db, owner, false);
-    check(
-        "select id from wallets where user_id=? and id=? and not archived for share",
-        owner,
-        e.walletId());
-    if (e.toWalletId() != null)
-      check(
-          "select id from wallets where user_id=? and id=? and not archived for share",
-          owner,
-          e.toWalletId());
+    // Lock old AND new wallets before checking archived status. Removing an old archived wallet
+    // would otherwise change its recorded balance even though the replacement wallet is active.
+    var ids = new TreeSet<UUID>();
+    ids.add(e.walletId());
+    if (e.toWalletId() != null) ids.add(e.toWalletId());
+    if (original != null) {
+      ids.add(original.walletId());
+      if (original.toWalletId() != null) ids.add(original.toWalletId());
+    }
+    var args = new ArrayList<Object>();
+    args.add(owner);
+    args.addAll(ids);
+    List<Boolean> archived = db.query(
+        "select archived from wallets where user_id=? and id in ("
+        + String.join(",", Collections.nCopies(ids.size(), "?")) + ") order by id for share",
+        (r, i) -> r.getBoolean(1), args.toArray());
+    if (archived.size() != ids.size())
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid wallet");
+    if (archived.contains(true) && (original == null || !original.sameBalanceFields(e)))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+          "An archived wallet requires keeping the original amount, type and wallets");
     if (e.categoryId() != null) {
       var tree = JdbcCategoryTree.load(db, owner, e.categoryId());
       if (!tree.accepts(e.categoryId(), e.type(), e.categoryId().equals(retainedCategory)))

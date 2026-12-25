@@ -1,9 +1,8 @@
 /** Read models and display rules shared by the transaction editor and the ledger. */
 export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean};
 export type Category = {id:string; name:string; type:string; icon?:string; parentId?:string|null; archived:boolean};
-export type Tag = {id:string;name:string};
 export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string};
-export type Books = {wallets:Wallet[];categories:Category[];tags:Tag[];transactions:Tx[]};
+export type Books = {wallets:Wallet[];categories:Category[];transactions:Tx[]};
 export type DraftRoute = {tx?:Tx; walletId?:string; date?:string; kind?:string};
 export const kindNames:Record<string,string> = {EXPENSE:"Khoản chi",INCOME:"Khoản thu",TRANSFER:"Chuyển ví",ADJUSTMENT:"Điều chỉnh"};
 export const walletKinds:Record<string,string>={CASH:"Tiền mặt",BANK:"Ngân hàng",E_WALLET:"Ví điện tử",SAVINGS:"Tiết kiệm",OTHER:"Khác"};
@@ -46,9 +45,9 @@ export function recentLeaves(ts:Tx[],kind:string,i:Index,max=3){
   for(const t of ts){const c=t.categoryId?i.cats.get(t.categoryId):undefined;if(t.type!==kind||!c||!i.leaf(c)||seen.has(c.id))continue;seen.add(c.id);out.push(c);if(out.length>=max)break;}
   return out;
 }
-export function matches(t:Tx,i:Index,criteria:{month:string;query?:string;kind?:string;wallet?:string;category?:string}){
-  const {month,kind,wallet,category}=criteria;
-  if(!t.date.startsWith(month+"-")||kind&&t.type!==kind||wallet&&t.walletId!==wallet&&t.toWalletId!==wallet)return false;
+export function matches(t:Tx,i:Index,criteria:{month?:string;year?:string;query?:string;kind?:string;wallet?:string;category?:string}){
+  const {month,year,kind,wallet,category}=criteria;
+  if(month&&!t.date.startsWith(month+"-")||year&&!t.date.startsWith(year+"-")||kind&&t.type!==kind||wallet&&t.walletId!==wallet&&t.toWalletId!==wallet)return false;
   if(category&&t.categoryId!==category&&(!t.categoryId||i.cats.get(t.categoryId)?.parentId!==category))return false;
   const q=normalizeSearch(criteria.query||"");
   if(!q)return true;

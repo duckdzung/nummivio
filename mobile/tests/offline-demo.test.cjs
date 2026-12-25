@@ -291,3 +291,222 @@ test("demo search folds Vietnamese accents literally across note, category hiera
   assert.deepEqual(await find("ngan hang"),[tr.id]);
   assert.deepEqual(await find("khong ton tai"),[]);
 });
+
+test("historic archived wallet expenses permit metadata corrections without altering wallet balances",async()=>{
+  const api=start(), wallets=await api.get("/wallets"), [archived,active]=wallets;
+  const cats=await api.get("/categories"), oldCategory=firstLeaf(cats,"EXPENSE"),
+    newCategory=cats.find(c=>c.id!==oldCategory.id&&c.type==="EXPENSE"&&!cats.some(x=>x.parentId===c.id));
+  assert.ok(newCategory);
+  const incomeCategory=firstLeaf(cats,"INCOME"), tag=await api.post("/tags",{name:"Sửa lịch sử"});
+  const base={type:"EXPENSE",walletId:archived.id,categoryId:oldCategory.id,date:"2040-02-12",amount:35000,note:"Note cũ"};
+  const tx=await api.post("/transactions",base);
+  await api.patch("/wallets/"+archived.id,{archived:true});
+  await api.patch("/categories/"+oldCategory.id,{archived:true});
+  const current=await api.get("/wallets"), before=await totals(api);
+  const path="/transactions/"+tx.id;
+  const retained=await api.patch(path,{note:"Giữ danh mục cũ"});
+  assert.equal(retained.categoryId,oldCategory.id);
+  const updated=await api.patch(path,{categoryId:newCategory.id,date:"2040-02-29",note:"Đã sửa",tagIds:[tag.id]});
+  assert.equal(updated.categoryId,newCategory.id);
+  assert.equal(updated.walletId,archived.id);assert.equal(updated.date,"2040-02-29");assert.equal(updated.amount,35000);
+  assert.equal(updated.type,"EXPENSE");assert.equal(updated.note,"Đã sửa");assert.deepEqual(updated.tagIds,[tag.id]);
+  for(const bad of [
+    ()=>api.patch(path,{amount:35001}),
+    ()=>api.patch(path,{walletId:active.id}),
+    ()=>api.patch(path,{type:"INCOME",categoryId:incomeCategory.id}),
+    ()=>api.patch(path,{type:"ADJUSTMENT",categoryId:null,amount:-35000}),
+    ()=>api.patch(path,{categoryId:incomeCategory.id}),
+    ()=>api.patch(path,{tagIds:["not-a-tag"]}),
+    ()=>api.post("/transactions",{...base,categoryId:newCategory.id}),
+    ()=>api.post("/transactions",{...base,categoryId:null,type:"TRANSFER",walletId:active.id,toWalletId:archived.id}),
+  ]) await assert.rejects(bad);
+  const fresh=await api.post("/transactions",{...base,walletId:active.id,categoryId:newCategory.id});
+  await assert.rejects(()=>api.patch("/transactions/"+fresh.id,{walletId:archived.id}));
+  await api.del("/transactions/"+fresh.id);
+  assert.deepEqual(await api.get(path),updated);
+  assert.deepEqual(await api.get("/wallets"),current);
+  const after=await totals(api);
+  assert.equal(after.income,before.income);assert.equal(after.expense,before.expense);assert.equal(after.balance,before.balance);
+  // Restoring the wallet enables financial corrections again.
+  await api.patch("/wallets/"+archived.id,{archived:false});
+  assert.equal((await api.patch(path,{amount:36000})).amount,36000);
+});
+
+test("a historic transfer involving either archived wallet can only change metadata",async()=>{
+  for(const archiveSource of [false,true]) {
+    const api=start(), [source,destination,other]=await api.get("/wallets");
+    const tag=await api.post("/tags",{name:"Chuyển ví cũ"});
+    const template={type:"TRANSFER",walletId:source.id,toWalletId:destination.id,categoryId:null,date:"2040-04-12",amount:100000,note:"Cũ"};
+    const tx=await api.post("/transactions",template);
+    const archived=archiveSource?source:destination;
+    await api.patch("/wallets/"+archived.id,{archived:true});
+    const balances=await api.get("/wallets"), path="/transactions/"+tx.id;
+    const edited=await api.patch(path,{note:"Mới",date:"2040-04-15",tagIds:[tag.id]});
+    assert.equal(edited.toWalletId,destination.id);assert.equal(edited.walletId,source.id);assert.equal(edited.amount,100000);
+    assert.equal(edited.note,"Mới");assert.deepEqual(edited.tagIds,[tag.id]);assert.equal(edited.date,"2040-04-15");
+    for(const bad of [
+      ()=>api.patch(path,{walletId:other.id}),
+      ()=>api.patch(path,{toWalletId:other.id}),
+      ()=>api.patch(path,{walletId:destination.id,toWalletId:source.id}),
+      ()=>api.patch(path,{amount:100001}),
+      ()=>api.patch(path,{type:"ADJUSTMENT",toWalletId:null}),
+      ()=>api.post("/transactions",template),
+      ()=>api.post("/recurring",{transaction:template,nextDate:"2040-05-15",frequency:"MONTHLY",active:false}),
+      ()=>api.post("/recurring",{transaction:template,nextDate:"2040-05-15",frequency:"MONTHLY",active:true}),
+    ]) await assert.rejects(bad);
+    // Even with two archived wallets we can fix notes but never the finances.
+    await api.patch("/wallets/"+(archiveSource?destination:source).id,{archived:true});
+    assert.equal((await api.patch(path,{note:"Cả hai đã lưu trữ"})).amount,100000);
+    await assert.rejects(()=>api.patch(path,{amount:2000000}));
+    const amounts=rows=>Object.fromEntries(rows.map(w=>[w.id,w.balance]));
+    assert.deepEqual(amounts(await api.get("/wallets")),amounts(balances));
+  }
+});
+
+test("tagId filter composes with search, parent category, wallet and date; deleting a tag removes its associations",async()=>{
+  const api=start(),[a,b]=await api.get("/wallets"),cats=await api.get("/categories");
+  const c=cats.find(c=>c.name==="Cà phê"), parent=cats.find(x=>x.id===c.parentId);
+  const tag=await api.post("/tags",{name:"Du lịch thử"});
+  const unrelated=await api.post("/tags",{name:"Công tác thử"});
+  const post=extra=>api.post("/transactions",{type:"EXPENSE",categoryId:c.id,walletId:a.id,
+    date:"2040-07-15",amount:35000,note:"Đá xay",tagIds:[tag.id],...extra});
+  const one=await post({}),two=await post({tagIds:[unrelated.id]}),
+    later=await post({date:"2040-08-01"}),otherWallet=await post({walletId:b.id});
+  const period="from=2040-07-01&to=2040-07-31";
+  const find=async qs=>(await api.get("/transactions?"+qs)).map(t=>t.id).sort();
+  assert.deepEqual(await find("tagId="+tag.id),[one.id,later.id,otherWallet.id].sort());
+  const filtered="tagId="+tag.id+"&"+period+"&categoryId="+parent.id+"&walletId="+a.id+"&q=da+xay";
+  assert.deepEqual(await find(filtered),[one.id]);
+  assert.deepEqual(await find("tagId="+unrelated.id),[two.id]);
+  // Like the service, free text q covers note/category/wallet, not tag names;
+  // the app's local free-text filter may include tags as a separate feature.
+  assert.deepEqual(await find("q="+encodeURIComponent("Du lịch thử")),[]);
+  await api.del("/tags/"+tag.id);
+  assert.deepEqual(await find(filtered),[]);
+  assert.deepEqual((await api.get("/transactions/"+one.id)).tagIds,[]);
+  assert.deepEqual(await find("tagId="+unrelated.id),[two.id]);
+});
+
+test("shared budgets spend one limit for multiple categories, union once after regrouping, and retain legacy singleton API",async()=>{
+  const api=start(),[w,w2]=await api.get("/wallets");
+  const add=(name,parentId,type="EXPENSE")=>api.post("/categories",{name,type,parentId});
+  const group=await add("Ăn uống thử"), leaf=await add("Ăn ngoài thử",group.id), formerRoot=await add("Mua sắm thử"), unrelated=await add("Ngoài nhóm");
+  const salary=firstLeaf(await api.get("/categories"),"INCOME");
+  const month="2040-10", when=month+"-15";
+  const entry=(categoryId,amount,extra={})=>api.post("/transactions",{type:"EXPENSE",categoryId,date:when,walletId:w.id,amount,...extra});
+  await assert.rejects(()=>entry(group.id,1000),/mục con/); // group not writable, historical root shown below via formerRoot
+  const one=await entry(leaf.id,35000),two=await entry(formerRoot.id,25000);
+  await entry(unrelated.id,50000);
+  await entry(leaf.id,7000,{date:"2040-09-30"});
+  await entry(formerRoot.id,9000,{date:"2040-11-01"});
+  await entry(null,200000,{type:"TRANSFER",toWalletId:w2.id});
+  await entry(null,-10000,{type:"ADJUSTMENT"});
+  await entry(salary.id,900000,{type:"INCOME"});
+  const path="/budgets";
+  const shared=await api.post(path,{month,categoryIds:[group.id,formerRoot.id],categoryId:null,limit:100000});
+  assert.deepEqual(shared.categoryIds,[group.id,formerRoot.id]);assert.equal(shared.categoryId,null);
+  assert.equal(shared.spent,60000);assert.equal(shared.remaining,40000);
+  const legacy=await api.post(path,{month,categoryId:leaf.id,limit:50000});
+  assert.deepEqual(legacy.categoryIds,[leaf.id]);assert.equal(legacy.categoryId,leaf.id);assert.equal(legacy.spent,35000);
+  await api.post(path,{month:"2040-11",categoryId:formerRoot.id,limit:50000}); // another month is allowed
+  const snapshot=await api.get(path+"?month="+month);
+  for(const bad of [
+    ()=>api.post(path,{month,categoryIds:[unrelated.id,formerRoot.id],limit:100000}),
+    ()=>api.post(path,{month,categoryIds:[unrelated.id,unrelated.id],limit:100000}),
+    ()=>api.post(path,{month,categoryIds:[group.id,leaf.id],limit:100000}),
+    ()=>api.post(path,{month,categoryIds:[],limit:100000}),
+    ()=>api.post(path,{month,categoryIds:[salary.id],limit:100000}),
+    ()=>api.post(path,{month,categoryIds:["missing"],limit:100000}),
+    ()=>api.post(path,{month,categoryIds:unrelated.id,limit:100000}),
+    ()=>api.post(path,{month,categoryIds:[unrelated.id],categoryId:formerRoot.id,limit:100000}),
+    ()=>api.patch(path+"/"+shared.id,{categoryIds:[leaf.id,unrelated.id]}),
+  ]) await assert.rejects(bad);
+  assert.deepEqual(await api.get(path+"?month="+month),snapshot);
+  const onlyLimit=await api.patch(path+"/"+shared.id,{limit:55000});
+  assert.equal(onlyLimit.remaining,-5000);assert.deepEqual(onlyLimit.categoryIds,shared.categoryIds);
+  // Moving an already-selected category under a selected parent creates a
+  // natural overlap in an existing budget. Its historical transactions stay
+  // linked to the same ID and must never be counted twice.
+  await api.patch("/categories/"+formerRoot.id,{parentId:group.id});
+  const changed=await api.get(path+"?month="+month);
+  assert.equal(changed.find(b=>b.id===shared.id).spent,60000);
+  assert.equal((await api.patch(path+"/"+shared.id,{limit:70000})).remaining,10000);
+  const expanded=await api.patch(path+"/"+shared.id,{categoryIds:[group.id,formerRoot.id,unrelated.id],limit:120000});
+  assert.equal(expanded.spent,110000);assert.equal(expanded.remaining,10000);
+  await assert.rejects(()=>api.patch(path+"/"+shared.id,{categoryIds:[group.id,formerRoot.id,leaf.id,unrelated.id]}));
+  assert.equal((await api.get("/transactions/"+two.id)).categoryId,formerRoot.id);
+  await api.del(path+"/"+legacy.id);
+  await api.patch("/categories/"+leaf.id,{archived:true});
+  await assert.rejects(()=>api.patch(path+"/"+shared.id,{categoryIds:[leaf.id,unrelated.id]}));
+  // A retained archived category stays in the existing budget and is counted.
+  await api.patch("/categories/"+formerRoot.id,{archived:true});
+  const edited=await api.patch(path+"/"+shared.id,{categoryIds:[formerRoot.id,unrelated.id],limit:100000});
+  assert.equal(edited.id,shared.id);assert.equal(edited.month,month);assert.equal(edited.spent,75000);assert.equal(edited.remaining,25000);
+  assert.deepEqual(edited.categoryIds,[formerRoot.id,unrelated.id]);
+  await assert.rejects(()=>api.post(path,{month:"2040-12",categoryId:formerRoot.id,limit:100000}));
+  const compact=await api.patch(path+"/"+shared.id,{categoryIds:[unrelated.id],categoryId:unrelated.id});
+  assert.deepEqual(compact.categoryIds,[unrelated.id]);assert.equal(compact.categoryId,unrelated.id);assert.equal(compact.spent,50000);
+  await api.del(path+"/"+shared.id);
+  assert.deepEqual(await api.get(path+"?month="+month),[]);
+});
+
+test("wallet icons round-trip through creation and edits; shared budgets and icons stay isolated to demo session",async()=>{
+  const api=start(), other=start();
+  const initial=await api.get("/budgets?month="+month());
+  assert.ok(initial.some(b=>b.categoryIds.length>1));
+  assert.ok((await api.get("/categories")).some(c=>c.name==="Đi chợ"&&c.icon==="market"));
+  const w=await api.post("/wallets",{name:"Ví khác",type:"BANK",icon:"market",openingBalance:125000});
+  assert.equal(w.icon,"market");
+  const renamed=await api.patch("/wallets/"+w.id,{name:"Ví đã đổi tên"});
+  assert.equal(renamed.icon,"market");
+  const custom=await api.patch("/wallets/"+w.id,{type:"CASH",icon:"custom-wallet-42"});
+  assert.equal(custom.icon,"custom-wallet-42");assert.equal(custom.balance,125000);
+  assert.equal((await api.patch("/wallets/"+w.id,{archived:true})).icon,"custom-wallet-42");
+  const c=await api.post("/categories",{name:"A riêng",type:"EXPENSE",icon:"custom-category-43"});
+  const d=await api.post("/categories",{name:"B riêng",type:"EXPENSE",icon:"🧺"});
+  assert.equal((await api.patch("/categories/"+c.id,{name:"A đổi"})).icon,"custom-category-43");
+  assert.equal(d.icon,"🧺");
+  await api.post("/budgets",{month:month(),categoryIds:[c.id,d.id],limit:100000});
+  assert.deepEqual(await other.get("/budgets?month="+month()),initial);
+  assert.ok(!(await other.get("/wallets")).some(x=>x.id===w.id));
+  api.resetDemo();
+  assert.deepEqual(await api.get("/budgets?month="+month()),initial);
+  assert.ok(!(await api.get("/wallets")).some(x=>x.id===w.id));
+});
+
+test("a shared budget retains exact remaining amount after regrouping, editing and deletion",async()=>{
+  const api=start(),[w]=await api.get("/wallets");
+  const group=await api.post("/categories",{name:"Nhóm kiểm thử tổng hợp",type:"EXPENSE"});
+  const a=await api.post("/categories",{name:"Mục A",type:"EXPENSE",parentId:group.id});
+  const b=await api.post("/categories",{name:"Mục B",type:"EXPENSE"});
+  const month="2041-01",date=month+"-15";
+  const entry=(categoryId,amount)=>api.post("/transactions",{walletId:w.id,type:"EXPENSE",categoryId,amount,date});
+  const one=await entry(a.id,35000);await entry(b.id,25000);
+  const budget=await api.post("/budgets",{month,categoryIds:[group.id,b.id],limit:100000});
+  const check=async(spent)=>{
+    const row=(await api.get("/budgets?month="+month)).find(x=>x.id===budget.id);
+    assert.equal(row.spent,spent);assert.equal(row.remaining,100000-spent);
+    const r=await api.get("/reports/summary?from="+date+"&to="+date);
+    assert.equal(r.expense,spent);
+    assert.equal(r.byParentCategory.find(x=>x.categoryId===group.id).amount,spent);
+  };
+  await api.patch("/categories/"+b.id,{parentId:group.id});
+  await check(60000);
+  await api.patch("/transactions/"+one.id,{amount:45000});
+  await check(70000);
+  await api.del("/transactions/"+one.id);
+  await check(25000);
+});
+
+test("ledger search spans history by default and composes explicit month/year with Vietnamese query and filters",async()=>{
+  const {makeIndex,matches}=load("ledger",{});
+  const api=start(),wallets=await api.get("/wallets"),categories=await api.get("/categories"),transactions=await api.get("/transactions");
+  const index=makeIndex({wallets,categories,transactions}), find=criteria=>transactions.filter(t=>matches(t,index,criteria));
+  const old=transactions.find(t=>t.note==="Kệ sách");
+  assert(old);assert.deepEqual(find({query:"ke sach"}).map(t=>t.id),[old.id]);
+  assert.deepEqual(find({month:month(),query:"ke sach"}),[]);
+  assert.deepEqual(find({month:old.date.slice(0,7),query:"ke sach"}).map(t=>t.id),[old.id]);
+  assert.deepEqual(find({year:old.date.slice(0,4),query:"ke sach",wallet:old.walletId,kind:"EXPENSE",category:old.categoryId}).map(t=>t.id),[old.id]);
+  assert.deepEqual(find({year:"2099",query:"ke sach"}),[]);
+  assert.deepEqual(find({query:"ke sach",wallet:wallets.find(w=>w.id!==old.walletId).id}),[]);
+});

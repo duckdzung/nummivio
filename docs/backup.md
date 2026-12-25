@@ -12,7 +12,7 @@ Arrays contain:
 - tags: id, name
 - transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt
 - transactionTags: transactionId, tagId
-- budgets: id, categoryId, month (first day ISO date), limit
+- budgets: id, categoryIds (nonempty list), legacy categoryId (singleton ID or null for shared budgets), month (first day ISO date), limit. Legacy v1 backups with only categoryId are accepted; full membership is preserved on round-trip.
 - goals: id, name, targetAmount, targetDate, icon
 - contributions: id, goalId, amount, date
 - recurring: id, template (transaction write payload), frequency, nextDate, active, anchorDay

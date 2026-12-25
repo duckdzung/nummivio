@@ -1,4 +1,6 @@
 package com.nummivio.features;
+import com.nummivio.domain.BudgetScope;
+import com.nummivio.infrastructure.JdbcCategoryTree;
 import java.time.*;import java.util.*;import java.security.Principal;
 import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.web.bind.annotation.*;import org.springframework.http.*;import org.springframework.web.server.ResponseStatusException;import org.springframework.transaction.annotation.Transactional;
 
@@ -8,20 +10,95 @@ class JdbcPlanning implements PlanningOperations {
  final JdbcTemplate j;JdbcPlanning(JdbcTemplate j){this.j=j;}
  static final String B="""
      select b.id,b.category_id as "categoryId",to_char(b.month,'YYYY-MM') as month,b.amount as "limit",
-            s.spent,b.amount-s.spent as remaining
+            scope.ids as "categoryIds",s.spent,b.amount-s.spent as remaining
      from budgets b cross join lateral (
+       select string_agg(bc.category_id::text,',' order by bc.category_id) ids
+       from budget_categories bc where bc.budget_id=b.id
+     ) scope cross join lateral (
        with recursive family(id) as (
-         select b.category_id
+         select bc.category_id from budget_categories bc where bc.budget_id=b.id
          union select c.id from categories c join family f on c.parent_id=f.id where c.user_id=b.user_id
        )
        select coalesce(sum(t.amount),0) spent from family f join transactions t on t.category_id=f.id
        where t.user_id=b.user_id and t.type='EXPENSE' and t.date>=b.month and t.date<b.month+interval '1 month'
      ) s where b.user_id=?
      """;
- public Object budgets(UUID owner,String month){return j.queryForList(B+" and month=? order by b.id",owner,month(month));}
- public Object budget(UUID owner,Map<String,Object> b){UUID c=id(b.get("categoryId")),k=UUID.randomUUID();int n=j.update("insert into budgets(id,user_id,category_id,month,amount) select ?,user_id,id,?,? from categories where user_id=? and id=? and type='EXPENSE' and not archived",k,month(String.valueOf(b.get("month"))),money(b.get("limit")),owner,c);check(n==1);return one(j.queryForList(B+" and b.id=?",owner,k));}
- public Object budget(UUID owner,UUID k,Map<String,Object>b){j.update("update budgets set amount=? where id=? and user_id=?",money(b.get("limit")),k,owner);return one(j.queryForList(B+" and b.id=?",owner,k));}
- public void db(UUID owner,UUID k){if(j.update("delete from budgets where user_id=? and id=?",owner,k)==0)throw missing();}
+
+ private List<Map<String,Object>> budgetRows(String sql, Object... args) {
+   var rows=j.queryForList(sql,args);
+   for(var row:rows) {
+     String ids=(String) row.get("categoryIds");
+     if(ids==null || ids.isEmpty())throw new IllegalStateException("Missing budget membership");
+     row.put("categoryIds",List.of(ids.split(",")));
+   }
+   return rows;
+ }
+
+ private BudgetScope requestedScope(Map<String,Object> command) {
+   Object raw=command.get("categoryIds"), legacy=command.get("categoryId");
+   if(raw==null && legacy==null)return null;
+   List<UUID> ids=null;
+   if(raw!=null){
+     check(raw instanceof List<?>);
+     ids=((List<?>)raw).stream().map(Planning::id).toList();
+   }
+   return BudgetScope.of(legacy==null?null:id(legacy),ids);
+ }
+
+ private List<UUID> scopeIds(UUID owner, UUID budget) {
+   return j.queryForList("select category_id from budget_categories where user_id=? and budget_id=? order by category_id",
+       UUID.class,owner,budget);
+ }
+ private void insertScope(UUID owner,UUID budget,LocalDate month,BudgetScope scope) {
+   for(UUID category:scope.categoryIds())
+     j.update("insert into budget_categories(budget_id,user_id,month,category_id) values(?,?,?,?)",
+         budget,owner,month,category);
+ }
+
+ public Object budgets(UUID owner,String month){
+   return budgetRows(B+" and b.month=? order by b.id",owner,month(month));
+ }
+
+ public Object budget(UUID owner,Map<String,Object> b) {
+   var scope=requestedScope(b);
+   check(scope!=null);
+   LocalDate month=month(String.valueOf(b.get("month")));
+   long limit=money(b.get("limit"));
+   JdbcCategoryTree.lock(j,owner,true);
+   scope.validate(JdbcCategoryTree.load(j,owner,null),List.of());
+   UUID k=UUID.randomUUID();
+   j.update("insert into budgets(id,user_id,category_id,month,amount) values(?,?,?,?,?)",
+       k,owner,scope.legacyId(),month,limit);
+   insertScope(owner,k,month,scope);
+   return one(budgetRows(B+" and b.id=?",owner,k));
+ }
+
+ public Object budget(UUID owner,UUID k,Map<String,Object>b) {
+   JdbcCategoryTree.lock(j,owner,true);
+   var original=one(j.queryForList("select month,amount from budgets where id=? and user_id=? for update",k,owner));
+   LocalDate month=((java.sql.Date)original.get("month")).toLocalDate();
+   long limit=b.containsKey("limit")?money(b.get("limit")):((Number)original.get("amount")).longValue();
+   // Editing membership keeps the budget ID/month; changing a period requires a separate budget.
+   if(b.containsKey("month"))check(month.equals(month(String.valueOf(b.get("month")))));
+   var requested=requestedScope(b);
+   if(requested!=null){
+     var old=scopeIds(owner,k);
+     requested.validate(JdbcCategoryTree.load(j,owner,null),old);
+     if(!new HashSet<>(old).equals(new HashSet<>(requested.categoryIds()))){
+       j.update("update budgets set category_id=?,amount=? where id=? and user_id=?",requested.legacyId(),limit,k,owner);
+       j.update("delete from budget_categories where budget_id=? and user_id=?",k,owner);
+       insertScope(owner,k,month,requested);
+       return one(budgetRows(B+" and b.id=?",owner,k));
+     }
+   }
+   j.update("update budgets set amount=? where id=? and user_id=?",limit,k,owner);
+   return one(budgetRows(B+" and b.id=?",owner,k));
+ }
+
+ public void db(UUID owner,UUID k){
+   JdbcCategoryTree.lock(j,owner,true);
+   if(j.update("delete from budgets where user_id=? and id=?",owner,k)==0)throw missing();
+ }
  static final String G="select g.id,name,target_amount as \"targetAmount\",target_date as \"targetDate\",icon,coalesce((select sum(amount) from contributions where goal_id=g.id),0) as \"savedAmount\" from goals g where user_id=?";
  public Object goals(UUID owner){return j.queryForList(G+" order by target_date,id",owner);}
  Map<String,Object> goal(UUID owner,UUID k){return one(j.queryForList(G+" and id=?",owner,k));}

@@ -24,12 +24,13 @@ public class RecordLedger implements Ledger {
       Optional<UUID> previous = store.lockRequest(owner, entry.clientRequestId());
       if (previous.isPresent()) return store.get(owner, previous.get());
     }
-    validate(owner, entry, id == null ? null : store.lockPostedCategory(owner, id));
+    LedgerStore.Posted original = id == null ? null : store.lockPosted(owner, id);
+    store.validateReferences(owner, entry, original == null ? null : original.categoryId(), original);
     return store.get(owner, store.write(owner, id, entry));
   }
 
   public void validate(UUID owner, Entry entry, UUID retainedCategory) {
-    store.validateReferences(owner, entry, retainedCategory);
+    store.validateReferences(owner, entry, retainedCategory, null);
   }
 
   @Transactional(readOnly = true)

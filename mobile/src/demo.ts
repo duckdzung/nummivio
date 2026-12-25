@@ -12,7 +12,7 @@ type Entry = {
   categoryId: string | null; date: string; note: string; tagIds: string[];
 };
 type Tx = Entry & Item & { createdAt: string; clientRequestId: string | null };
-type Budget = Item & { month: string; categoryId: string; limit: number };
+type Budget = Item & { month: string; categoryIds: string[]; limit: number };
 type Goal = Item & { name: string; targetAmount: number; targetDate: string; icon: string };
 type Contribution = Item & { goalId: string; amount: number; date: string };
 type Rule = Item & { transaction: Entry; nextDate: string; frequency: string; active: boolean };
@@ -79,7 +79,7 @@ export class DemoStore {
     const c=(name:string,type:string,icon:string,parentId:string|null=null)=>upsert(this.categories,{id:this.id(),name,type,icon,archived:false,parentId}).id;
     const cash=w("Tiền mặt","CASH","cash",900000), bank=w("Tài khoản ngân hàng","BANK","bank",4600000), digital=w("Ví điện tử","E_WALLET","ewallet",250000);
     const food=c("Ăn uống","EXPENSE","food");
-    const coffee=c("Cà phê","EXPENSE","coffee",food), meal=c("Ăn ngoài","EXPENSE","food",food), market=c("Đi chợ","EXPENSE","shopping",food);
+    const coffee=c("Cà phê","EXPENSE","coffee",food), meal=c("Ăn ngoài","EXPENSE","food",food), market=c("Đi chợ","EXPENSE","market",food);
     const transit=c("Di chuyển","EXPENSE","transport"), petrol=c("Xăng xe","EXPENSE","motorbike",transit), parking=c("Gửi xe","EXPENSE","transport",transit);
     const shop=c("Mua sắm","EXPENSE","shopping"), bills=c("Hóa đơn","EXPENSE","utilities"), fun=c("Giải trí","EXPENSE","entertainment");
     const job=c("Công việc","INCOME","work"), salary=c("Lương","INCOME","salary",job);
@@ -104,7 +104,7 @@ export class DemoStore {
     tx("EXPENSE",69000,cash,meal,daysAgo(1),"Bún riêu trưa với Linh",[work]);
     tx("EXPENSE",5000,cash,parking,daysAgo(0),"Gửi xe ở thư viện");
     tx("EXPENSE",35000,cash,coffee,daysAgo(0),"Cà phê sữa sau giờ làm",[daily]);
-    this.budgets.push({id:this.id(),categoryId:food,month:current(1).slice(0,7),limit:1800000},{id:this.id(),categoryId:coffee,month:current(1).slice(0,7),limit:400000});
+    this.budgets.push({id:this.id(),categoryIds:[food,transit],month:current(1).slice(0,7),limit:2500000},{id:this.id(),categoryIds:[coffee],month:current(1).slice(0,7),limit:400000});
     const goal=upsert(this.goals,{id:this.id(),name:"Chuyến đi Đà Lạt",targetAmount:6000000,targetDate:offset(3,20),icon:"goal"});
     this.contributions.push({id:this.id(),goalId:goal.id,amount:950000,date:offset(-1,24)});
     if(today>=9) this.contributions.push({id:this.id(),goalId:goal.id,amount:650000,date:current(9)});
@@ -155,13 +155,22 @@ export class DemoStore {
     }
     return upsert(this.categories,{id:old?.id??this.id(),name,type,icon,parentId:parent?.id??null,archived});
   }
-  private entry(b:Fields,retainedCategoryId:string|null=null):Entry {
+  private entry(b:Fields,retainedCategoryId:string|null=null,oldTransaction?:Tx):Entry {
     const type=choose(b.type,allTypes,"Loại giao dịch"), amount=money(b.amount,type==="ADJUSTMENT");
-    const w=get(this.wallets,b.walletId,"ví"); if(w.archived) fail("Ví đã lưu trữ.");
+    const w=get(this.wallets,b.walletId,"ví");
     let toWalletId: string|null=null, categoryId: string|null=null;
     if(type==="TRANSFER") {
-      const t=get(this.wallets,b.toWalletId,"ví nhận"); if(t.archived || t.id===w.id) fail("Chọn hai ví đang hoạt động khác nhau."); toWalletId=t.id;
+      const t=get(this.wallets,b.toWalletId,"ví nhận");
+      if(t.id===w.id) fail("Chọn hai ví khác nhau."); toWalletId=t.id;
     } else if(b.toWalletId!=null) fail("Chỉ chuyển ví mới có ví nhận.");
+    // An archived wallet may remain on a historical entry only for metadata
+    // corrections. No changes to either side or financial effect are allowed.
+    const walletArchived=(id:string|null|undefined)=>id!=null && get(this.wallets,id,"ví").archived;
+    if(w.archived || walletArchived(toWalletId) || walletArchived(oldTransaction?.walletId) || walletArchived(oldTransaction?.toWalletId)) {
+      if(!oldTransaction || oldTransaction.walletId!==w.id || oldTransaction.toWalletId!==toWalletId ||
+          oldTransaction.type!==type || oldTransaction.amount!==amount)
+        fail("Ví đã lưu trữ. Chỉ có thể sửa ngày, danh mục, ghi chú và nhãn của giao dịch cũ.");
+    }
     if(normalTypes.includes(type)) {
       const c=get(this.categories,b.categoryId,"danh mục");
       if(c.type!==type) fail("Danh mục không phù hợp với loại giao dịch.");
@@ -213,9 +222,36 @@ export class DemoStore {
       byCategory:breakdown(category),byParentCategory:breakdown(byRoot)};
   }
   private budgetView(b:Budget) {
-    const scope=this.categoryScope(b.categoryId);
+    // Union current scopes. Regrouping may later make two stored scopes
+    // overlap; the same transaction must still count only once.
+    const scope=new Set(b.categoryIds.flatMap(id=>[...this.categoryScope(id)]));
     const spent=this.txs.filter(t=>t.type==="EXPENSE" && t.categoryId!==null && scope.has(t.categoryId) && t.date.slice(0,7)===b.month).reduce((s,t)=>s+t.amount,0);
-    return {...b,spent,remaining:b.limit-spent};
+    return {...b,categoryId:b.categoryIds.length===1?b.categoryIds[0]:null,spent,remaining:b.limit-spent};
+  }
+  private saveBudget(b:Fields,old?:Budget) {
+    const month=monthStr(old?.month??b.month);
+    const list=b.categoryIds;
+    if(list!=null && !Array.isArray(list)) return fail("Danh sách danh mục không hợp lệ.");
+    const raw=list??(b.categoryId!=null?[b.categoryId]:old?.categoryIds);
+    if(!Array.isArray(raw) || raw.length===0) return fail("Chọn ít nhất một danh mục chi.");
+    if(list!=null && b.categoryId!=null && (raw.length!==1 || raw[0]!==b.categoryId))
+      fail("Danh mục không khớp với danh sách đã chọn.");
+    const categories=raw.map(v=>get(this.categories,v,"danh mục"));
+    const categoryIds=categories.map(c=>c.id);
+    const selected=new Set(categoryIds);
+    if(selected.size!==categories.length) fail("Danh mục đã được chọn nhiều lần.");
+    const prior=new Set(old?.categoryIds);
+    if(categories.some(c=>c.type!=="EXPENSE" || (c.archived&&!prior.has(c.id))))
+      fail("Chọn danh mục chi đang hoạt động.");
+    // Previously valid selections can overlap after a category is moved.
+    // Retain those existing pairs, but don't allow users to add a redundant
+    // ancestor/descendant to the same budget.
+    if(categories.some(c=>c.parentId!==null && selected.has(c.parentId) &&
+        (!prior.has(c.id)||!prior.has(c.parentId))))
+      fail("Một ngân sách không cần chọn cả danh mục cha lẫn con.");
+    if(this.budgets.some(x=>x.id!==old?.id && x.month===month && x.categoryIds.some(id=>selected.has(id))))
+      fail("Danh mục đã có ngân sách cho tháng này.");
+    return this.budgetView(upsert(this.budgets,{categoryIds,month,limit:money(b.limit??old?.limit),id:old?.id??this.id()}));
   }
   private goalView(g:Goal) {return {...g,savedAmount:this.contributions.filter(c=>c.goalId===g.id).reduce((s,c)=>s+c.amount,0)};}
   request<T>(method:string,path:string,body?:unknown):T {
@@ -275,20 +311,14 @@ export class DemoStore {
         const rid=old?.clientRequestId??b.clientRequestId??null;
         if(rid!==null && (typeof rid!=="string" || !UUID.test(rid))) return fail("Mã giao dịch không hợp lệ.");
         if(post && rid){const existing=this.txs.find(t=>t.clientRequestId===rid);if(existing)return existing;}
-        return upsert(this.txs,{...this.entry({...old,...b},old?.categoryId),id:old?.id??this.id(),createdAt:old?.createdAt??this.now().toISOString(),clientRequestId:rid});
+        return upsert(this.txs,{...this.entry({...old,...b},old?.categoryId,old),id:old?.id??this.id(),createdAt:old?.createdAt??this.now().toISOString(),clientRequestId:rid});
       }
       if(del){remove(this.txs,id,"giao dịch");return;}
     }
     if(pathname==="/reports/summary" && m==="GET") return this.summary(q);
     if(resource==="budgets") {
       if(m==="GET" && noId){const month=monthStr(q.get("month")??dateStr(this.now()).slice(0,7));return this.budgets.filter(x=>x.month===month).map(x=>this.budgetView(x));}
-      if(post || patch) {
-        const old=patch?get(this.budgets,id,"ngân sách"):undefined;
-        const month=monthStr(old?.month??b.month), c=get(this.categories,old?.categoryId??b.categoryId,"danh mục");
-        if(c.type!=="EXPENSE" || (!old && c.archived)) fail("Chọn danh mục chi đang hoạt động.");
-        if(this.budgets.some(x=>x.id!==old?.id && x.categoryId===c.id && x.month===month))fail("Danh mục đã có ngân sách cho tháng này.");
-        return this.budgetView(upsert(this.budgets,{categoryId:c.id,month,limit:money(b.limit??old?.limit),id:old?.id??this.id()}));
-      }
+      if(post || patch) return this.saveBudget(b,patch?get(this.budgets,id,"ngân sách"):undefined);
       if(del){remove(this.budgets,id,"ngân sách");return;}
     }
     if(resource==="goals") {

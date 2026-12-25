@@ -263,4 +263,251 @@ class FeatureIntegrationTest {
                 List.of(HttpStatus.OK,HttpStatus.CONFLICT), List.of(HttpStatus.BAD_REQUEST,HttpStatus.OK));
         }
     }
+
+    @Test void archiveProtectsOriginalExpenseBalanceButPermitsEditingItsHistory() {
+        String me=account(), other=account(), active=wallet(me,"Active",100000), archived=wallet(me,"Old",100000);
+        String foreign=wallet(other,"Foreign",999), oldCat=category(me,"Food","EXPENSE"), newCat=category(me,"Cafe","EXPENSE");
+        String income=category(me,"Salary","INCOME"), day="2026-09-15";
+        String tag=post(me,"tags",Map.of("name","Review")).get("id").toString();
+        var posting=line(archived,oldCat,35000,day,"Before");
+        String id=post(me,"transactions",posting).get("id").toString();
+        String ruleId=post(me,"recurring",Map.of("transaction",line(archived,newCat,35000,day,"Recurring"),"frequency","MONTHLY","nextDate","2099-01-01","active",true)).get("id").toString();
+        patch(me,"wallets/"+archived,Map.of("archived",true));
+        patch(me,"categories/"+oldCat,Map.of("archived",true));
+        var noteOnly=patch(me,"transactions/"+id,line(archived,oldCat,35000,day,"Note retained"));
+        assertThat(noteOnly.get("categoryId")).isEqualTo(oldCat);
+        var metadata=new HashMap<>(line(archived,newCat,35000,"2026-09-14","Cà phê với An"));
+        metadata.put("tagIds",List.of(tag));
+        var edit=patch(me,"transactions/"+id,metadata);
+        assertThat(edit.get("id")).isEqualTo(id);
+        assertThat(edit.get("date")).isEqualTo("2026-09-14");
+        assertThat(edit.get("note")).isEqualTo("Cà phê với An");
+        assertThat(edit.get("categoryId")).isEqualTo(newCat);
+        assertThat(edit.get("tagIds")).isEqualTo(List.of(tag));
+        assertThat(edit.get("walletId")).isEqualTo(archived);
+        var unchanged=rows(me,"wallets");
+
+        status(me,HttpMethod.PATCH,"transactions/"+id,line(active,newCat,35000,day,"Replace wallet"),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.PATCH,"transactions/"+id,line(archived,newCat,35001,day,"Replace amount"),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.PATCH,"transactions/"+id,Map.of("type","INCOME","walletId",archived,
+            "categoryId",income,"amount",35000,"date",day),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.PATCH,"transactions/"+id,line(foreign,newCat,35000,day,"Foreign"),HttpStatus.BAD_REQUEST);
+        status(other,HttpMethod.PATCH,"transactions/"+id,line(foreign,newCat,35000,day,"Foreign"),HttpStatus.NOT_FOUND);
+        status(me,HttpMethod.POST,"transactions",metadata,HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"recurring",Map.of("transaction",metadata,"frequency","MONTHLY",
+            "nextDate","2099-01-01","active",true),HttpStatus.BAD_REQUEST);
+        patch(me,"recurring/"+ruleId,Map.of("active",false)); // Can pause a rule whose wallet was archived.
+        status(me,HttpMethod.PATCH,"recurring/"+ruleId,Map.of("active",true),HttpStatus.BAD_REQUEST);
+        String activeId=post(me,"transactions",line(active,newCat,5000,day,"Active")).get("id").toString();
+        var otherEdited=patch(me,"transactions/"+activeId,line(active,newCat,7000,day,"Valid active amount change"));
+        assertThat(number(otherEdited,"amount")).isEqualTo(7000);
+        status(me,HttpMethod.PATCH,"transactions/"+activeId,line(archived,newCat,7000,day,"Assign archive"),HttpStatus.BAD_REQUEST);
+
+        var walletRows=rows(me,"wallets");
+        assertThat(walletRows.stream().filter(w->archived.equals(w.get("id"))).findFirst().orElseThrow())
+            .isEqualTo(unchanged.stream().filter(w->archived.equals(w.get("id"))).findFirst().orElseThrow());
+        assertThat(number(walletRows.stream().filter(w->archived.equals(w.get("id"))).findFirst().orElseThrow(),"balance")).isEqualTo(65000);
+        assertThat(number(walletRows.stream().filter(w->active.equals(w.get("id"))).findFirst().orElseThrow(),"balance")).isEqualTo(93000);
+        assertThat(number(rows(other,"wallets").get(0),"balance")).isEqualTo(999);
+        var result=exchange(me,HttpMethod.GET,"transactions/"+id,null,Map.class).getBody();
+        assertThat(result.get("note")).isEqualTo("Cà phê với An"); // Rejected PATCH did not replace metadata either.
+        assertThat(result.get("tagIds")).isEqualTo(List.of(tag));
+        assertThat(result.get("date")).isEqualTo("2026-09-14");
+    }
+
+    @Test void archiveProtectsBothSidesOfHistoricalTransfersAndSignedAdjustments() {
+        String me=account(), source=wallet(me,"Source",10000), destination=wallet(me,"Destination",20000), third=wallet(me,"Third",30000);
+        String date="2026-10-01";
+        var transfer=new HashMap<String,Object>(Map.of("type","TRANSFER","walletId",source,
+            "toWalletId",destination,"amount",5000,"date",date,"note","Before"));
+        String id=post(me,"transactions",transfer).get("id").toString();
+        var adjustment=new HashMap<String,Object>(Map.of("type","ADJUSTMENT","walletId",destination,
+            "amount",-2000,"date",date,"note","Before"));
+        String adjId=post(me,"transactions",adjustment).get("id").toString();
+        patch(me,"wallets/"+destination,Map.of("archived",true));
+        var balances=rows(me,"wallets");
+        transfer.put("note","Updated");
+        transfer.put("date","2026-10-03");
+        assertThat(patch(me,"transactions/"+id,transfer).get("note")).isEqualTo("Updated");
+        adjustment.put("note","Updated adjustment");
+        assertThat(number(patch(me,"transactions/"+adjId,adjustment),"amount")).isEqualTo(-2000);
+        var changed=new HashMap<>(transfer);changed.put("walletId",third);
+        status(me,HttpMethod.PATCH,"transactions/"+id,changed,HttpStatus.BAD_REQUEST);
+        changed=new HashMap<>(transfer);changed.put("toWalletId",third);
+        status(me,HttpMethod.PATCH,"transactions/"+id,changed,HttpStatus.BAD_REQUEST);
+        changed=new HashMap<>(transfer);changed.put("walletId",destination);changed.put("toWalletId",source);
+        status(me,HttpMethod.PATCH,"transactions/"+id,changed,HttpStatus.BAD_REQUEST);
+        changed=new HashMap<>(transfer);changed.put("amount",5001);
+        status(me,HttpMethod.PATCH,"transactions/"+id,changed,HttpStatus.BAD_REQUEST);
+        changed=new HashMap<>(adjustment);changed.put("amount",2000);
+        status(me,HttpMethod.PATCH,"transactions/"+adjId,changed,HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"transactions",transfer,HttpStatus.BAD_REQUEST);
+        assertThat(rows(me,"wallets")).isEqualTo(balances);
+        // Archive source too: both historical IDs remain valid for metadata only.
+        patch(me,"wallets/"+source,Map.of("archived",true));
+        transfer.put("note","Both archived");
+        assertThat(patch(me,"transactions/"+id,transfer).get("note")).isEqualTo("Both archived");
+        var report=summary(me,"2026-10-01","2026-10-31");
+        assertThat(number(report,"income")).isZero();assertThat(number(report,"expense")).isZero();
+        assertThat(number(report,"balance")).isEqualTo(58000);
+        assertThat(number(rows(me,"wallets").stream().filter(w->source.equals(w.get("id"))).findFirst().orElseThrow(),"balance")).isEqualTo(5000);
+        assertThat(number(rows(me,"wallets").stream().filter(w->destination.equals(w.get("id"))).findFirst().orElseThrow(),"balance")).isEqualTo(23000);
+        // Restoring the two wallets restores normal amount editing rights.
+        patch(me,"wallets/"+source,Map.of("archived",false));
+        patch(me,"wallets/"+destination,Map.of("archived",false));
+        transfer.put("amount",6000);
+        assertThat(number(patch(me,"transactions/"+id,transfer),"amount")).isEqualTo(6000);
+    }
+
+    @Test void sharedBudgetCountsDistinctCoverageOnceAndKeepsLegacyScopeEditsAtomic() {
+        String me=account(),other=account(),cash=wallet(me,"Cash",100000),bank=wallet(me,"Bank",300000);
+        String root=category(me,"Meals","EXPENSE"), sibling=category(me,"Music","EXPENSE");
+        String extra=category(me,"Bike","EXPENSE"), foreign=category(other,"Foreign","EXPENSE"),income=category(me,"Salary","INCOME");
+        String date="2026-09-11", month="2026-09";
+        post(me,"transactions",line(cash,root,7000,date,"Old direct"));
+        String c1=post(me,"categories",child("Lunch",root)).get("id").toString();
+        String c2=post(me,"categories",child("Cafe",root)).get("id").toString();
+        post(me,"transactions",line(cash,c1,25000,date,"Lunch"));
+        post(me,"transactions",line(cash,c2,35000,date,"Cafe"));
+        post(me,"transactions",line(cash,sibling,10000,date,"Music"));
+        post(me,"transactions",line(cash,extra,4000,date,"Bike"));
+        post(me,"transactions",Map.of("type","TRANSFER","walletId",bank,"toWalletId",cash,"amount",100000,"date",date));
+        post(me,"transactions",Map.of("type","ADJUSTMENT","walletId",cash,"amount",5000,"date",date));
+        var shared=post(me,"budgets",Map.of("month",month,"limit",120000,"categoryIds",List.of(root,sibling)));
+        String id=shared.get("id").toString();
+        assertThat(shared.get("categoryId")).isNull();
+        assertThat(((List<?>)shared.get("categoryIds")).stream().map(Object::toString).toList()).containsExactlyInAnyOrder(root,sibling);
+        assertThat(number(shared,"spent")).isEqualTo(77000);
+        assertThat(number(shared,"remaining")).isEqualTo(43000);
+        assertThat(number(summary(me,date,date),"expense")).isEqualTo(81000);
+        var legacy=post(me,"budgets",Map.of("month",month,"limit",50000,"categoryId",c2));
+        String legacyId=legacy.get("id").toString();
+        assertThat(legacy.get("categoryId")).isEqualTo(c2);
+        assertThat(legacy.get("categoryIds")).isEqualTo(List.of(c2));
+        assertThat(number(legacy,"spent")).isEqualTo(35000);
+        for(var bad:List.of(List.of(root,c1),List.of(root,root),List.of(root,income),List.of(root,foreign)))
+            status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",bad),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",List.of()),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",List.of(extra),"categoryId",income),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",List.of(extra,sibling)),HttpStatus.CONFLICT);
+        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryId",root),HttpStatus.CONFLICT);
+        assertThat(rows(me,"budgets?month="+month)).hasSize(2);
+        assertThat(rows(other,"budgets?month="+month)).isEmpty();
+        status(other,HttpMethod.PATCH,"budgets/"+id,Map.of("limit",500),HttpStatus.NOT_FOUND);
+        status(me,HttpMethod.PATCH,"budgets/"+id,Map.of("categoryIds",List.of(extra,c2)),HttpStatus.CONFLICT);
+        var unchanged=rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow();
+        assertThat(unchanged).isEqualTo(shared);
+        var moved=patch(me,"budgets/"+id,Map.of("categoryIds",List.of(root,extra)));
+        assertThat(moved.get("id")).isEqualTo(id);
+        assertThat(moved.get("month")).isEqualTo(month);
+        assertThat(number(moved,"limit")).isEqualTo(120000);
+        assertThat(number(moved,"spent")).isEqualTo(71000);
+        var lowered=patch(me,"budgets/"+id,Map.of("limit",70000));
+        assertThat(lowered.get("categoryIds")).isEqualTo(moved.get("categoryIds"));
+        assertThat(number(lowered,"remaining")).isEqualTo(-1000);
+        status(me,HttpMethod.PATCH,"budgets/"+id,Map.of("month","2026-10"),HttpStatus.BAD_REQUEST);
+        var single=patch(me,"budgets/"+id,Map.of("categoryId",extra));
+        assertThat(single.get("categoryId")).isEqualTo(extra);
+        assertThat(single.get("categoryIds")).isEqualTo(List.of(extra));
+        assertThat(number(single,"spent")).isEqualTo(4000);
+        status(me,HttpMethod.DELETE,"budgets/"+legacyId,null,HttpStatus.NO_CONTENT);
+        var reallocated=post(me,"budgets",Map.of("categoryId",c2,"categoryIds",List.of(c2),"month",month,"limit",40000));
+        assertThat(number(reallocated,"spent")).isEqualTo(35000);
+        assertThat(number(summary(me,date,date),"expense")).isEqualTo(81000);
+    }
+
+    @Test void regroupedSharedBudgetsKeepUnionAndBackupsPreserveArchivedAndLegacyMembers() {
+        String me=account(),cash=wallet(me,"Cash",100000),month="2026-11",date="2026-11-05";
+        String root=category(me,"Root","EXPENSE"), child=category(me,"Future child","EXPENSE");
+        String optional=category(me,"Additional","EXPENSE"), solo=category(me,"Legacy solo","EXPENSE");
+        post(me,"transactions",line(cash,root,25000,date,"Direct"));
+        post(me,"transactions",line(cash,child,35000,date,"Child"));
+        String id=post(me,"budgets",Map.of("categoryIds",List.of(root,child),"month",month,"limit",100000)).get("id").toString();
+        post(me,"budgets",Map.of("categoryId",solo,"month",month,"limit",50000));
+        patch(me,"categories/"+child,Map.of("parentId",root));
+        var after=patch(me,"budgets/"+id,Map.of("limit",80000));
+        assertThat(number(after,"spent")).isEqualTo(60000);
+        patch(me,"categories/"+child,Map.of("archived",true));
+        var expanded=patch(me,"budgets/"+id,Map.of("categoryIds",List.of(root,child,optional)));
+        assertThat(number(expanded,"spent")).isEqualTo(60000);
+        status(me,HttpMethod.POST,"budgets",Map.of("categoryIds",List.of(child),"month","2026-12","limit",1000),HttpStatus.BAD_REQUEST);
+        var snapshot=exchange(me,HttpMethod.GET,"backup",null,com.fasterxml.jackson.databind.node.ObjectNode.class).getBody();
+        var bad=snapshot.deepCopy();
+        for(var budget:bad.path("budgets"))
+            if(budget.path("id").asText().equals(id))
+                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).withArray("categoryIds").add(solo);
+        status(me,HttpMethod.POST,"backup/restore",bad,HttpStatus.BAD_REQUEST);
+        assertThat(rows(me,"transactions")).hasSize(2);
+        assertThat(rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
+        for(var budget:snapshot.path("budgets"))
+            if(budget.path("categoryIds").size()==1)
+                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).remove("categoryIds");
+        status(me,HttpMethod.POST,"backup/restore",snapshot,HttpStatus.NO_CONTENT);
+        var cats=rows(me,"categories");
+        String root2=categoryNamed(cats,"Root"),child2=categoryNamed(cats,"Future child"),optional2=categoryNamed(cats,"Additional"),solo2=categoryNamed(cats,"Legacy solo");
+        var restored=rows(me,"budgets?month="+month);
+        assertThat(restored).hasSize(2);
+        var shared=restored.stream().filter(b->((List<?>)b.get("categoryIds")).size()==3).findFirst().orElseThrow();
+        assertThat(shared.get("categoryId")).isNull();
+        assertThat(((List<?>)shared.get("categoryIds")).stream().map(Object::toString).toList()).containsExactlyInAnyOrder(root2,child2,optional2);
+        assertThat(number(shared,"spent")).isEqualTo(60000);
+        assertThat(number(shared,"remaining")).isEqualTo(20000);
+        assertThat(restored).anyMatch(b->solo2.equals(b.get("categoryId"))&&List.of(solo2).equals(b.get("categoryIds")));
+        assertThat(number(summary(me,date,date),"expense")).isEqualTo(60000);
+    }
+
+    @Test void concurrentBudgetWritersCannotAllocateTheSameCategoryForOneMonth() throws Exception {
+        String me=account(),common=category(me,"Common","EXPENSE"),a=category(me,"A","EXPENSE"),b=category(me,"B","EXPENSE");
+        String month="2026-11";
+        var gate=new java.util.concurrent.CountDownLatch(1);
+        try(var pool=java.util.concurrent.Executors.newFixedThreadPool(2)){
+            var results=new ArrayList<java.util.concurrent.Future<HttpStatusCode>>();
+            for(String other:List.of(a,b))results.add(pool.submit(()->{
+                gate.await();
+                return exchange(me,HttpMethod.POST,"budgets",Map.of("categoryIds",List.of(common,other),"month",month,"limit",100000),Map.class).getStatusCode();
+            }));
+            gate.countDown();
+            assertThat(List.of(results.get(0).get(8,java.util.concurrent.TimeUnit.SECONDS),results.get(1).get(8,java.util.concurrent.TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder(HttpStatus.OK,HttpStatus.CONFLICT);
+        }
+        var budgets=rows(me,"budgets?month="+month);
+        assertThat(budgets).hasSize(1);
+        assertThat((List<?>)budgets.getFirst().get("categoryIds")).hasSize(2);
+    }
+
+    @Test void walletIconsRemainUserSelectedAndNewMarketCategoryUsesMarketIcon() {
+        String me=account();
+        var created=post(me,"wallets",Map.of("name","Custom","type","BANK","openingBalance",120000,"icon","gift"));
+        assertThat(created.get("icon")).isEqualTo("gift");
+        String id=created.get("id").toString();
+        var edited=patch(me,"wallets/"+id,Map.of("icon","motorbike"));
+        assertThat(edited.get("icon")).isEqualTo("motorbike");
+        assertThat(number(edited,"balance")).isEqualTo(120000);
+        assertThat(patch(me,"wallets/"+id,Map.of("type","CASH")).get("icon")).isEqualTo("motorbike");
+        assertThat(rows(me,"categories")).anyMatch(c->"Đi chợ".equals(c.get("name"))&&"market".equals(c.get("icon")));
+    }
+
+    @Test void flywayBackfillsExistingBudgetsWithoutChangingIdsAmountsOrPeriods() throws Exception {
+        String schema="migration_budget_test";
+        String url=pg.getJdbcUrl("postgres","postgres");
+        org.flywaydb.core.Flyway.configure().dataSource(url,"postgres","")
+            .schemas(schema).defaultSchema(schema).target("5").load().migrate();
+        UUID user=UUID.randomUUID(), category=UUID.randomUUID(), budget=UUID.randomUUID();
+        try (var conn=java.sql.DriverManager.getConnection(url,"postgres","");var sql=conn.createStatement()) {
+            sql.execute("set search_path to "+schema);
+            sql.execute("insert into users(id,email,password_hash,display_name) values('"+user+"','migration@example.invalid','test','Migration')");
+            sql.execute("insert into categories(id,user_id,name,type) values('"+category+"','"+user+"','Preserve','EXPENSE')");
+            sql.execute("insert into budgets(id,user_id,category_id,month,amount) values('"+budget+"','"+user+"','"+category+"','2026-09-01',123456)");
+            org.flywaydb.core.Flyway.configure().dataSource(url,"postgres","").schemas(schema).defaultSchema(schema).load().migrate();
+            try(var row=sql.executeQuery("select b.id,b.amount,b.month,b.category_id,c.category_id from budgets b join budget_categories c on c.budget_id=b.id")){
+                assertThat(row.next()).isTrue();
+                assertThat(row.getObject(1,UUID.class)).isEqualTo(budget);
+                assertThat(row.getLong(2)).isEqualTo(123456);
+                assertThat(row.getObject(3,LocalDate.class)).isEqualTo(LocalDate.of(2026,9,1));
+                assertThat(row.getObject(4,UUID.class)).isEqualTo(category);
+                assertThat(row.getObject(5,UUID.class)).isEqualTo(category);
+                assertThat(row.next()).isFalse();
+            }
+        }
+    }
 }

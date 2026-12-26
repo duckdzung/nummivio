@@ -1,0 +1,41 @@
+{
+	email {$ACME_EMAIL}
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 90s
+			write 90s
+			idle 2m
+		}
+	}
+}
+
+{$API_DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		Cache-Control "no-store"
+		-Server
+	}
+	handle /healthz {
+		rewrite * /actuator/health/readiness
+		reverse_proxy backend:8080
+	}
+	handle /api/v1/* {
+		request_body {
+			max_size 20MB
+		}
+		reverse_proxy backend:8080 {
+			# Always overwrite the client IP; external clients cannot directly reach backend.
+			header_up X-Real-IP {remote_host}
+			header_up -Forwarded
+			health_uri /actuator/health/readiness
+			health_interval 20s
+			health_timeout 5s
+		}
+	}
+	handle {
+		respond 404
+	}
+}

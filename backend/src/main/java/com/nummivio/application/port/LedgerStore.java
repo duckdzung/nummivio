@@ -9,7 +9,8 @@ public interface LedgerStore {
   Optional<UUID> lockRequest(UUID owner, UUID clientRequestId);
 
   /** Original posting identity and amount, captured under the transaction's row lock. */
-  record Posted(String type, long amount, UUID walletId, UUID toWalletId, UUID categoryId) {
+  record Posted(String type, long amount, UUID walletId, UUID toWalletId, UUID categoryId, LocalDate date) {
+    public Posted(String type,long amount,UUID walletId,UUID toWalletId,UUID categoryId){this(type,amount,walletId,toWalletId,categoryId,null);}
     public boolean sameBalanceFields(Entry entry) {
       return type.equals(entry.type()) && amount == entry.amount()
           && walletId.equals(entry.walletId()) && Objects.equals(toWalletId, entry.toWalletId());

@@ -8,6 +8,11 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
 public class Errors {
+  @InitBinder
+  void boundedBinding(org.springframework.web.bind.WebDataBinder binder) {
+    binder.setAutoGrowCollectionLimit(64);
+    binder.setAutoGrowNestedPaths(false);
+  }
   static ResponseEntity<?> error(HttpStatusCode s, String msg) {
     return ResponseEntity.status(s)
         .body(Map.of("code", HttpStatus.valueOf(s.value()).name(), "message", msg));

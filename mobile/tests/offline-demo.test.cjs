@@ -19,7 +19,7 @@ const { DemoStore } = load("demo", {});
 const denied = () => assert.fail("unexpected network/native call");
 const secure = { getItemAsync: denied, setItemAsync: denied, deleteItemAsync: denied };
 function client(native=secure, network=denied) {
-  const { ApiClient } = load("api", { "expo-secure-store": native, "./demo":{ DemoStore } }, network);
+  const { ApiClient } = load("api", { "expo-secure-store": native, "./demo":{ DemoStore },"./releaseConfig":load("releaseConfig",{}) }, network);
   return new ApiClient();
 }
 const day = () => {const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};
@@ -509,4 +509,44 @@ test("ledger search spans history by default and composes explicit month/year wi
   assert.deepEqual(find({year:old.date.slice(0,4),query:"ke sach",wallet:old.walletId,kind:"EXPENSE",category:old.categoryId}).map(t=>t.id),[old.id]);
   assert.deepEqual(find({year:"2099",query:"ke sach"}),[]);
   assert.deepEqual(find({query:"ke sach",wallet:wallets.find(w=>w.id!==old.walletId).id}),[]);
+});
+test("calculator exact integer arithmetic and precedence",()=>{
+  const {calculateMoney}=load("moneyMath",{});
+  assert.equal(calculateMoney(["50000","+","20000","×","3"]),"110000");
+  assert.equal(calculateMoney(["100","÷","3"]),"33");
+  assert.equal(calculateMoney(["5","÷","2"]),"3");
+  assert.equal(calculateMoney(["8999999999999999","+","1"]),"9000000000000000");
+});
+test("calculator refuses incomplete, negative, zero-divisor and over-limit results",()=>{
+  const {calculateMoney}=load("moneyMath",{});
+  for(const expression of [["50","+"],["1","−","2"],["1","÷","0"],["9000000000000000","+","1"]])assert.throws(()=>calculateMoney(expression));
+});
+test("number-key input permits double/triple zero and exact limit",()=>{
+  const {moneyKey}=load("moneyMath",{});
+  assert.equal(moneyKey("5","000"),"5000");assert.equal(moneyKey("5","00"),"500");assert.equal(moneyKey("9000000000000000","1"),"9000000000000000");
+});
+test("future entry is not part of balance until posting date",()=>{
+  let now=new Date(2030,3,5,12);const store=new DemoStore(()=>now),wallets=store.request("GET","/wallets"),[w,dst]=wallets,cat=firstLeaf(store.request("GET","/categories"),"EXPENSE");
+  const val=()=>store.request("GET","/wallets").find(x=>x.id===w.id).balance;
+  const dstVal=()=>store.request("GET","/wallets").find(x=>x.id===dst.id).balance;
+  const before=val(),other=dstVal();
+  store.request("POST","/transactions",{type:"EXPENSE",walletId:w.id,categoryId:cat.id,date:"2030-04-07",amount:50000,note:"Dự kiến"});
+  store.request("POST","/transactions",{type:"TRANSFER",walletId:w.id,toWalletId:dst.id,date:"2030-04-07",amount:30000,note:"Dự kiến"});
+  assert.equal(val(),before);assert.equal(dstVal(),other);
+  now=new Date(2030,3,7,12);assert.equal(val(),before-80000);assert.equal(dstVal(),other+30000);
+});
+test("future budget expense exposes forecast separately",()=>{
+  const store=new DemoStore(()=>new Date(2030,3,5,12)),w=store.request("GET","/wallets")[0];
+  const c=store.request("POST","/categories",{name:"Dự kiến mới",type:"EXPENSE"});
+  store.request("POST","/transactions",{type:"EXPENSE",walletId:w.id,categoryId:c.id,date:"2030-04-10",amount:40000});
+  const b=store.request("POST","/budgets",{categoryIds:[c.id],month:"2030-04",limit:100000});
+  assert.equal(b.planned,40000);assert.equal(b.spent,40000);assert.equal(b.remaining,60000);
+});
+test("report income breakdown and wallet filter do not include transfers",()=>{
+  const store=new DemoStore(()=>new Date(2030,3,5,12)),[a,b]=store.request("GET","/wallets"),cat=firstLeaf(store.request("GET","/categories"),"INCOME");
+  store.request("POST","/transactions",{type:"INCOME",walletId:a.id,categoryId:cat.id,date:"2030-04-05",amount:10000});
+  store.request("POST","/transactions",{type:"INCOME",walletId:b.id,categoryId:cat.id,date:"2030-04-05",amount:20000});
+  const r=store.request("GET","/reports/summary?from=2030-04-05&to=2030-04-05&walletId="+a.id);
+  const tx=store.request("GET","/transactions?from=2030-04-05&to=2030-04-05&walletId="+a.id).filter(x=>x.type==="INCOME");
+  assert.equal(r.income,tx.reduce((n,x)=>n+x.amount,0));assert.equal(r.byIncomeCategory.reduce((n,x)=>n+x.amount,0),r.income);assert.equal(r.byWallet.length,1);
 });

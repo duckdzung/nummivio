@@ -24,7 +24,7 @@ public class JdbcCatalog implements Catalog {
           + " \"openingBalance\",w.opening_balance+coalesce((select sum(case when"
           + " t.to_wallet_id=w.id then t.amount when t.type in ('TRANSFER','EXPENSE') then"
           + " -t.amount else t.amount end) from transactions t where t.user_id=w.user_id and"
-          + " (t.wallet_id=w.id or t.to_wallet_id=w.id)),0) as balance from wallets w where"
+          + " (t.wallet_id=w.id or t.to_wallet_id=w.id) and t.date<=(now() AT TIME ZONE coalesce((select timezone from users where id=w.user_id),'Asia/Ho_Chi_Minh'))::date),0) as balance from wallets w where"
           + " w.user_id=?";
   static final String C =
       "select id,name,type,icon,parent_id as \"parentId\",archived from categories where user_id=?";

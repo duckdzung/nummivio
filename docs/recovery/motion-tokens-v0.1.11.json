@@ -1,0 +1,122 @@
+{
+  "screen": {
+    "x": 42,
+    "y": 0,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 240,
+    "exit": 175,
+    "stiffness": 390,
+    "damping": 34
+  },
+  "editor": {
+    "x": 0,
+    "y": 76,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 270,
+    "exit": 190,
+    "stiffness": 350,
+    "damping": 32
+  },
+  "sheet": {
+    "x": 0,
+    "y": 64,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 260,
+    "exit": 180,
+    "stiffness": 360,
+    "damping": 32
+  },
+  "modalPage": {
+    "x": 58,
+    "y": 0,
+    "opacity": 1,
+    "scale": 1,
+    "enter": 230,
+    "exit": 175,
+    "stiffness": 430,
+    "damping": 35
+  },
+  "menu": {
+    "x": 0,
+    "y": 5,
+    "opacity": 0,
+    "scale": 0.98,
+    "enter": 170,
+    "exit": 120,
+    "stiffness": 540,
+    "damping": 40
+  },
+  "popup": {
+    "x": 0,
+    "y": 0,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 190,
+    "exit": 135,
+    "stiffness": 480,
+    "damping": 40
+  },
+  "panel": {
+    "x": 0,
+    "y": 10,
+    "opacity": 1,
+    "scale": 0.94,
+    "enter": 220,
+    "exit": 150,
+    "stiffness": 440,
+    "damping": 35
+  },
+  "bottom": {
+    "x": 0,
+    "y": 78,
+    "opacity": 1,
+    "scale": 1,
+    "enter": 260,
+    "exit": 180,
+    "stiffness": 360,
+    "damping": 32
+  },
+  "dock": {
+    "x": 0,
+    "y": 52,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 215,
+    "exit": 155,
+    "stiffness": 480,
+    "damping": 40
+  },
+  "toast": {
+    "x": 0,
+    "y": 24,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 210,
+    "exit": 155,
+    "stiffness": 480,
+    "damping": 39
+  },
+  "tab": {
+    "x": 30,
+    "y": 0,
+    "opacity": 0.05,
+    "scale": 1,
+    "enter": 220,
+    "exit": 145,
+    "stiffness": 460,
+    "damping": 39
+  },
+  "effect": {
+    "x": 0,
+    "y": 0,
+    "opacity": 0,
+    "scale": 1,
+    "enter": 180,
+    "exit": 130,
+    "stiffness": 480,
+    "damping": 40
+  }
+}

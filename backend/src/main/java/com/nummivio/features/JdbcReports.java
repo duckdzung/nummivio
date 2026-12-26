@@ -17,6 +17,7 @@ class JdbcReports implements ReportOperations {
   String scope=" from transactions where user_id=? and date between ? and ? and type in ('INCOME','EXPENSE')";
   var result=db.queryForMap("select "+totals+scope,user,from,to);
   var inc=new java.math.BigDecimal(result.get("income").toString());var exp=new java.math.BigDecimal(result.get("expense").toString());result.put("net",inc.subtract(exp));
+  result.put("byIncomeCategory",db.queryForList("select category_id as \"categoryId\",sum(amount) amount"+scope+" and type='INCOME' group by category_id order by amount desc",user,from,to));
   result.put("byCategory",db.queryForList("select category_id as \"categoryId\",sum(amount) amount"+scope+" and type='EXPENSE' group by category_id order by amount desc",user,from,to));
   // A second projection, not additional expenses: each posting contributes to exactly one root.
   result.put("byParentCategory",db.queryForList("""
@@ -31,7 +32,7 @@ class JdbcReports implements ReportOperations {
       """,user,user,user,from,to));
   result.put("byDay",db.queryForList("select date,"+totals+scope+" group by date order by date",user,from,to));
   var wallets=db.queryForList("""
-   select w.id as "walletId",w.opening_balance+coalesce(sum(case when t.type='TRANSFER' and t.to_wallet_id=w.id then t.amount when t.type in ('EXPENSE','TRANSFER') then -t.amount else t.amount end),0) balance,
+   select w.id as "walletId",w.opening_balance+coalesce(sum(case when t.type='TRANSFER' and t.to_wallet_id=w.id then t.amount when t.type in ('EXPENSE','TRANSFER') then -t.amount else t.amount end) filter(where t.date<=(now() at time zone coalesce((select timezone from users where id=w.user_id),'Asia/Ho_Chi_Minh'))::date),0) balance,
    coalesce(sum(t.amount) filter(where t.type='INCOME' and t.date between ? and ?),0) income,
    coalesce(sum(t.amount) filter(where t.type='EXPENSE' and t.date between ? and ?),0) expense
    from wallets w left join transactions t on t.user_id=w.user_id and (w.id=t.wallet_id or w.id=t.to_wallet_id)

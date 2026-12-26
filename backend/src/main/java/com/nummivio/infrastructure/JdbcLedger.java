@@ -159,10 +159,10 @@ public class JdbcLedger implements LedgerStore {
   public Posted lockPosted(UUID owner, UUID id) {
     JdbcCategoryTree.lock(db, owner, false);
     var result = db.query("""
-        select type,amount,wallet_id,to_wallet_id,category_id
+        select type,amount,wallet_id,to_wallet_id,category_id,date
         from transactions where user_id=? and id=? for update
         """, (r, i) -> new Posted(r.getString(1), r.getLong(2), r.getObject(3, UUID.class),
-            r.getObject(4, UUID.class), r.getObject(5, UUID.class)), owner, id);
+            r.getObject(4, UUID.class), r.getObject(5, UUID.class),r.getObject(6,java.time.LocalDate.class)), owner, id);
     if (result.isEmpty()) throw missing();
     return result.get(0);
   }
@@ -191,6 +191,11 @@ public class JdbcLedger implements LedgerStore {
     if (archived.contains(true) && (original == null || !original.sameBalanceFields(e)))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
           "An archived wallet requires keeping the original amount, type and wallets");
+    if (archived.contains(true) && original != null && original.date()!=null) {
+      var today=db.queryForObject("select (now() at time zone coalesce(timezone,'Asia/Ho_Chi_Minh'))::date from users where id=?",java.time.LocalDate.class,owner);
+      if (original.date().isAfter(today)!=e.date().isAfter(today))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Cannot change the posted/planned state of an archived wallet");
+    }
     if (e.categoryId() != null) {
       var tree = JdbcCategoryTree.load(db, owner, e.categoryId());
       if (!tree.accepts(e.categoryId(), e.type(), e.categoryId().equals(retainedCategory)))

@@ -1,3 +1,5 @@
+import {SelectField,type SelectOption} from "./Selection";
+import {useIsPresent} from "./motion";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform,
@@ -7,7 +9,7 @@ import {AppText as Text,AppInput} from "./Typography";
 import { BrandMark, Icon, Illustration, type IconName, type IllustrationName } from "./brand";
 import { useTheme } from "./theme";
 import { MonthChooser } from "./Calendar";
-import { Confirm, Sheet, Segment } from "./LedgerUI";
+import { Confirm, Sheet,BottomSheet, Segment } from "./LedgerUI";
 
 export const money = (n: number) => Number(n).toLocaleString("vi-VN") + " ₫";
 export const iso = (d = new Date()) => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -62,12 +64,12 @@ export function errorMessage(e:unknown) {
 }
 
 export function useBack(enabled: boolean, go: () => void) {
-  const latest=useRef(go); latest.current=go;
+  const present=useIsPresent(),latest=useRef(go); latest.current=go;
   useEffect(()=>{
-    if(!enabled)return;
+    if(!enabled||!present)return;
     const s=BackHandler.addEventListener("hardwareBackPress",()=>{latest.current();return true});
     return ()=>s.remove();
-  },[enabled]);
+  },[enabled,present]);
 }
 
 /** A late response (e.g. previous reporting month) must never replace a newer scope. */
@@ -136,15 +138,12 @@ export function Line({title,meta,amount:sum,icon,go,mark,selected,danger=false,i
     {large&&sum!==undefined&&<Text style={{fontVariant:["tabular-nums"],fontWeight:"500",fontSize:16,color:c.ink}}>{sum}</Text>}</View>
     {!large&&sum!==undefined&&<Text style={{maxWidth:"49%",textAlign:"right",fontVariant:["tabular-nums"],fontWeight:"500",fontSize:16,color:c.ink}}>{sum}</Text>}
     {marker&&<Icon name={marker} size={16} color={c.muted}/>}</>;
-  const style={flexDirection:"row" as const,alignItems:"center" as const,gap:11,minHeight:52,paddingVertical:11,paddingHorizontal:selected?9:0,marginLeft:inset,borderBottomWidth:last?0:.5,borderBottomColor:c.palette.soft,backgroundColor:selected?c.highlight:"transparent",borderRadius:selected?8:0};
+  const style={flexDirection:"row" as const,alignItems:"center" as const,gap:11,minHeight:52,paddingVertical:11,paddingHorizontal:selected!==undefined?12:0,marginLeft:inset,borderBottomWidth:last?0:.5,borderBottomColor:c.palette.soft,backgroundColor:selected?c.highlight:"transparent",borderRadius:selected!==undefined?10:0};
   if(!go)return <View style={style}>{guts}</View>;
   return <Pressable accessibilityRole="button" accessibilityLabel={[title,meta,sum].filter(Boolean).join(", ")} accessibilityState={selected===undefined?undefined:{selected}} onPress={go} style={({pressed})=>[style,{opacity:pressed?.65:1}]}>{guts}</Pressable>;
 }
 export function Segments<T extends string>({items,value,onChange,editorial=false}:{items:readonly (readonly [T,string])[];value:T;onChange:(v:T)=>void;editorial?:boolean}){
-  const c=useTheme();if(editorial)return <Segment editorial options={items} value={value} onChange={v=>onChange(v as T)}/>;return <View accessibilityRole="tablist" style={{flexDirection:"row",backgroundColor:c.surface,borderRadius:10,padding:2}}>
-    {items.map(([key,label])=><Pressable key={key} onPress={()=>onChange(key)} accessibilityRole="tab" accessibilityState={{selected:key===value}} accessibilityLabel={label} style={{flex:1,minHeight:48,paddingVertical:6,paddingHorizontal:4,alignItems:"center",justifyContent:"center",borderRadius:8,backgroundColor:key===value?c.highlight:"transparent"}}>
-      <Text style={{color:key===value?c.ink:c.muted,fontSize:15,textAlign:"center",fontWeight:key===value?"600":"400"}}>{label}</Text>
-    </Pressable>)}</View>;
+ return <Segment pill accent editorial={editorial} options={items} value={value} onChange={v=>onChange(v as T)}/>;
 }
 /** Original Clarity 02 scenes; use only when the state actually calls for one. */
 export function Scene({name,width=160}:{name:IllustrationName;width?:number}){
@@ -174,39 +173,31 @@ export function Progress({value,max,label,danger=false}:{value:number;max:number
   const c=useTheme(),pct=max>0?Math.max(0,Math.min(100,100*value/max)):0;
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:3,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:danger?c.danger:c.ink,borderRadius:3}}/></View>
 }
-export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,editorial=false}:{title:string;editorial?:boolean;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
+export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,editorial=false,controls,header}:{title:string;controls?:React.ReactNode;header?:React.ReactNode;editorial?:boolean;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
   const c=useTheme();
   return <KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,backgroundColor:c.bg}}>
-    <View style={{paddingHorizontal:back?10:20,paddingRight:16,paddingTop:5,paddingBottom:3,flexDirection:"row",alignItems:"center",gap:4,minHeight:57}}>
+    {header||<View style={{paddingHorizontal:back?10:20,paddingRight:16,paddingTop:5,paddingBottom:3,flexDirection:"row",alignItems:"center",gap:4,minHeight:57}}>
       {back&&<IconAction label={backLabel} icon={backLabel==="Đóng"?"close":"back"} go={back}/>}
       {editorial&&!back&&<BrandMark size={21}/>}
       <Text accessibilityRole="header" style={{fontSize:back?23:editorial?22:24,color:c.ink,fontWeight:"600",letterSpacing:-.6,flex:1}}>{title}</Text>
       {working!==undefined&&<View accessible={working} accessibilityRole="progressbar" accessibilityLabel="Đang xử lý" style={{width:26,opacity:working?1:0}}><ActivityIndicator animating={working} color={c.ink}/></View>}
       {end}
-    </View>
+    </View>}{controls&&<View style={{paddingHorizontal:16,paddingBottom:4,backgroundColor:c.bg}}>{controls}</View>}
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       refreshControl={refresh?<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink}/>:undefined}
       contentContainerStyle={{paddingHorizontal:20,paddingTop:8,paddingBottom:22,gap:12}}>{children}</ScrollView>
     {!!footer&&<View style={{paddingHorizontal:20,paddingVertical:10,backgroundColor:c.bg,borderTopWidth:.5,borderTopColor:c.palette.soft}}>{footer}</View>}
   </KeyboardAvoidingView>;
 }
-export function Overlay({title,close,children,busy=false,pageKey,dialog,footer}:{title:string;close:()=>void;children:React.ReactNode;busy?:boolean;pageKey?:string;dialog?:React.ReactNode;footer?:React.ReactNode}){
-  return <Sheet title={title} onClose={close} footer={footer}>
+export function Overlay({title,close,children,busy=false,pageKey,dialog,footer,compact=false}:{compact?:boolean;title:string;close:()=>void;children:React.ReactNode;busy?:boolean;pageKey?:string;dialog?:React.ReactNode;footer?:React.ReactNode}){
+  const Surface=compact?BottomSheet:Sheet;
+  return <Surface title={title} onClose={close} footer={footer}>
     <View key={pageKey} pointerEvents={busy?"none":"auto"} style={{gap:12}}>{children}</View>
     {dialog}
-  </Sheet>;
+  </Surface>;
 }
-export type Option = {id:string;title:string;meta?:string;icon?:IconName};
-export function PickerField({label,choices,value,onChange,displayValue,empty="Chưa có lựa chọn phù hợp."}:{label:string;choices:Option[];value:string;onChange:(id:string)=>void;empty?:string;displayValue?:string}){
-  const c=useTheme(), [open,O]=useState(false),[query,Q]=useState(""), current=choices.find(r=>r.id===value);
-  const found=choices.filter(r=>norm(r.title+" "+(r.meta||"")).includes(norm(query)));
-  return <><View style={{gap:0}}><Label>{label}</Label><Line title={current?.title||displayValue||"Chọn "+label.toLowerCase()} meta={current?.meta} icon={current?.icon} go={()=>{Q("");O(true)}}/></View>
-    {open&&<Overlay title={"Chọn "+label.toLowerCase()} close={()=>O(false)}>
-      {choices.length>7&&<AppInput accessibilityLabel={"Tìm "+label.toLowerCase()} placeholder="Tìm theo tên" value={query} onChangeText={Q} placeholderTextColor={c.muted} style={{backgroundColor:c.surface,borderRadius:8,paddingHorizontal:12,minHeight:48,fontSize:16,color:c.ink}}/>}
-      <View>{found.map(r=><Line key={r.id} title={r.title} meta={r.meta} icon={r.icon} selected={value===r.id} mark={value===r.id?"check":null} go={()=>{onChange(r.id);O(false)}}/>)}
-      {!found.length&&<Empty title={query?"Không tìm thấy kết quả":empty}/>}</View>
-    </Overlay>}</>;
-}
+export type Option=SelectOption;
+export function PickerField(props:React.ComponentProps<typeof SelectField>){return <SelectField {...props}/>;}
 export type Scope = {kind:"month"|"year";month:string};
 export function PeriodChoice({scope,onChange,onOpenChange,monthsOnly=false,compact=false}:{scope:Scope;compact?:boolean;onChange:(s:Scope)=>void;onOpenChange?:(open:boolean)=>void;monthsOnly?:boolean}){
   const c=useTheme(), [open,O]=useState(false),[kind,K]=useState<Scope["kind"]>(scope.kind),[year,Y]=useState(Number(scope.month.slice(0,4)));
@@ -214,10 +205,11 @@ export function PeriodChoice({scope,onChange,onOpenChange,monthsOnly=false,compa
   const setOpen=(value:boolean)=>{O(value);onOpenChange?.(value)};
   useEffect(()=>()=>onOpenChange?.(false),[onOpenChange]);
   function select(k:Scope["kind"],s:string){onChange({kind:k,month:s});setOpen(false)}
-  return <><Pressable accessibilityRole="button" accessibilityLabel={"Chọn kỳ: "+text} onPress={()=>{Y(Number(scope.month.slice(0,4)));K(scope.kind);setOpen(true)}}
-    style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:7,minHeight:48,alignSelf:"flex-start",opacity:pressed?.65:1})}>
-    <View style={{borderWidth:1,borderColor:c.border,borderRadius:24,paddingHorizontal:10,paddingVertical:7,flexDirection:"row",alignItems:"center",gap:6}}><Text style={{color:c.ink,fontSize:13,fontWeight:"500",flexShrink:1}}>{compact&&scope.kind==="month"&&scope.month.slice(0,4)===now.slice(0,4)?"Tháng "+Number(scope.month.slice(5,7)):text}</Text><Icon name="chevron-down" size={14}/></View></Pressable>
-    {open&&<Overlay title={monthsOnly?"Chọn tháng":"Chọn kỳ báo cáo"} close={()=>setOpen(false)}>
+  const step=(n:number)=>{const d=new Date(Number(scope.month.slice(0,4)),Number(scope.month.slice(5,7))-1+(scope.kind==="year"?n*12:n),1,12);onChange({kind:scope.kind,month:String(d.getFullYear()).padStart(4,"0")+"-"+String(d.getMonth()+1).padStart(2,"0")})};
+  return <><View style={{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:4}}><IconAction label="Kỳ trước" icon="back" go={()=>step(-1)}/><Pressable accessibilityRole="button" accessibilityLabel={"Chọn kỳ: "+text} onPress={()=>{Y(Number(scope.month.slice(0,4)));K(scope.kind);setOpen(true)}}
+    style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:7,minHeight:48,alignSelf:"center",opacity:pressed?.65:1})}>
+    <View style={{paddingHorizontal:7,paddingVertical:7,flexDirection:"row",alignItems:"center",gap:6}}><Text style={{color:c.ink,fontSize:15,fontWeight:"600",flexShrink:1}}>{text}</Text><Icon name="chevron-down" size={14}/></View></Pressable><IconAction label="Kỳ sau" icon="next" go={()=>step(1)}/></View>
+    {open&&<Overlay compact title={monthsOnly?"Chọn tháng":"Chọn kỳ báo cáo"} close={()=>setOpen(false)}>
       {!monthsOnly&&<Segments items={([["month","Theo tháng"],["year","Theo năm"]] as const)} value={kind} onChange={K}/>}
       {kind==="month"?<MonthChooser month={scope.month} onSelect={s=>select("month",s)}/>:<>
         <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>

@@ -4,7 +4,7 @@ import {AppText as Text} from "./Typography";
 import {useTheme} from "./theme";
 import {Icon} from "./brand";
 import {Btn} from "./components";
-import {Sheet,Words,IconButton,Rule,SwipeIsolation,useHorizontalSwipe,restoreFocus} from "./LedgerUI";
+import {BottomSheet,Sheet,Words,IconButton,Rule,SwipeIsolation,useHorizontalSwipe,restoreFocus} from "./LedgerUI";
 import {isoLocal,atNoon,validDate,relativeDay,monthLabel,shiftMonth,dayDisplay,money} from "./ledger";
 
 type Bounds={min?:string;max?:string};
@@ -67,17 +67,18 @@ function PickerBody({value,onChange,onClose,min,max}:Omit<PickerProps,"visible">
   const setDay=(s:string)=>{D(s);M(s.slice(0,7));};
   const longDate=atNoon(draft).toLocaleDateString("vi-VN",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
   const close=()=>{if(choosing)CH(false);else onClose();};
-  return <Sheet title="Chọn ngày" onClose={close} footer={<View style={{gap:8}}>
-      <Rule/><View style={{paddingTop:3,gap:3}}><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Icon name="check" size={18}/><Words weight="500" style={{flex:1}}>{longDate}</Words></View>{!draft.startsWith(month+"-")&&<Words muted size={12}>Đang xem tháng khác; ngày chọn chưa đổi.</Words>}</View>
-      <View style={{flexDirection:"row",gap:8}}><View style={{flex:1}}><Btn title="Hủy" secondary onPress={onClose}/></View><View style={{flex:1.5}}><Btn primary title="Xác nhận" onPress={()=>{onChange(draft);onClose();}}/></View></View>
-    </View>}>
-    {!choosing&&<View style={{flexDirection:"row",gap:8}}>{([["Hôm nay",today],["Hôm qua",relativeDay(-1)]] as const).map(([l,s])=>{
-      const disabled=!ok(s,{min,max});return <Pressable key={l} accessibilityRole="button" accessibilityState={{disabled,selected:draft===s}} disabled={disabled} onPress={()=>setDay(s)} style={{flex:1,minHeight:48,alignItems:"center",justifyContent:"center",borderRadius:8,backgroundColor:draft===s?c.highlight:c.surface,opacity:disabled?.36:1}}><Words size={15} weight="700">{l}</Words></Pressable>;
-    })}</View>}
+  return <BottomSheet title="Chọn ngày" onClose={close} footer={<View style={{gap:8}}><Words muted size={13} style={{textAlign:"center"}}>{longDate}</Words><Btn primary title="Xác nhận" onPress={()=>{onChange(draft);onClose();}}/></View>}>
     <CalendarGrid month={month} selected={draft} onMonthChange={M} onSelect={setDay} min={min} max={max} choosing={choosing} onChoosingChange={CH}/>
-  </Sheet>;
+  </BottomSheet>;
 }
+
 export function DatePicker({visible,...props}:PickerProps){return visible?<PickerBody {...props}/>:null;}
-export function CalendarField({label,value,onChange,min,max,stepDays=false,onOpen}:{label:string;value:string;onChange:(s:string)=>void;stepDays?:boolean;onOpen?:()=>void}&Bounds){
- const [show,S]=useState(false),field=useRef<View>(null);return <View style={{flexDirection:"row",alignItems:"center",gap:2}}><View style={{flex:1}}><Pressable ref={field} accessibilityRole="button" accessibilityLabel={label+", "+(validDate(value)?dayDisplay(value,true):"Chọn ngày")} onPress={()=>{onOpen?.();S(true);}} style={{gap:3,minHeight:54,justifyContent:"center"}}><Words size={12.5} muted>{label}</Words><View style={{flexDirection:"row",alignItems:"center",gap:6}}><Icon name="calendar" size={18}/><Words style={{flexShrink:1}} weight="500" size={15}>{validDate(value)?dayDisplay(value):"Chọn ngày"}</Words><Icon name="next" size={14}/></View></Pressable></View>{stepDays&&validDate(value)&&<><IconButton name="back" label="Lùi ngày giao dịch" disabled={!ok(relativeDay(-1,atNoon(value)),{min,max})} onPress={()=>onChange(relativeDay(-1,atNoon(value)))}/><IconButton name="next" label="Tiến ngày giao dịch" disabled={!ok(relativeDay(1,atNoon(value)),{min,max})} onPress={()=>onChange(relativeDay(1,atNoon(value)))}/></>}<DatePicker visible={show} value={value} min={min} max={max} onClose={()=>{S(false);restoreFocus(field.current);}} onChange={onChange}/></View>;
+export function CalendarField({label,value,onChange,min,max,stepDays=false,onOpen,labelMode="stacked",entry=false}:{label:string;value:string;onChange:(s:string)=>void;stepDays?:boolean;onOpen?:()=>void;labelMode?:"stacked"|"inline"|"value";entry?:boolean}&Bounds){
+ const [show,S]=useState(false),field=useRef<View>(null),c=useTheme();
+ const step=(n:number)=>onChange(relativeDay(n,atNoon(value)));
+ return <View style={{gap:2}}>{labelMode==="stacked"&&<Words muted size={12.5}>{label}</Words>}<View style={{flexDirection:"row",alignItems:"center",gap:2,...(entry?{backgroundColor:c.surface,borderRadius:28,paddingHorizontal:3}:null)}}>
+ {stepDays&&validDate(value)&&<IconButton name="back" label="Lùi ngày giao dịch" disabled={!ok(relativeDay(-1,atNoon(value)),{min,max})} onPress={()=>step(-1)}/>}
+ <Pressable ref={field} accessibilityRole="button" accessibilityLabel={label+", "+(validDate(value)?dayDisplay(value,true):"Chọn ngày")} onPress={()=>{onOpen?.();S(true);}} style={{flex:1,minWidth:0,minHeight:48,justifyContent:"center",alignItems:stepDays?"center":"flex-start"}}><View style={{flexDirection:"row",alignItems:"center",gap:6}}><Icon name="calendar" size={18}/><Words style={{flexShrink:1,textAlign:stepDays?"center":"left"}} weight="500" size={15}>{labelMode==="inline"&&<Words muted size={13}>{label+" · "}</Words>}{validDate(value)?dayDisplay(value):"Chọn ngày"}</Words></View></Pressable>
+ {stepDays&&validDate(value)&&<IconButton name="next" label="Tiến ngày giao dịch" disabled={!ok(relativeDay(1,atNoon(value)),{min,max})} onPress={()=>step(1)}/>}
+ </View><DatePicker visible={show} value={value} min={min} max={max} onClose={()=>{S(false);restoreFocus(field.current);}} onChange={onChange}/></View>;
 }

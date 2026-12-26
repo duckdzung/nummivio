@@ -10,7 +10,6 @@ backend/target/
 mobile/node_modules/
 mobile/.expo/
 mobile/dist/
-mobile/android/
 mobile/ios/
 *.jks
 *.keystore
@@ -19,3 +18,10 @@ mobile/ios/
 
 .attach_pid*
 *.hprof
+/secrets/
+/backups/
+release-assets/
+*.age
+*.ipa
+
+!.env.production.example

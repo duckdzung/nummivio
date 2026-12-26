@@ -5,10 +5,12 @@ RUN mvn -B dependency:go-offline
 COPY src ./src
 RUN mvn -B -DskipTests package
 FROM eclipse-temurin:21-jre
-RUN groupadd --system app && useradd --system --gid app app
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system app && useradd --system --gid app app
 WORKDIR /app
 RUN mkdir -p /app/logs && chown app:app /app/logs
-COPY --from=build /app/target/backend-0.1.0.jar app.jar
+COPY --from=build /app/target/backend.jar app.jar
 USER app
 EXPOSE 8080
 ENTRYPOINT ["java","-jar","app.jar"]

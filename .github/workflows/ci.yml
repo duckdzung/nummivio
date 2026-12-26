@@ -17,7 +17,14 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
-      - run: mvn -B verify
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+        working-directory: mobile
+      - run: mvn -B verify -Dnummivio.mobileContract=true
   mobile:
     runs-on: ubuntu-latest
     defaults:
@@ -31,5 +38,6 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npm run test:demo --if-present
+      - run: npm run test:release
       - run: npx expo export --platform android --output-dir dist/android
       - run: npx expo export --platform ios --output-dir dist/ios

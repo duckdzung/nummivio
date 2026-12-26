@@ -14,6 +14,7 @@ import org.springframework.test.context.*;
 import static org.assertj.core.api.Assertions.*;
 
 /** End-to-end REST checks against actual migrations and embedded PostgreSQL. */
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class FeatureIntegrationTest {
     static EmbeddedPostgres pg;

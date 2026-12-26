@@ -168,7 +168,7 @@ export class DemoStore {
     const walletArchived=(id:string|null|undefined)=>id!=null && get(this.wallets,id,"ví").archived;
     if(w.archived || walletArchived(toWalletId) || walletArchived(oldTransaction?.walletId) || walletArchived(oldTransaction?.toWalletId)) {
       if(!oldTransaction || oldTransaction.walletId!==w.id || oldTransaction.toWalletId!==toWalletId ||
-          oldTransaction.type!==type || oldTransaction.amount!==amount)
+          oldTransaction.type!==type || oldTransaction.amount!==amount || (oldTransaction.date<=dateStr(this.now()))!==(date(b.date)<=dateStr(this.now())))
         fail("Ví đã lưu trữ. Chỉ có thể sửa ngày, danh mục, ghi chú và nhãn của giao dịch cũ.");
     }
     if(normalTypes.includes(type)) {
@@ -188,6 +188,7 @@ export class DemoStore {
   private walletViews() {
     const balances=new Map(this.wallets.map(w=>[w.id,w.openingBalance]));
     for(const t of this.txs){
+      if(t.date>dateStr(this.now()))continue;
       const sign=t.type==="EXPENSE" || t.type==="TRANSFER"?-1:1;
       balances.set(t.walletId,(balances.get(t.walletId)||0)+sign*t.amount);
       if(t.toWalletId) balances.set(t.toWalletId,(balances.get(t.toWalletId)||0)+t.amount);
@@ -200,14 +201,15 @@ export class DemoStore {
     return this.txs.filter(t=>t.date>=from && t.date<=to);
   }
   private summary(params:Map<string,string>) {
-    const day=new Map<string,{date:string;income:number;expense:number}>(), category=new Map<string,number>();
-    const byWallet=this.walletViews().map(w=>({walletId:w.id,balance:w.balance,income:0,expense:0})), wi=new Map(byWallet.map(w=>[w.walletId,w]));
+    const day=new Map<string,{date:string;income:number;expense:number}>(), category=new Map<string,number>(),incomeCategory=new Map<string,number>();
+    const wallet=params.get("walletId");if(wallet)get(this.wallets,wallet,"ví");
+    const byWallet=this.walletViews().filter(w=>!wallet||w.id===wallet).map(w=>({walletId:w.id,balance:w.balance,income:0,expense:0})), wi=new Map(byWallet.map(w=>[w.walletId,w]));
     let income=0,expense=0;
     for(const t of this.period(params)) {
-      if(!normalTypes.includes(t.type)) continue;
+      if(!normalTypes.includes(t.type)||wallet&&t.walletId!==wallet) continue;
       const v=day.get(t.date)||{date:t.date,income:0,expense:0}, k=t.type==="INCOME"?"income":"expense";
       v[k]+=t.amount; day.set(t.date,v); wi.get(t.walletId)![k]+=t.amount;
-      if(k==="income") income+=t.amount; else {expense+=t.amount;const id=t.categoryId!;category.set(id,(category.get(id)||0)+t.amount);}
+      if(k==="income"){income+=t.amount;const id=t.categoryId!;incomeCategory.set(id,(incomeCategory.get(id)||0)+t.amount);} else {expense+=t.amount;const id=t.categoryId!;category.set(id,(category.get(id)||0)+t.amount);}
     }
     // This is an alternative breakdown, not another set of expenses. Fold each
     // exact-category total once, including any historical amount on the root.
@@ -219,14 +221,14 @@ export class DemoStore {
     const breakdown=(totals:Map<string,number>)=>[...totals].map(([categoryId,amount])=>({categoryId,amount})).sort((a,b)=>b.amount-a.amount||a.categoryId.localeCompare(b.categoryId));
     return {income,expense,net:income-expense,balance:byWallet.reduce((v,w)=>v+w.balance,0),byWallet,
       byDay:[...day.values()].sort((a,b)=>a.date.localeCompare(b.date)),
-      byCategory:breakdown(category),byParentCategory:breakdown(byRoot)};
+      byCategory:breakdown(category),byIncomeCategory:breakdown(incomeCategory),byParentCategory:breakdown(byRoot)};
   }
   private budgetView(b:Budget) {
     // Union current scopes. Regrouping may later make two stored scopes
     // overlap; the same transaction must still count only once.
     const scope=new Set(b.categoryIds.flatMap(id=>[...this.categoryScope(id)]));
-    const spent=this.txs.filter(t=>t.type==="EXPENSE" && t.categoryId!==null && scope.has(t.categoryId) && t.date.slice(0,7)===b.month).reduce((s,t)=>s+t.amount,0);
-    return {...b,categoryId:b.categoryIds.length===1?b.categoryIds[0]:null,spent,remaining:b.limit-spent};
+    const rows=this.txs.filter(t=>t.type==="EXPENSE" && t.categoryId!==null && scope.has(t.categoryId) && t.date.slice(0,7)===b.month),spent=rows.reduce((s,t)=>s+t.amount,0),planned=rows.filter(t=>t.date>dateStr(this.now())).reduce((s,t)=>s+t.amount,0);
+    return {...b,categoryId:b.categoryIds.length===1?b.categoryIds[0]:null,spent,planned,remaining:b.limit-spent};
   }
   private saveBudget(b:Fields,old?:Budget) {
     const month=monthStr(old?.month??b.month);

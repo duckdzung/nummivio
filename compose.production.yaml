@@ -1,0 +1,89 @@
+name: nummivio-prod
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nummivio
+      POSTGRES_USER: nummivio
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes: [prod_db:/var/lib/postgresql/data]
+    networks: [database]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nummivio -d nummivio"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DATABASE_URL: jdbc:postgresql://postgres:5432/nummivio
+      DATABASE_USER: nummivio
+      APP_REGISTRATION_MODE: ${APP_REGISTRATION_MODE:-invite}
+      APP_REGISTRATION_ALLOWED_EMAILS: ${APP_REGISTRATION_ALLOWED_EMAILS:-}
+      APP_TRUST_REVERSE_PROXY: "true"
+      APP_PASSWORD_RESET_ENABLED: ${APP_PASSWORD_RESET_ENABLED:-false}
+      APP_MAIL_FROM: ${APP_MAIL_FROM:-}
+      SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-}
+      SPRING_MAIL_PORT: ${SPRING_MAIL_PORT:-587}
+      SPRING_MAIL_USERNAME: ${SPRING_MAIL_USERNAME:-}
+      SMTP_AUTH: "true"
+      SMTP_STARTTLS: "true"
+    secrets:
+      - source: db_password
+        target: spring.datasource.password
+      - source: jwt_secret
+        target: app.jwt-secret
+      - source: invite_code
+        target: app.registration.invite-code
+      - source: smtp_password
+        target: spring.mail.password
+    networks: [database, proxy]
+    depends_on:
+      postgres: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/actuator/health/readiness"]
+      start_period: 45s
+      interval: 15s
+      timeout: 5s
+      retries: 6
+    stop_grace_period: 35s
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    environment:
+      API_DOMAIN: ${API_DOMAIN:?Set API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./infra/production/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [proxy]
+    depends_on:
+      backend: {condition: service_healthy}
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+networks:
+  database: {internal: true}
+  proxy: {}
+volumes:
+  prod_db:
+  caddy_data:
+  caddy_config:
+secrets:
+  db_password: {file: ./secrets/db_password}
+  jwt_secret: {file: ./secrets/jwt_secret}
+  invite_code: {file: ./secrets/invite_code}
+  smtp_password: {file: ./secrets/smtp_password}

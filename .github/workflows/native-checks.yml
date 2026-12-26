@@ -1,0 +1,84 @@
+name: Native smoke checks (no distribution)
+on:
+  push:
+    branches: ['release/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_RELEASE_CHANNEL: production
+      EXPO_PUBLIC_API_URL: https://nummivio-ci.invalid
+      NUMMIVIO_PRODUCTION: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+      - run: npm ci
+        working-directory: mobile
+      - name: Compile and verify APK with disposable QA key
+        working-directory: mobile/android
+        shell: bash
+        run: |
+          set -euo pipefail
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/nummivio-qa.p12"
+          export ANDROID_KEY_ALIAS=qa
+          export ANDROID_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+          export ANDROID_KEY_PASSWORD="$ANDROID_KEYSTORE_PASSWORD"
+          echo "::add-mask::$ANDROID_KEYSTORE_PASSWORD"
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH" app/debug.keystore' EXIT
+          keytool -genkeypair -storetype PKCS12 -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEY_PASSWORD" -alias qa -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=Nummivio disposable CI QA'
+          tar -xOzf ../node_modules/expo/template.tgz package/android/app/debug.keystore > app/debug.keystore
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "app.nummivio.mobile"
+          # No upload or release artifact: QA key and invalid API origin are disposable.
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_RELEASE_CHANNEL: development
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Generate native iOS project and install pods
+        working-directory: mobile
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          npm ci
+          npx expo prebuild --platform ios --no-install --non-interactive
+          cd ios
+          pod install
+      - name: Compile release simulator app without signing
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace Nummivio.xcworkspace -scheme Nummivio -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/nummivio-sim" CODE_SIGNING_ALLOWED=NO build
+          test -d "$RUNNER_TEMP/nummivio-sim/Build/Products/Release-iphonesimulator/Nummivio.app"

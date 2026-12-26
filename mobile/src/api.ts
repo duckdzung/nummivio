@@ -1,15 +1,16 @@
 import * as SecureStore from "expo-secure-store";
 import { DemoStore } from "./demo";
+import {normalizeApiBase,productionRelease} from "./releaseConfig";
 export type Session = {
   accessToken: string;
   refreshToken: string;
   user: { id: string; email: string; displayName: string };
 };
-const key = "nummivio.session.v1";
-const origin = (
-  process.env.EXPO_PUBLIC_API_URL || "http://localhost:8080/api/v1"
-).replace(/\/$/, "");
-const base = origin.endsWith("/api/v1") ? origin : origin + "/api/v1";
+const key = productionRelease ? "nummivio.session.production.v1" : "nummivio.session.v1";
+const base = normalizeApiBase(process.env.EXPO_PUBLIC_API_URL,productionRelease);
+function validSession(s:any):s is Session {
+ return !!s&&typeof s.accessToken==="string"&&s.accessToken.length>0&&typeof s.refreshToken==="string"&&s.refreshToken.length>0&&typeof s.user?.id==="string"&&typeof s.user?.email==="string";
+}
 export class ApiClient {
   session: Session | null = null;
   onAuth: (s: Session | null) => void = () => {};
@@ -45,8 +46,13 @@ export class ApiClient {
   async boot() {
     if (this.demo) return;
     const generation = this.generation;
-    const s = await SecureStore.getItemAsync(key);
-    if (s && !this.demo && generation === this.generation) await this.set(JSON.parse(s), false);
+    const raw = await SecureStore.getItemAsync(key);
+    if(!raw||this.demo||generation!==this.generation)return;
+    let data:any;
+    try{data=JSON.parse(raw)}catch{data=null}
+    const candidate=productionRelease?(data?.apiBase===base&&base?data.session:null):data;
+    if(validSession(candidate))await this.set(candidate,false);
+    else await SecureStore.deleteItemAsync(key);
   }
   private async set(s: Session | null, persist = true) {
     this.session = s;
@@ -56,7 +62,7 @@ export class ApiClient {
       .catch(() => {})
       .then(() =>
         s
-          ? SecureStore.setItemAsync(key, JSON.stringify(s))
+          ? SecureStore.setItemAsync(key, JSON.stringify(productionRelease?{apiBase:base,session:s}:s))
           : SecureStore.deleteItemAsync(key),
       );
     this.persistence = write;
@@ -69,16 +75,23 @@ export class ApiClient {
     token?: string,
   ) {
     if (this.demo) throw Error("Chế độ dùng thử không kết nối máy chủ.");
-    const r = await fetch(base + path, {
-      method,
-      headers: {
-        Accept: "application/json",
-        ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
-        ...(token ? { Authorization: "Bearer " + token } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    });
-    return r;
+    if(!base)throw Error("Chưa cấu hình địa chỉ HTTPS máy chủ Nummivio.");
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),path.startsWith("/backup")?90000:30000);
+    try{
+      return await fetch(base + path, {
+        method, signal:controller.signal,
+        headers:{
+          Accept:"application/json",
+          ...(body!==undefined?{"Content-Type":"application/json"}:{}),
+          ...(token?{Authorization:"Bearer "+token}:{}),
+        },
+        body:body!==undefined?JSON.stringify(body):undefined,
+      });
+    }catch(e){
+      if(controller.signal.aborted)throw Error("Máy chủ phản hồi quá lâu. Kiểm tra kết nối trước khi thử lại.");
+      throw Error("Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.");
+    }finally{clearTimeout(timeout);}
   }
   private async decode<T>(r: Response): Promise<T> {
     const t = await r.text();
@@ -87,7 +100,8 @@ export class ApiClient {
       j = t ? JSON.parse(t) : undefined;
     } catch {}
     if (!r.ok)
-      throw Error(j?.message || "Yêu cầu thất bại (" + r.status + ").");
+      throw Error(j?.message || (r.status===429?"Quá nhiều yêu cầu. Vui lòng thử lại sau.":"Yêu cầu thất bại (" + r.status + ")."));
+    if(t && j===undefined)throw Error("Máy chủ trả dữ liệu không hợp lệ.");
     return j as T;
   }
   async auth(mode: "login" | "register", body: unknown) {
@@ -95,6 +109,7 @@ export class ApiClient {
     const generation = this.generation;
     const next = await this.decode<Session>(await this.call("/auth/" + mode, "POST", body));
     if (generation !== this.generation || this.demo) throw Error("Phiên đăng nhập đã thay đổi.");
+    if(!validSession(next))throw Error("Phiên đăng nhập không hợp lệ.");
     await this.set(next);
   }
   async logout() {
@@ -143,6 +158,7 @@ export class ApiClient {
               throw Error("Phiên đăng nhập đã hết hạn.");
             }
             const next = await this.decode<Session>(rr);
+            if(!validSession(next))throw Error("Phiên đăng nhập không hợp lệ.");
             if (this.session === s) await this.set(next);
           })().finally(() => {
             this.renewing = null;

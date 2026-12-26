@@ -1,0 +1,92 @@
+name: Android production APK (private)
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "Version code (must increase for each installable release)"
+        required: true
+        default: "18"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: nummivio-android-production
+  cancel-in-progress: false
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    env:
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_RELEASE_CHANNEL: production
+      EXPO_PUBLIC_REGISTRATION_MODE: ${{ vars.EXPO_PUBLIC_REGISTRATION_MODE || 'invite' }}
+      EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
+      NUMMIVIO_ANDROID_VERSION_CODE: ${{ inputs.version_code }}
+      EXPO_NO_TELEMETRY: '1'
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1'
+      - name: Validate source and HTTPS configuration
+        working-directory: mobile
+        run: |
+          npm ci
+          npm run typecheck
+          EXPO_PUBLIC_RELEASE_CHANNEL=development npm run test:demo
+          npm run test:release
+          node scripts/prepare-production.mjs
+          test -f android/app/build.gradle
+          chmod +x android/gradlew
+      - name: Build signed APK
+        working-directory: mobile/android
+        shell: bash
+        env:
+          NUMMIVIO_PRODUCTION: '1'
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing production keystore}"
+          : "${EXPECTED_SIGNER_SHA256:?Missing expected certificate SHA-256}"
+          export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/nummivio-release.jks"
+          umask 077
+          trap 'rm -f "$ANDROID_KEYSTORE_PATH" app/debug.keystore' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
+          # Debug config exists but must never sign production.
+          tar -xOzf ../node_modules/expo/template.tgz package/android/app/debug.keystore > app/debug.keystore
+          ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
+          APK=app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/signer.txt"
+          expected="$(printf '%s' "$EXPECTED_SIGNER_SHA256" | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+          actual="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/signer.txt")"
+          test "$actual" = "$expected"
+          test "$actual" != fac61745dc0903786fb9ede62a962b399f7348f0bb6f899b8332667591033b9c
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/apk-info.txt"
+          grep -F "versionCode='$NUMMIVIO_ANDROID_VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
+          mkdir -p ../../release-assets/android
+          cp "$APK" "../../release-assets/android/nummivio-${NUMMIVIO_ANDROID_VERSION_CODE}-arm64.apk"
+          cp "$RUNNER_TEMP/signer.txt" "$RUNNER_TEMP/apk-info.txt" ../../release-assets/android/
+          cd ../../release-assets/android
+          sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nummivio-production-android-${{ inputs.version_code }}
+          path: release-assets/android/
+          if-no-files-found: error
+          retention-days: 30

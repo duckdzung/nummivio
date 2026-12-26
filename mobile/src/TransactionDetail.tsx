@@ -1,3 +1,4 @@
+import {useIsPresent} from "./motion";
 import React,{useEffect,useRef,useState} from "react";
 import {BackHandler,Pressable,ScrollView,View,useWindowDimensions} from "react-native";
 import {AppText as Text} from "./Typography";
@@ -5,34 +6,31 @@ import {useTheme} from "./theme";
 import type {ApiClient} from "./api";
 import {Icon,categoryIcon,walletIcon} from "./brand";
 import {Btn} from "./components";
-import {Words,Heading,Rule,ActionRow,IconButton,Popup,restoreFocus} from "./LedgerUI";
-import {makeIndex,kindNames,txAmount,dayDisplay,walletPath,type Tx,type Books} from "./ledger";
+import {Words,Heading,Rule,ActionRow,IconButton,Popup,Confirm,restoreFocus} from "./LedgerUI";
+import {makeIndex,kindNames,txAmount,dayDisplay,walletPath,isoLocal,type Tx,type Books} from "./ledger";
 export function TransactionDetail({api,books,tx,onBack,onEdit,onDeleted}:{api:ApiClient;books:Books;tx:Tx;onBack:()=>void;onEdit:()=>void;onDeleted:()=>void}){
   const c=useTheme(),{fontScale}=useWindowDimensions(),i=makeIndex(books),category=tx.categoryId?i.cats.get(tx.categoryId):undefined,source=i.wallets.get(tx.walletId),target=tx.toWalletId?i.wallets.get(tx.toWalletId):undefined;
   const [menu,M]=useState<"options"|"delete"|null>(null),[busy,B]=useState(false),[error,E]=useState(""),lock=useRef(false),more=useRef<View>(null);
   const closeMenu=()=>{if(!lock.current){M(null);restoreFocus(more.current);}};
-  useEffect(()=>{const h=BackHandler.addEventListener("hardwareBackPress",()=>{if(lock.current)return true;if(menu){closeMenu();return true;}onBack();return true;});return()=>h.remove();});
+  const present=useIsPresent();
+  useEffect(()=>{if(!present)return;const h=BackHandler.addEventListener("hardwareBackPress",()=>{if(lock.current)return true;if(menu){closeMenu();return true;}onBack();return true;});return()=>h.remove();});
   async function remove(){
     if(lock.current)return;lock.current=true;B(true);E("");M(null);
     try{await api.del("/transactions/"+tx.id);onDeleted();}
     catch(e){E((e as Error).message);}finally{B(false);lock.current=false;}
   }
-  const row=(label:string,value:string,icon?:Parameters<typeof Icon>[0]["name"])=><View style={{paddingVertical:11,gap:5}}><Words muted size={12.5}>{label}</Words><View style={{flexDirection:"row",alignItems:"center",gap:9}}>{icon&&<Icon name={icon} size={20}/>}<Words weight="500" style={{flex:1,minWidth:0}}>{value}</Words></View></View>;
+  const row=(label:string,value:string,icon?:Parameters<typeof Icon>[0]["name"])=><View accessible accessibilityLabel={label+", "+value} style={{minHeight:54,flexDirection:"row",alignItems:"center",gap:12}}><View style={{width:36,height:36,borderRadius:18,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}>{icon&&<Icon name={icon} size={20}/>}</View><Words weight="500" style={{flex:1,minWidth:0}}>{value}</Words></View>;
   return <View style={{flex:1,backgroundColor:c.bg}}>
-    <View style={{paddingHorizontal:10,flexDirection:"row",alignItems:"center",gap:4}}><IconButton name="back" label="Quay lại giao dịch" onPress={onBack} disabled={busy}/><View style={{flex:1}}><Words header size={24} weight="600">Giao dịch</Words></View><Pressable ref={more} accessibilityRole="button" accessibilityLabel="Tùy chọn giao dịch" accessibilityState={{disabled:busy,expanded:!!menu}} disabled={busy} onPress={()=>M("options")} style={{width:48,height:48,justifyContent:"center",alignItems:"center"}}><Icon name="more" size={25}/></Pressable></View>
-    <ScrollView contentContainerStyle={{paddingHorizontal:20,paddingTop:16,paddingBottom:22}}>
-      <View style={{gap:8,paddingBottom:20}}><View style={{flexDirection:"row",alignItems:"center",gap:8}}><Icon name={categoryIcon(category?.name||"",tx.type,category?.icon)} size={23}/><Words muted weight="500">{kindNames[tx.type]}</Words></View>
-        <Text adjustsFontSizeToFit numberOfLines={1} minimumFontScale={.58} style={{fontSize:fontScale>1.3?36:42,fontWeight:"600",fontVariant:["tabular-nums"],color:c.ink,letterSpacing:-1.5}}>{txAmount(tx)}</Text>
-        <Words muted size={13}>{dayDisplay(tx.date,true)}</Words></View>
-      <Rule/>{!!tx.note?.trim()&&<><Text accessibilityLabel={"Ghi chú: "+tx.note} style={{fontSize:17,fontWeight:"500",color:c.ink,paddingVertical:15}}>{tx.note}</Text><Rule/></>}
-      {!!category&&<>{row("Danh mục",i.path(category.id),categoryIcon(category.name,category.type,category.icon))}<Rule/></>}
-      {row(tx.type==="TRANSFER"?"Từ ví":"Ví",(source?.name||i.walletName(tx.walletId))+(source?.archived?" · Đã lưu trữ":""),walletIcon(source?.type||"OTHER",source?.icon))}<Rule/>
-      {target&&<>{row("Đến ví",target.name+(target.archived?" · Đã lưu trữ":""),walletIcon(target.type,target.icon))}<Rule/></>}
+    <View style={{paddingHorizontal:10,flexDirection:"row",alignItems:"center",gap:4}}><IconButton name="back" label="Quay lại giao dịch" onPress={onBack} disabled={busy}/><Words header size={24} weight="600">{tx.type==="EXPENSE"?"Chi tiết khoản chi":tx.type==="INCOME"?"Chi tiết khoản thu":kindNames[tx.type]}</Words></View>
+    <ScrollView contentContainerStyle={{paddingHorizontal:20,paddingTop:16,paddingBottom:22,gap:8}}>
+      <View style={{alignItems:"center",gap:8,paddingVertical:22}}><Text adjustsFontSizeToFit numberOfLines={1} minimumFontScale={.58} style={{fontSize:fontScale>1.3?36:52,fontWeight:"600",fontVariant:["tabular-nums"],color:c.ink,letterSpacing:-1.5,width:"100%",textAlign:"center"}}>{txAmount(tx)}</Text><Words muted size={13}>{dayDisplay(tx.date,true)}{tx.date>isoLocal()?" · Dự kiến":""}</Words></View>
+      {!!tx.note?.trim()&&row("Ghi chú",tx.note,"edit")}
+      {!!category&&row("Danh mục",i.path(category.id),categoryIcon(category.name,category.type,category.icon))}
+      {row(tx.type==="TRANSFER"?"Từ ví":"Ví",(tx.type==="TRANSFER"?"Từ: ":"")+(source?.name||i.walletName(tx.walletId))+(source?.archived?" · Đã lưu trữ":""),walletIcon(source?.type||"OTHER",source?.icon))}
+      {target&&row("Đến ví","Đến: "+target.name+(target.archived?" · Đã lưu trữ":""),walletIcon(target.type,target.icon))}
       {!!error&&<Text accessibilityRole="alert" style={{color:c.danger,paddingVertical:12}}>{error}</Text>}
     </ScrollView>
-    <View style={{paddingHorizontal:20,paddingVertical:10,borderTopWidth:.6,borderColor:c.border}}><Btn title={busy?"Đang xóa…":"Sửa giao dịch"} icon="edit" primary disabled={busy} onPress={onEdit}/></View>
-    {!!menu&&<Popup title={menu==="delete"?"Xóa giao dịch?":"Tùy chọn giao dịch"} onClose={menu==="delete"?()=>M("options"):closeMenu}>
-      {menu==="options"?<><ActionRow label="Xóa giao dịch" icon="trash" endIcon={null} danger onPress={()=>M("delete")}/><Btn title="Đóng" secondary onPress={closeMenu}/></>:<><Words muted>Khoản này sẽ bị xóa khỏi sổ; số dư và báo cáo sẽ được cập nhật.</Words><View style={{flexDirection:"row",gap:8,justifyContent:"flex-end",flexWrap:"wrap"}}><Btn title="Hủy" secondary onPress={closeMenu}/><Pressable accessibilityRole="button" accessibilityLabel="Xóa giao dịch" onPress={()=>void remove()} style={{minHeight:48,paddingHorizontal:16,justifyContent:"center",backgroundColor:c.danger,borderRadius:10}}><Text style={{color:c.bg,fontWeight:"700",fontSize:15}}>Xóa giao dịch</Text></Pressable></View></>}
-    </Popup>}
-  </View>;
+    <View style={{paddingHorizontal:20,paddingVertical:10,flexDirection:"row",gap:8}}><Pressable accessibilityRole="button" accessibilityLabel="Xóa giao dịch" disabled={busy} onPress={()=>M("delete")} style={{width:48,minHeight:48,borderWidth:1,borderColor:c.border,borderRadius:11,alignItems:"center",justifyContent:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Btn title={busy?"Đang xóa…":"Chỉnh sửa"} icon="edit" primary disabled={busy} onPress={onEdit}/></View></View>
+    {menu&&<Confirm title="Xóa giao dịch?" detail="Khoản này sẽ bị xóa khỏi sổ; số dư và báo cáo sẽ được cập nhật." confirm="Xóa giao dịch" danger cancel={closeMenu} action={()=>void remove()}/>}
+  </View>
 }

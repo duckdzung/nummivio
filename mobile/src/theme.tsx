@@ -17,6 +17,7 @@ function fromPalette(p: typeof light, isDark: boolean) {
     highlight: p.accent,
     dot: p.dot,
     dark: isDark,
+    positive: isDark ? "#BCD8C3" : "#3C684B",
     danger: isDark ? "#FFA99D" : "#943528",
     white: p.paper,
     palette: p,

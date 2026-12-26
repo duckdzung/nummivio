@@ -14,6 +14,7 @@ import org.springframework.http.*;
 import org.springframework.test.context.*;
 
 @org.springframework.context.annotation.Import(ApiIntegrationTest.TestMail.class)
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class ApiIntegrationTest {
   static EmbeddedPostgres pg;

@@ -1,6 +1,7 @@
 package com.nummivio.delivery;
 
 import com.nummivio.application.Accounts;
+import com.nummivio.infrastructure.RegistrationPolicy;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.security.Principal;
@@ -12,15 +13,18 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/v1")
 public class AccountApi {
   private final Accounts accounts;
+  private final RegistrationPolicy registration;
 
-  public AccountApi(Accounts a) {
+  public AccountApi(Accounts a, RegistrationPolicy registration) {
     accounts = a;
+    this.registration = registration;
   }
 
   record Register(
       @Email @NotBlank @Size(max = 254) String email,
       @NotBlank @Size(min = 8, max = 72) String password,
-      @NotBlank @Size(max = 100) String displayName) {}
+      @NotBlank @Size(max = 100) String displayName,
+      @Size(max = 256) String inviteCode) {}
 
   record Login(
       @Email @NotBlank @Size(max = 254) String email, @NotBlank @Size(max = 72) String password) {}
@@ -34,6 +38,7 @@ public class AccountApi {
 
   @PostMapping("/auth/register")
   Object register(@Valid @RequestBody Register b) {
+    registration.check(b.email, b.inviteCode);
     return accounts.register(b.email, b.password, b.displayName);
   }
 

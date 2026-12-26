@@ -10,7 +10,7 @@ class JdbcPlanning implements PlanningOperations {
  final JdbcTemplate j;JdbcPlanning(JdbcTemplate j){this.j=j;}
  static final String B="""
      select b.id,b.category_id as "categoryId",to_char(b.month,'YYYY-MM') as month,b.amount as "limit",
-            scope.ids as "categoryIds",s.spent,b.amount-s.spent as remaining
+            scope.ids as "categoryIds",s.spent,s.planned,b.amount-s.spent as remaining
      from budgets b cross join lateral (
        select string_agg(bc.category_id::text,',' order by bc.category_id) ids
        from budget_categories bc where bc.budget_id=b.id
@@ -19,7 +19,7 @@ class JdbcPlanning implements PlanningOperations {
          select bc.category_id from budget_categories bc where bc.budget_id=b.id
          union select c.id from categories c join family f on c.parent_id=f.id where c.user_id=b.user_id
        )
-       select coalesce(sum(t.amount),0) spent from family f join transactions t on t.category_id=f.id
+       select coalesce(sum(t.amount),0) spent,coalesce(sum(t.amount) filter(where t.date>(now() at time zone coalesce((select timezone from users where id=b.user_id),'Asia/Ho_Chi_Minh'))::date),0) planned from family f join transactions t on t.category_id=f.id
        where t.user_id=b.user_id and t.type='EXPENSE' and t.date>=b.month and t.date<b.month+interval '1 month'
      ) s where b.user_id=?
      """;

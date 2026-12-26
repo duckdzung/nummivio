@@ -2,6 +2,8 @@ package com.nummivio.infrastructure;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.DispatcherType;
+import org.springframework.http.HttpMethod;
 import java.nio.charset.StandardCharsets;
 import javax.crypto.spec.SecretKeySpec;
 import org.springframework.beans.factory.annotation.Value;
@@ -67,10 +69,14 @@ public class Security {
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             a ->
-                a.requestMatchers("/api/v1/auth/**", "/actuator/health", "/error")
-                    .permitAll()
-                    .anyRequest()
-                    .authenticated())
+                a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
+                        "/api/v1/auth/refresh", "/api/v1/auth/logout",
+                        "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
+                    .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
+                    .requestMatchers("/api/v1/auth/**").denyAll()
+                    .requestMatchers("/api/v1/**").authenticated()
+                    .anyRequest().denyAll())
         .oauth2ResourceServer(
             o -> o.jwt(j -> {}).authenticationEntryPoint((q, r, e) -> unauthorized(r)))
         .exceptionHandling(e -> e.authenticationEntryPoint((q, r, x) -> unauthorized(r)))

@@ -33,17 +33,18 @@ On the sign-in screen, choose the offline demo entry. It creates a separate sess
    Use Android emulator `http://10.0.2.2:8080`, iOS simulator `http://localhost:8080`, or your development machine's LAN IP for a physical phone. The phone must be able to reach the backend. Use HTTPS in production; follow native development network policy. `EXPO_PUBLIC_API_URL` is just the API origin, not a secret.
 5. Register an account, create a wallet, and enter a transaction. Password recovery is available when the optional SMTP environment variables in `.env.example` are configured; it is disabled by default. Use Expo Go for compatible preview or development builds as required by native dependencies (iOS Face ID requires a development build).
 
-## Android test releases
-Pushing a version tag such as `v0.1.1` triggers Android APK Release, which builds a test-signed release APK with bundled JavaScript, verifies its signature, and publishes the APK and SHA-256 checksum to the private GitHub Release. Manual workflow dispatch can create a new tag; existing tags are never moved. This signing configuration is for testing only, not a Play Store release. Without an accessible backend, the offline demo is available for UI and local feature testing.
+## Private release (no app store)
+
+See [GO-LIVE](docs/GO-LIVE.md). The manual Android demo workflow produces a test-key APK with no production backend. The separate Android production workflow requires HTTPS and a production keystore. The iOS workflow supports an unsigned native simulator check and an Ad Hoc signed IPA for registered devices. Both return private Actions artifacts; they do not submit to stores or create tags automatically. GitHub production environment secrets and approval rules must be configured before dispatch.
+
+The production backend is defined separately in `compose.production.yaml` with a Caddy HTTPS gateway, non-public PostgreSQL/backend, file-mounted secrets and encrypted backup tooling. Do not use the development Compose file for real financial data.
 
 ## Verify
 
 ```sh
-cd backend && mvn verify
-cd ../mobile && npm ci && npx tsc --noEmit
-npm run test:demo
-npx expo export --platform android --output-dir dist/android
-npx expo export --platform ios --output-dir dist/ios
+(cd mobile && npm ci && npm run typecheck && npm run test:demo && npm run test:release)
+(cd backend && mvn verify -Dnummivio.mobileContract=true)
+(cd mobile && npx expo export --platform android --output-dir dist/android && npx expo export --platform ios --output-dir dist/ios)
 ```
 
 Database API integration tests use embedded PostgreSQL. Docker is used for local service startup. Expo bundle export is a build check, not a substitute for testing on physical Android and iOS devices. Never commit real financial data or credentials. JSON backups are not encrypted; store and share them carefully. Budget warnings are shown inside the app; remote push infrastructure is not configured. No bank integration or actual money transfer is performed by this app.

@@ -1,0 +1,17 @@
+appId: app.nummivio.mobile
+---
+- launchApp
+- tapOn: "Xem thử với dữ liệu mẫu"
+- assertVisible: "Số dư tất cả ví"
+- takeScreenshot: demo-ledger
+- tapOn: "Tìm giao dịch"
+- inputText: "nummiviofixturemissing"
+- assertVisible: "Không có kết quả"
+- takeScreenshot: demo-empty-search
+- tapOn: "Đóng tìm kiếm"
+- assertVisible: "Số dư tất cả ví"
+- tapOn: "Dữ liệu demo và tùy chọn"
+- tapOn: "Thoát demo"
+- assertVisible: "Thoát demo\\?"
+- tapOn: "Thoát demo"
+- assertVisible: "Xem thử với dữ liệu mẫu"

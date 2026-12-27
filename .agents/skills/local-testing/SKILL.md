@@ -1,0 +1,53 @@
+---
+name: local-testing
+description: Verify Nummivio changes locally with focused tests, CI gates, the disposable mobile API smoke test, or native demo interactions and screenshots.
+---
+
+# Local testing
+
+Start at the repository root. Use Node 22, npm, JDK 21 and Maven 3.9+. Check `node -v` and `mvn -v`. Maven must report Java 21. On macOS with multiple JDKs, run `export JAVA_HOME="$(/usr/libexec/java_home -v 21)"` and check again. Use a non-root account for embedded PostgreSQL.
+
+Run `npm ci` in `mobile` once per clean checkout or lockfile change. Both CI jobs install this lockfile. Use a clean shell without production settings, credentials or personal data. Keep local environment files out of the test checkout.
+
+## Choose checks by change
+
+Run focused commands in the directory shown. Combine rows for changes spanning components.
+
+| Change | Directory and command | CI job and expected behavior |
+| --- | --- | --- |
+| Demo, ledger search, arithmetic, budgets, reports | mobile · `npm run test:demo` | mobile · invalid entries leave balances intact, transfers stay out of totals, demo reset discards changes |
+| API origins, session storage, update manifests | mobile · `npm run test:release` | mobile · reject unsafe URLs and malformed metadata, isolate sessions by origin |
+| Screens, navigation, assets | mobile · `npm run typecheck` then `npm run verify` | mobile · compile and bundle both platforms. Exercise affected interactions on a device as below |
+| Money and category rules | backend · `mvn -B -Dtest=EntryTest,CategoryTreeTest test` | backend · validate entries and category hierarchy |
+| Authentication, ledger, retries, backup | backend · `mvn -B -Dtest=ApiIntegrationTest test` | backend · enforce owner isolation, atomic restore and one entry per retry key |
+| Flyway, budgets, reports, recurring entries | backend · `mvn -B -Dtest=FeatureIntegrationTest test` | backend · preserve migrated budgets, count shared categories once and generate each occurrence once |
+| REST contract or mobile API client | backend · `mvn -B -Dtest=LiveContractIntegrationTest -Dnummivio.mobileContract=true test` | backend · reject anonymous requests and wrong invites, exercise registration, transfers, balances and account isolation |
+| Native configuration or packaging | mobile · follow [native checks](../../../.github/workflows/native-checks.yml) on the matching host | android and ios · release branch pushes or manual dispatch. Check the APK or unsigned simulator build and run the affected native flow |
+
+## CI gates
+
+- In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, both Node suites and Expo exports to `dist/android` and `dist/ios`. Inspect the test totals and both export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
+- In `backend`, run `mvn -B verify -Dnummivio.mobileContract=true`. Check `target/surefire-reports` for failures and skips and `target/backend.jar` for packaging. The property enables the live contract class. Confirm its two tests ran. It starts Spring on a random port with disposable PostgreSQL and fixture secrets in `target/prod-test-secrets`. It invokes `mobile/tests/live-contract-smoke.cjs` with the actual API client and in-memory SecureStore. Use the Maven entry point so the fixture owns its server and database. Docker and external accounts are unnecessary.
+
+## Native demo
+
+Use one fresh emulator or simulator with an empty profile, a current standalone build and no real account. Use a disposable checkout for native generation and test signing. The [Android demo workflow](../../../.github/workflows/android-release.yml) shows the SDK 36, NDK and test-key build steps. Use its local build commands through Gradle with development settings and the default app version. For iOS use the simulator build steps in native checks with Xcode and CocoaPods. Install the resulting app on the isolated target only. Use `adb -s SERIAL install APK_PATH` or `xcrun simctl install UDID APP_PATH` with the target identifier and build path.
+
+With Maestro installed and only the test target connected, run from `mobile` in a fresh temporary directory for evidence.
+
+```sh
+flow="$PWD/tests/demo-flow.yaml"
+evidence=$(mktemp -d)
+echo "$evidence"
+(cd "$evidence" && maestro test "$flow")
+```
+
+The flow opens the sample ledger, searches for a missing term, checks the empty state, closes search and confirms exit to sign-in. Review the ledger and empty-search screenshots for clipping, contrast and keyboard overlap. Check the exit status separately. For changed behavior, exercise the specific controls too. For example, add a synthetic expense, confirm the balance drops by that amount, reset sample data and confirm the original balance returns. Repeat relevant states with large text, dark mode and a small screen. Check native Back and gestures where applicable.
+
+For interactive development use `npm start` in `mobile` with a compatible Expo client. Use the [README](../../../README.md) for local live-mode setup in a dedicated development environment. Use fictional data and fixtures only.
+
+## Failure and evidence
+
+Check the first failure and rerun the focused case. For a missing mobile module, check the lockfile install. For PostgreSQL startup, check the host architecture, executable temporary directory and non-root account. For a UI failure, inspect the current build, accessibility labels and actual screen before changing the flow. Preserve assertions and report any missing target or skipped check.
+
+Stop only processes started for the run. Dispose of the dedicated profile and temporary files you created. Keep reviewed evidence outside Git and redact sensitive values. Report the exact commands, exits, scenarios, platform, evidence paths and remaining gaps.

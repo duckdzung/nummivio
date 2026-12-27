@@ -9,7 +9,8 @@
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "test:demo": "node --test tests/offline-demo.test.cjs",
-    "test:release": "node --test tests/release-config.test.cjs"
+    "test:release": "node --test tests/release-config.test.cjs",
+    "verify": "npm run typecheck && npm run test:demo && npm run test:release && expo export --platform android --output-dir dist/android && expo export --platform ios --output-dir dist/ios"
   },
   "dependencies": {
     "expo": "~54.0.0",

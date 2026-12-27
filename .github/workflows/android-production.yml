@@ -1,38 +1,94 @@
 name: Android production APK (private)
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - 'backend/**'
+      - '.github/workflows/android-production.yml'
   workflow_dispatch:
-    inputs:
-      version_code:
-        description: "Version code (must increase for each installable release)"
-        required: true
-        default: "18"
-        type: string
 permissions:
   contents: read
 concurrency:
   group: nummivio-android-production
   cancel-in-progress: false
 jobs:
-  apk:
+  verify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    environment: production
-    env:
-      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
-      EXPO_PUBLIC_RELEASE_CHANNEL: production
-      EXPO_PUBLIC_REGISTRATION_MODE: ${{ vars.EXPO_PUBLIC_REGISTRATION_MODE || 'invite' }}
-      EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
-      NUMMIVIO_ANDROID_VERSION_CODE: ${{ inputs.version_code }}
-      EXPO_NO_TELEMETRY: '1'
-      CI: 'true'
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v4
+      - run: npm ci
+        working-directory: mobile
+      - run: mvn -B verify -Dnummivio.mobileContract=true
+        working-directory: backend
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: nummivio-tested-backend
+          path: backend/target/backend.jar
+          if-no-files-found: error
+          retention-days: 7
+  apk:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    env:
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com' }}
+      EXPO_PUBLIC_RELEASE_CHANNEL: production
+      EXPO_PUBLIC_REGISTRATION_MODE: ${{ vars.EXPO_PUBLIC_REGISTRATION_MODE || 'invite' }}
+      EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
+      EXPO_NO_TELEMETRY: '1'
+      CI: 'true'
+    outputs:
+      version_code: ${{ steps.version.outputs.code }}
+    steps:
+      - name: Verify live API and stable signing setup
+        env:
+          SIGNING_KEY_PRESENT: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+          SIGNING_PASSWORD_PRESENT: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+          SIGNING_ALIAS_PRESENT: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+          KEY_PASSWORD_PRESENT: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+          EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          test "$EXPO_PUBLIC_API_URL" = 'https://nummivio-api.eastasia.cloudapp.azure.com'
+          test "$SIGNING_KEY_PRESENT" = true && test "$SIGNING_PASSWORD_PRESENT" = true && test "$SIGNING_ALIAS_PRESENT" = true && test "$KEY_PASSWORD_PRESENT" = true || { echo 'Configure the owner-managed production Android signing key first.' >&2; exit 1; }
+          [[ "$EXPECTED_SIGNER_SHA256" =~ ^[0-9A-Fa-f:]{64,95}$ ]]
+          curl --fail --silent --show-error --max-time 20 "$EXPO_PUBLIC_API_URL/healthz" | jq -e '.status == "UP"'
+          code=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{http_code}' "$EXPO_PUBLIC_API_URL/api/v1/transactions")
+          [[ "$code" == 401 || "$code" == 403 ]] || { echo "API unavailable or unexpectedly public (HTTP $code)." >&2; exit 1; }
+      - id: version
+        name: Allocate monotonically increasing version code
+        shell: bash
+        run: |
+          set -euo pipefail
+          code=$((100000 + GITHUB_RUN_NUMBER))
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "NUMMIVIO_ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: '21'
@@ -61,13 +117,10 @@ jobs:
           EXPECTED_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
         run: |
           set -euo pipefail
-          : "${ANDROID_KEYSTORE_BASE64:?Missing production keystore}"
-          : "${EXPECTED_SIGNER_SHA256:?Missing expected certificate SHA-256}"
           export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/nummivio-release.jks"
           umask 077
           trap 'rm -f "$ANDROID_KEYSTORE_PATH" app/debug.keystore' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ANDROID_KEYSTORE_PATH"
-          # Debug config exists but must never sign production.
           tar -xOzf ../node_modules/expo/template.tgz package/android/app/debug.keystore > app/debug.keystore
           ./gradlew :app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon --stacktrace
           APK=app/build/outputs/apk/release/app-release.apk
@@ -79,14 +132,46 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" > "$RUNNER_TEMP/apk-info.txt"
           grep -F "versionCode='$NUMMIVIO_ANDROID_VERSION_CODE'" "$RUNNER_TEMP/apk-info.txt"
+          grep -F "package: name='app.nummivio.mobile'" "$RUNNER_TEMP/apk-info.txt"
           mkdir -p ../../release-assets/android
-          cp "$APK" "../../release-assets/android/nummivio-${NUMMIVIO_ANDROID_VERSION_CODE}-arm64.apk"
+          cp "$APK" ../../release-assets/android/nummivio.apk
           cp "$RUNNER_TEMP/signer.txt" "$RUNNER_TEMP/apk-info.txt" ../../release-assets/android/
           cd ../../release-assets/android
-          sha256sum *.apk > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          sha256sum nummivio.apk > SHA256SUMS
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nummivio-production-android-${{ inputs.version_code }}
+          name: nummivio-production-android-${{ steps.version.outputs.code }}
           path: release-assets/android/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
+  release:
+    needs: apk
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nummivio-production-android-${{ needs.apk.outputs.version_code }}
+          path: release-assets
+      - name: Publish private APK only after successful checks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_CODE: ${{ needs.apk.outputs.version_code }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]
+          test -s release-assets/nummivio.apk
+          (cd release-assets && sha256sum -c SHA256SUMS)
+          origin=https://nummivio-api.eastasia.cloudapp.azure.com
+          curl --fail --silent --show-error --max-time 20 "$origin/healthz" | jq -e '.status == "UP"'
+          status=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$origin/api/v1/transactions")
+          [[ "$status" == 401 || "$status" == 403 ]]
+          tag="android-$VERSION_CODE"
+          gh release create "$tag" release-assets/nummivio.apk release-assets/SHA256SUMS release-assets/signer.txt release-assets/apk-info.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nummivio Android $VERSION_CODE" --latest \
+            --notes "Private ARM64 Android release. Production HTTPS is preconfigured. Sign in with your Nummivio account. If migrating from the old demo signer, export your data before removing that build."
+          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/nummivio.apk" >> "$GITHUB_STEP_SUMMARY"

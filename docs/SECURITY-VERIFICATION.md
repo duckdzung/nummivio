@@ -14,3 +14,7 @@
 - Required first-time setup: stable Android release keystore and passwords in GitHub production environment secrets; public signer fingerprint in its variable. Retain an encrypted owner-controlled offline copy. No debug signer for production. No automatic replacement of old APK or uninstall.
 - Backend CI publishes a verified JAR artifact to the private repository, not an unapproved cloud credential. The production VM must receive the tested update and be externally verified before APK publication. For CI/CD later use scoped Azure workload identity federation, not a permanent password or broad subscription Contributor.
 - Launch gates: first owner registration with a controlled invite, auth checks on the deployed patch, off-device encrypted backups, and production-signing setup. A health endpoint alone does not mean the data API is ready.
+
+## iOS without paid developer membership
+- The main-branch iOS CI builds an unsigned simulator app for this same HTTPS configuration. It publishes a simulator artifact, not an installable IPA. Manual ad-hoc mode is retained but needs paid Apple Developer membership and registered-device provisioning.
+- Personal device: sign into Xcode with an Apple Account, connect the owner's iPhone and choose the Personal Team under Signing & Capabilities. Run `bash scripts/run-ios-personal.sh` from the repo; Xcode may need device trust and periodic reprovisioning. No App Store upload or paid enrollment.

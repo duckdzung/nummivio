@@ -46,6 +46,8 @@ const iso=d=>d.toISOString().slice(0,10);
  const budget=await api.post("/budgets",{categoryIds:[root.id,c2.id],month:today.slice(0,7),limit:50000});
  const planned=future.slice(0,7)===today.slice(0,7)?1000:0;assert.equal(budget.planned,planned);assert.equal(budget.spent,20000+planned);
  assert.equal(budget.remaining,30000-planned);
+ assert.equal((await api.get("/wallets")).find(x=>x.id===w.id).balance,98000,"Creating a budget must not debit the wallet");
+ assert.equal((await api.get("/app-updates/android")).available,false);
  const report=await api.get("/reports/summary?from="+today+"&to="+today);
  assert.equal(report.income,20000);assert.equal(report.expense,20000);
  await other.auth("register",{...registration,email:crypto.randomUUID()+"@example.invalid",inviteCode:invite});

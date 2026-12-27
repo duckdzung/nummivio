@@ -33,6 +33,7 @@ class LiveContractIntegrationTest {
   pg=EmbeddedPostgres.builder().setServerConfig("unix_socket_directories","").start();
   r.add("spring.datasource.url",()->pg.getJdbcUrl("postgres","postgres"));
   r.add("spring.datasource.username",()->"postgres");
+  r.add("app.updates.directory",()->"target/test-no-app-updates");
   r.add("management.otlp.metrics.export.enabled",()->false);
   r.add("management.tracing.enabled",()->false);
  }
@@ -41,7 +42,7 @@ class LiveContractIntegrationTest {
  @Test void protectedEndpointsRejectAnonymousAndForgedBearer() throws Exception {
   var client = java.net.http.HttpClient.newHttpClient();
   for (String route : java.util.List.of("/api/v1/transactions", "/api/v1/transactions/",
-      "/api/v1/wallets", "/api/v1/backup", "/api/v1/me", "/actuator/env")) {
+      "/api/v1/wallets", "/api/v1/backup", "/api/v1/me", "/api/v1/app-updates/android", "/api/v1/app-updates/android/100002/apk", "/actuator/env")) {
     var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+route)).GET();
     var unauth = client.send(request.build(), java.net.http.HttpResponse.BodyHandlers.discarding());
     if (route.endsWith("/") || route.startsWith("/actuator/")) assertThat(unauth.statusCode()).isIn(401,403,404);

@@ -1,3 +1,4 @@
+import {AppUpdateSetting} from "../AppUpdate";
 import {CategoryEditor} from "../CategoryEditor";
 import {SelectField,SelectionSheet} from "../Selection";
 import {RouteSwitcher} from "../motion";
@@ -182,7 +183,7 @@ export function BudgetScreen({api,onChanged,refreshKey=0,active=true,onEditTrans
         {data&&<>
           {tab==="budget"&&data.budgets.length>0&&<BudgetOverview budgets={data.budgets} cats={data.cats}/>}
           {tab==="budget"?<View><BudgetList budgets={data.budgets} cats={data.cats} select={b=>{BT(false);D({kind:"budget",id:b.id})}}/>
-            {!data.budgets.length&&<><Empty art="budget-empty" title="Tháng này chưa có ngân sách"/><View style={{alignSelf:"center"}}><Action label="Đặt hạn mức" tone="primary" go={()=>F({kind:"budget"})}/></View></>}</View>:
+            {!data.budgets.length&&<><Empty art="budget-empty" title="Tháng này chưa có ngân sách" body="Đặt hạn mức chi theo danh mục, không trừ tiền trong ví."/><View style={{alignSelf:"center"}}><Action label="Đặt hạn mức" tone="primary" go={()=>F({kind:"budget"})}/></View></>}</View>:
             <View>{data.goals.map(g=><PlanRow key={g.id} title={g.name} numbers={"Đã góp "+g.savedAmount.toLocaleString("vi-VN")+" / "+money(g.targetAmount)} status={goalStatus(g)} subtitle={"Đến "+prettyDay(g.targetDate)} icon="goal" pctValue={g.savedAmount} max={g.targetAmount} go={()=>D({kind:"goal",id:g.id})}/>)}
               {!data.goals.length&&<><Empty art="goal-empty" title="Chưa có mục tiêu"/><View style={{alignSelf:"center"}}><Action label="Thêm mục tiêu" tone="primary" go={()=>F({kind:"goal"})}/></View></>}</View>}
 
@@ -366,10 +367,9 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
     <Notice error={r.error} retry={r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}
     {r.data&&<><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>{walletName?<Words muted size={13} style={{flex:1}}>{walletName}</Words>:<View/>}<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/></View>
     {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} items={roots.map(v=>({id:v.categoryId||"none",label:catBy(cats,v.categoryId)?.name||"Không phân loại",amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars values={dates.map(d=>scope.kind==="month"?days.get(d)||0:[...days].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0))} labels={dates.map((d,i)=>scope.kind==="year"?String(i+1):[0,7,14,21,28].includes(i)?String(i+1):"")}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
-    <View style={{flexDirection:"row",justifyContent:"space-between",alignItems:"center",gap:5,paddingVertical:8}}><Caption>Thu − chi trong kỳ</Caption><Words weight="600" danger={income<expense}>{fmtSigned(income-expense)}</Words></View>
     {!!planned&&<View><Caption>Dự kiến · {money(planned)}</Caption>{groupDays(sortTx(eligible.filter(t=>t.date>today&&t.type===kind))).map(g=><DayGroup key={g.title} g={g} index={makeIndex({wallets:wallets as Books["wallets"],categories:cats,transactions:eligible})} open={inspect}/>)}</View>}
     </>}
-    {picker==="wallet"&&<SelectionSheet title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
+    {picker==="wallet"&&<SelectionSheet showClose={false} title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
 
   </Screen>
 };
@@ -428,7 +428,7 @@ function SettingsHome({api,refreshKey,open:G,close:onClose}:{api:ApiClient;refre
     <View><Line title="Tài khoản & bảo mật" icon="profile" go={()=>G("account")}/>
     <Line title="Danh mục" icon="category" meta={r.data?r.data.expenses+" chi · "+r.data.incomes+" thu":undefined} go={()=>G("cats")}/>
     <Line title="Giao dịch định kỳ" icon="recurring" meta={r.data?.active?r.data.active+" đang chạy":undefined} go={()=>G("rules")}/>
-    <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/></View>
+    <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/><AppUpdateSetting api={api}/></View>
   </Screen>;
 }
 function AccountSettings({api,back,changed,feedback,refreshKey,logout,active,onSignedOutFeedback}:CatalogProps&{logout?:()=>void;onSignedOutFeedback?:(message:string)=>void}) {

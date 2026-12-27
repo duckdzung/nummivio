@@ -18,13 +18,13 @@ export function menuPlacement(anchor:Anchor,viewport:{width:number;height:number
  const height=Math.min(contentHeight,opensAbove?above:below);
  return {left:x,top:Math.max(top,opensAbove?anchor.y-height-4:anchor.y+anchor.height+4),width,height,opensAbove};
 }
-export function SelectionSheet({title,choices,value,onChange,onClose,empty="Chưa có lựa chọn phù hợp.",searchable=false,extra}:{title:string;choices:SelectOption[];value:string;onChange:(v:string)=>void;onClose:()=>void;empty?:string;searchable?:boolean;extra?:React.ReactNode}){
+export function SelectionSheet({title,choices,value,onChange,onClose,empty="Chưa có lựa chọn phù hợp.",searchable=false,extra,showClose=true}:{title:string;choices:SelectOption[];value:string;onChange:(v:string)=>void;onClose:()=>void;empty?:string;searchable?:boolean;extra?:React.ReactNode;showClose?:boolean}){
  const [query,Q]=useState(""),q=normalizeSearch(query);
  const filtered=choices.filter(x=>normalizeSearch(x.title+" "+(x.meta||"")).includes(q));
  const long=searchable||choices.length>7;
  const rows=<>{filtered.map(x=><ActionRow key={x.id} label={x.title} caption={x.meta} icon={x.icon} selected={x.id===value} disabled={x.disabled} endIcon={null} onPress={()=>{Keyboard.dismiss();onChange(x.id);onClose()}}/>)}
  {!filtered.length&&<Words muted size={14}>{query?"Không tìm thấy kết quả":empty}</Words>}{extra}</>;
- return <BottomSheet title={title} onClose={onClose} large={long} scroll={!long}>
+ return <BottomSheet title={title} onClose={onClose} large={long} scroll={!long} showClose={showClose}>
   {long?<><SearchBox value={query} onChange={Q} placeholder="Tìm theo tên"/><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:10,gap:2}}>{rows}</ScrollView></>:rows}
  </BottomSheet>
 }

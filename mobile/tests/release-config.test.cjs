@@ -23,3 +23,9 @@ test("production ignores legacy/other-origin sessions and never makes an insecur
   api.startDemo();assert((await api.get("/wallets")).length>0);assert.equal(sent,0);
  }finally{for(const k of keys)old[k]===undefined?delete process.env[k]:process.env[k]=old[k];}
 });
+test("update manifest rejects malformed, excessive and non-integral release metadata",()=>{
+ const {validUpdate}=load("updateManifest");
+ const valid={available:true,versionName:"0.1.16",versionCode:100003,size:22000000,sha256:"a".repeat(64)};
+ assert.equal(validUpdate(valid),true);
+ for(const value of [null,{}, {available:false}, {...valid,versionCode:1.5},{...valid,versionCode:0},{...valid,versionCode:2100000001},{...valid,size:100000001},{...valid,size:0},{...valid,sha256:"not-a-sha"},{...valid,versionName:"../../bad"}])assert.equal(validUpdate(value),false);
+});

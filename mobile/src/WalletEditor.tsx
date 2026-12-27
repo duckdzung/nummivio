@@ -37,7 +37,7 @@ export function WalletEditor({api,wallet,onClose,onSaved}:{api:ApiClient;wallet?
     try{
       if(!name.trim())throw Error("Nhập tên ví.");
       const n=Number(opening);
-      if(!wallet&&(!/^-?\d+$/.test(opening)||!Number.isSafeInteger(n)||Math.abs(n)>9e15))throw Error("Số dư ban đầu phải là số nguyên VND hợp lệ.");
+      if(!wallet&&(!/^\d+$/.test(opening)||!Number.isSafeInteger(n)||Math.abs(n)>9e15))throw Error("Số dư ban đầu phải là số nguyên VND hợp lệ.");
       const body={name:name.trim(),type:kind,icon:selected};
       const w=wallet?await api.patch<Wallet>("/wallets/"+wallet.id,body):await api.post<Wallet>("/wallets",{...body,openingBalance:n});
       onSaved(w);
@@ -50,7 +50,7 @@ export function WalletEditor({api,wallet,onClose,onSaved}:{api:ApiClient;wallet?
       <Pressable accessibilityRole="button" accessibilityLabel={"Biểu tượng, "+selectedLabel} onPress={()=>I(true)} disabled={busy} style={{width:wide?62:undefined,minHeight:48,paddingHorizontal:12,borderRadius:10,borderWidth:1,borderColor:c.border,backgroundColor:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name={selected} size={24}/></Pressable>
     </View>
     {icons&&<BottomSheet title="Chọn biểu tượng" onClose={()=>I(false)}><IconPicker choices={walletIcons} value={selected} onChange={g=>{C(g);I(false)}} disabled={busy}/><Btn title="Dùng biểu tượng mặc định" secondary disabled={busy} onPress={()=>{C(undefined);I(false)}}/></BottomSheet>}
-    {!wallet&&<MoneyField label="Số dư ban đầu" value={opening} onChange={A} disabled={busy} allowNegative/>}
+    {!wallet&&<MoneyField label="Số dư ban đầu" value={opening} onChange={v=>A(v||"0")} disabled={busy}/>}
     {!!error&&<Words danger>{error}</Words>}
     {discard&&<Confirm title="Bỏ thay đổi?" detail="Thông tin ví chưa được lưu. Bạn có thể quay lại để sửa tiếp." confirm="Bỏ thay đổi" cancelLabel="Tiếp tục sửa" danger cancel={()=>D(false)} action={onClose}/>}
   </BottomSheet>;

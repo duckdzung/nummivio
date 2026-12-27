@@ -138,6 +138,9 @@ jobs:
           cp "$RUNNER_TEMP/signer.txt" "$RUNNER_TEMP/apk-info.txt" ../../release-assets/android/
           cd ../../release-assets/android
           sha256sum nummivio.apk > SHA256SUMS
+          version_name="$(sed -n "s/.*versionName='\([^']*\)'.*/\1/p" apk-info.txt | head -1)"
+          [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          printf 'versionCode=%s\nversionName=%s\nsize=%s\nsha256=%s\n' "$NUMMIVIO_ANDROID_VERSION_CODE" "$version_name" "$(stat -c '%s' nummivio.apk)" "$(cut -d ' ' -f 1 SHA256SUMS)" > latest.properties
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: nummivio-production-android-${{ steps.version.outputs.code }}
@@ -171,7 +174,7 @@ jobs:
           status=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$origin/api/v1/transactions")
           [[ "$status" == 401 || "$status" == 403 ]]
           tag="android-$VERSION_CODE"
-          gh release create "$tag" release-assets/nummivio.apk release-assets/SHA256SUMS release-assets/signer.txt release-assets/apk-info.txt \
+          gh release create "$tag" release-assets/nummivio.apk release-assets/SHA256SUMS release-assets/signer.txt release-assets/apk-info.txt release-assets/latest.properties \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nummivio Android $VERSION_CODE" --latest \
             --notes "Private ARM64 Android release. Production HTTPS is preconfigured. Sign in with your Nummivio account. If migrating from the old demo signer, export your data before removing that build."
           echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/nummivio.apk" >> "$GITHUB_STEP_SUMMARY"

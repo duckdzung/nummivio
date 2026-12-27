@@ -16,5 +16,13 @@
 - Launch gates: first owner registration with a controlled invite, auth checks on the deployed patch, off-device encrypted backups, and production-signing setup. A health endpoint alone does not mean the data API is ready.
 
 ## iOS without paid developer membership
-- The main-branch iOS CI builds an unsigned simulator app for this same HTTPS configuration. It publishes a simulator artifact, not an installable IPA. Manual ad-hoc mode is retained but needs paid Apple Developer membership and registered-device provisioning.
+- The initial main-branch iOS CI built an unsigned simulator app for this same HTTPS configuration. Simulator is now optional; see physical iPhone CI release below. Manual ad-hoc mode is retained but needs paid Apple Developer membership and registered-device provisioning.
 - Personal device: sign into Xcode with an Apple Account, connect the owner's iPhone and choose the Personal Team under Signing & Capabilities. Run `bash scripts/run-ios-personal.sh` from the repo; Xcode may need device trust and periodic reprovisioning. No App Store upload or paid enrollment.
+
+## Azure production verification (27 Dec 2026, 08:07 ICT)
+- Live deployment used exact CI run 52033739488 artifact 17945152079 from main commit 8d3bd218efedf4080c28f263b6bbbc027697a0b1. ZIP SHA256 matches the Actions artifact digest; deployed JAR SHA256 `42f53ed2d8b62a8505d272b96e8c33487a3df3070b312508396cf0b75c0a0ede`.
+- HTTPS readiness returns 200 UP externally, unauthenticated transactions/wallets/backup/me and forged token return 401, non-API actuator route returns 404. Caddy only exposes web ports 80/443; database and backend ports bind loopback. Registration remains closed until the owner is onboarded. No secrets are included in source.
+- Root-only pg_dump and rollback artifact retained on VM; the one-time private transfer storage account was removed after verification. Off-device encrypted backup is still required before storing real financial data.
+
+## Physical iPhone CI release
+- Default iOS production workflow now builds for `iphoneos` (ARM64, Release) and explicitly verifies the platform and bundle ID. Artifact is labeled `nummivio-device-unsigned.ipa` and is not installable until signed with Apple-provided provisioning for the device. Simulator is optional, not the default. Paid ad-hoc signing remains opt-in only; free Personal Team installation uses Xcode on the owner's connected Mac and device.

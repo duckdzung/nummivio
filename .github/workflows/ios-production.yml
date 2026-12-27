@@ -9,10 +9,10 @@ on:
     inputs:
       mode:
         type: choice
-        description: "Simulator check or signed IPA for registered devices"
+        description: "Physical iPhone release (unsigned), simulator, or signed registered-device IPA"
         required: true
-        default: simulator
-        options: [simulator, ad-hoc]
+        default: device-unsigned
+        options: [device-unsigned, simulator, ad-hoc]
 permissions:
   contents: read
 concurrency:
@@ -29,7 +29,7 @@ jobs:
       EXPO_PUBLIC_RELEASE_CHANNEL: production
       EXPO_PUBLIC_REGISTRATION_MODE: ${{ vars.EXPO_PUBLIC_REGISTRATION_MODE || 'invite' }}
       EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
-      IOS_BUILD_MODE: ${{ inputs.mode || 'simulator' }}
+      IOS_BUILD_MODE: ${{ inputs.mode || 'device-unsigned' }}
       EXPO_NO_TELEMETRY: '1'
       CI: 'true'
     steps:
@@ -61,6 +61,28 @@ jobs:
           npx expo prebuild --platform ios --no-install --non-interactive
           cd ios
           pod install
+      - name: Build physical iPhone Release (unsigned; requires Apple signing)
+        if: env.IOS_BUILD_MODE == 'device-unsigned'
+        working-directory: mobile/ios
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace Nummivio.xcworkspace -scheme Nummivio -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/nummivio-device" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build
+          app="$RUNNER_TEMP/nummivio-device/Build/Products/Release-iphoneos/Nummivio.app"
+          test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleSupportedPlatforms:0' "$app/Info.plist")" = iPhoneOS
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = app.nummivio.mobile
+          executable="$app/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")"
+          xcrun lipo -archs "$executable" | grep -w arm64
+          xcrun vtool -show-build "$executable" > "$RUNNER_TEMP/device-build-info.txt"
+          grep -Ei 'platform[[:space:]]+IOS([[:space:]]|$)' "$RUNNER_TEMP/device-build-info.txt"
+          out="$(cd ../.. && pwd)/release-assets/ios"
+          mkdir -p "$out" "$RUNNER_TEMP/ios-payload/Payload"
+          ditto "$app" "$RUNNER_TEMP/ios-payload/Payload/Nummivio.app"
+          ditto -c -k --keepParent "$RUNNER_TEMP/ios-payload/Payload" "$out/nummivio-device-unsigned.ipa"
+          unzip -tq "$out/nummivio-device-unsigned.ipa"
+          cp "$RUNNER_TEMP/device-build-info.txt" Podfile.lock "$out/"
+          printf '%s\n' 'Physical iPhone ARM64 Release build; not a simulator.' 'UNSIGNED: Apple signing and provisioning for the target device are required before installation.' > "$out/INSTALL-NOTE.txt"
+          (cd "$out" && shasum -a 256 nummivio-device-unsigned.ipa > SHA256SUMS)
       - name: Native simulator build (no signing)
         if: env.IOS_BUILD_MODE == 'simulator'
         working-directory: mobile/ios

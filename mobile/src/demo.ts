@@ -250,9 +250,9 @@ export class DemoStore {
     // ancestor/descendant to the same budget.
     if(categories.some(c=>c.parentId!==null && selected.has(c.parentId) &&
         (!prior.has(c.id)||!prior.has(c.parentId))))
-      fail("Một ngân sách không cần chọn cả danh mục cha lẫn con.");
+      fail("Một hạn mức không cần chọn cả danh mục cha lẫn con.");
     if(this.budgets.some(x=>x.id!==old?.id && x.month===month && x.categoryIds.some(id=>selected.has(id))))
-      fail("Danh mục đã có ngân sách cho tháng này.");
+      fail("Danh mục đã có hạn mức cho tháng này.");
     return this.budgetView(upsert(this.budgets,{categoryIds,month,limit:money(b.limit??old?.limit),id:old?.id??this.id()}));
   }
   private goalView(g:Goal) {return {...g,savedAmount:this.contributions.filter(c=>c.goalId===g.id).reduce((s,c)=>s+c.amount,0)};}
@@ -320,8 +320,8 @@ export class DemoStore {
     if(pathname==="/reports/summary" && m==="GET") return this.summary(q);
     if(resource==="budgets") {
       if(m==="GET" && noId){const month=monthStr(q.get("month")??dateStr(this.now()).slice(0,7));return this.budgets.filter(x=>x.month===month).map(x=>this.budgetView(x));}
-      if(post || patch) return this.saveBudget(b,patch?get(this.budgets,id,"ngân sách"):undefined);
-      if(del){remove(this.budgets,id,"ngân sách");return;}
+      if(post || patch) return this.saveBudget(b,patch?get(this.budgets,id,"hạn mức"):undefined);
+      if(del){remove(this.budgets,id,"hạn mức");return;}
     }
     if(resource==="goals") {
       if(m==="GET" && noId) return this.goals.map(g=>this.goalView(g)).sort((a,b)=>a.targetDate.localeCompare(b.targetDate));

@@ -1,13 +1,14 @@
 import React,{useRef,useState} from "react";
 import {Keyboard,Pressable,View,useWindowDimensions} from "react-native";
 import type {ApiClient} from "./api";
+import {errorMessage} from "./errors";
 import {Field,Btn} from "./components";
 import {Icon,categoryIcon,type IconName} from "./brand";
 import {IconPicker} from "./WalletEditor";
 import {BottomSheet,Words,Confirm,ActionRow,restoreFocus} from "./LedgerUI";
 import {SelectField,type SelectOption} from "./Selection";
 import {normalizeSearch,type Category} from "./ledger";
-import {useTheme} from "./theme";
+import {useTheme,font,space,radius} from "./theme";
 
 const glyphs:SelectOption[]=[
  ["food","Ăn uống"],["coffee","Cà phê"],["transport","Di chuyển"],["motorbike","Xe máy"],["shopping","Mua sắm"],["market","Đi chợ"],["utilities","Hóa đơn"],["entertainment","Giải trí"],["health","Sức khỏe"],["salary","Lương"],["work","Công việc"],["housing","Nhà ở"],["gift","Quà tặng"],["education","Học tập"],["fitness","Thể thao"],["pet","Thú cưng"],["travel","Du lịch"],["phone","Điện thoại"],["other","Khác"]
@@ -37,20 +38,20 @@ export function CategoryEditor({api,cats,kind,old,initialParent,initialName="",o
     cat=old?await api.patch<Category>("/categories/"+old.id,data):await api.post<Category>("/categories",data);
    }
    onSaved(cat,archive?(old?.archived?"Đã khôi phục danh mục.":"Đã lưu trữ danh mục."):(old?"Đã cập nhật danh mục.":"Đã thêm danh mục."));
-  }catch(e){E((e as Error).message)}finally{lock.current=false;B(false);C(null)}
+  }catch(e){E(errorMessage(e))}finally{lock.current=false;B(false);C(null)}
  }
  const title=old?"Sửa danh mục":fixedChild||parent?"Thêm danh mục con":kind==="INCOME"?"Thêm danh mục thu":"Thêm danh mục chi";
  return <BottomSheet title={title} onClose={close} footer={<>
-   {!!(error||missing)&&<Words danger size={13}>{error||missing}</Words>}
+   {!!(error||missing)&&<Words danger size={font.small}>{error||missing}</Words>}
    <Btn title={busy?"Đang lưu…":"Lưu danh mục"} primary disabled={busy||!name.trim()||!!missing} onPress={()=>void save()}/>
  </>}>
    {!isGroup&&<SelectField label="Nhóm" mode="sheet" choices={choices} value={parent} onChange={v=>{P(v);E("")}} disabled={busy}/>}
-   <View style={{flexDirection:wide?"row":"column",alignItems:wide?"flex-end":"stretch",gap:8}}>
+   <View style={{flexDirection:wide?"row":"column",alignItems:wide?"flex-end":"stretch",gap:space.sm}}>
      <View style={{flex:wide?1:undefined,minWidth:0}}><Field label="Tên danh mục" placeholder={parentCat&&categoryIcon(parentCat.name,kind,parentCat.icon)==="transport"?"Ví dụ: Bảo dưỡng":undefined} value={name} maxLength={100} editable={!busy} onChangeText={v=>{N(v);E("")}}/></View>
-     <Pressable ref={iconRef} accessibilityRole="button" accessibilityLabel="Chọn biểu tượng" disabled={busy} onPress={()=>{Keyboard.dismiss();I(true)}} style={{width:wide?62:undefined,minHeight:48,alignItems:"center",justifyContent:"center",backgroundColor:c.surface,borderColor:c.border,borderWidth:1,borderRadius:11,paddingHorizontal:12}}><Icon name={glyph} size={24}/></Pressable>
+     <Pressable ref={iconRef} accessibilityRole="button" accessibilityLabel="Chọn biểu tượng" disabled={busy} onPress={()=>{Keyboard.dismiss();I(true)}} style={{width:wide?62:undefined,minHeight:48,alignItems:"center",justifyContent:"center",backgroundColor:c.surface,borderColor:c.controlBorder,borderWidth:1,borderRadius:radius.control,paddingHorizontal:12}}><Icon name={glyph} size={24}/></Pressable>
    </View>
-   {!!parent&&!hasKids(parent)&&!old?.parentId&&<Words muted size={13}>Nhóm sẽ dùng danh mục con cho giao dịch mới. Lịch sử cũ được giữ.</Words>}
-   {old&&<>{archivedBlocked&&<Words muted size={13}>Lưu trữ hoặc chuyển mục con trước.</Words>}{restoreBlocked&&<Words muted size={13}>Khôi phục nhóm trước.</Words>}<ActionRow label={old.archived?"Khôi phục danh mục":"Lưu trữ danh mục"} icon={old.archived?"restore":"archive"} disabled={busy||archivedBlocked||restoreBlocked} endIcon={null} onPress={()=>old.archived?void save(true):C("archive")}/></>}
+   {!!parent&&!hasKids(parent)&&!old?.parentId&&<Words muted size={font.small}>Nhóm sẽ dùng danh mục con cho giao dịch mới. Lịch sử cũ được giữ.</Words>}
+   {old&&<>{archivedBlocked&&<Words muted size={font.small}>Lưu trữ hoặc chuyển mục con trước.</Words>}{restoreBlocked&&<Words muted size={font.small}>Khôi phục nhóm trước.</Words>}<ActionRow label={old.archived?"Khôi phục danh mục":"Lưu trữ danh mục"} icon={old.archived?"restore":"archive"} disabled={busy||archivedBlocked||restoreBlocked} endIcon={null} onPress={()=>old.archived?void save(true):C("archive")}/></>}
    {icons&&<BottomSheet title="Chọn biểu tượng" onClose={closeIcons}><IconPicker choices={glyphs.map(x=>({id:x.id as IconName,label:x.title}))} value={glyph} onChange={v=>{G(v);closeIcons()}} disabled={busy}/></BottomSheet>}
    {confirm==="discard"&&<Confirm title="Bỏ thay đổi?" detail="Thông tin chưa được lưu." confirm="Bỏ thay đổi" cancelLabel="Tiếp tục sửa" danger cancel={()=>C(null)} action={onClose}/>}
    {confirm==="archive"&&old&&<Confirm title={"Lưu trữ "+old.name+"?"} detail="Danh mục sẽ ẩn khi ghi khoản mới. Giao dịch và báo cáo cũ vẫn được giữ." confirm="Lưu trữ" cancel={()=>C(null)} action={()=>void save(true)}/>}

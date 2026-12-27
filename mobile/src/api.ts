@@ -13,7 +13,8 @@ function validSession(s:any):s is Session {
 }
 export class ApiClient {
   session: Session | null = null;
-  onAuth: (s: Session | null) => void = () => {};
+  /** `reason` is set only when the server ended the session, not on logout. */
+  onAuth: (s: Session | null, reason?: "expired") => void = () => {};
   private renewing: Promise<void> | null = null;
   private persistence: Promise<void> = Promise.resolve();
   private generation = 0;
@@ -54,9 +55,9 @@ export class ApiClient {
     if(validSession(candidate))await this.set(candidate,false);
     else await SecureStore.deleteItemAsync(key);
   }
-  private async set(s: Session | null, persist = true) {
+  private async set(s: Session | null, persist = true, reason?: "expired") {
     this.session = s;
-    this.onAuth(s);
+    this.onAuth(s, reason);
     if (!persist) return;
     const write = this.persistence
       .catch(() => {})
@@ -154,7 +155,7 @@ export class ApiClient {
               refreshToken: s.refreshToken,
             });
             if (rr.status === 401 || rr.status === 403) {
-              if (this.session === s) await this.set(null);
+              if (this.session === s) await this.set(null, true, "expired");
               throw Error("Phiên đăng nhập đã hết hạn.");
             }
             const next = await this.decode<Session>(rr);
@@ -168,7 +169,10 @@ export class ApiClient {
       if (this.session && generation === this.generation) {
         const retried = this.session;
         r = await this.call(path, method, body, retried.accessToken);
-        if (r.status === 401 && this.session === retried) await this.clear();
+        if (r.status === 401 && this.session === retried) {
+          this.generation++;
+          await this.set(null, true, "expired");
+        }
       }
     }
     const result = await this.decode<T>(r);

@@ -5,7 +5,7 @@ import Svg, { Path, Circle, G } from "react-native-svg";
 import softIcons from "../assets/brand/soft-icons.json";
 import illustrations from "../assets/brand/illustrations.json";
 import identity from "../assets/brand/identity.json";
-import { useTheme } from "./theme";
+import {useTheme,font,space} from "./theme";
 
 export type IconName = keyof typeof softIcons;
 const iconSpecs: Record<IconName,string> = softIcons;
@@ -23,7 +23,7 @@ export function BrandMark({ size = 40, color, dot }: { size?:number; color?:stri
 }
 export function Wordmark({size=29,mark=false,label="Nummivio",header=false}: {size?: number;mark?:boolean;label?:string;header?:boolean}) {
   const c=useTheme();
-  return <View accessibilityLabel={label} accessibilityRole={header?"header":undefined} accessible style={{flexDirection:"row",alignItems:"center",gap:5,flexShrink:1}}>
+  return <View accessibilityLabel={label} accessibilityRole={header?"header":undefined} accessible style={{flexDirection:"row",alignItems:"center",gap:space.xs,flexShrink:1}}>
     {mark&&<BrandMark size={size+6}/>}
     <Svg width={wordWidth*size/36} height={size} viewBox={identity.wordmarkViewBox} accessible={false}>
       {word.map(([x,d],i)=><G key={i} x={x}><Path d={d} fill={c.ink} fillRule="evenodd"/></G>)}
@@ -83,51 +83,21 @@ export function BrandMotif({name,opacity=.58,style}:{name:BrandMotifName;opacity
     </Svg>
   </View>;
 }
-export function Contours() { return <BrandMotif name="contours"/>; }
 export function StateArt({name,title,description,compact=false}:{name:IllustrationName;title:string;description?:string;compact?:boolean}) {
   const c=useTheme(),{width}=useWindowDimensions();
-  return <View style={{alignItems:"center",paddingVertical:compact?16:32,gap:10}}>
+  return <View style={{alignItems:"center",paddingVertical:compact?16:32,gap:space.md}}>
     <Illustration name={name} width={Math.min(compact?172:208,width-48)}/>
-    <Text accessibilityRole="header" style={{fontSize:17,fontWeight:"600",color:c.ink,textAlign:"center"}}>{title}</Text>
-    {!!description&&<Text style={{fontSize:13,color:c.muted,textAlign:"center",lineHeight:19,maxWidth:255}}>{description}</Text>}
+    <Text accessibilityRole="header" style={{fontSize:font.section,fontWeight:"600",color:c.ink,textAlign:"center"}}>{title}</Text>
+    {!!description&&<Text style={{fontSize:font.small,color:c.muted,textAlign:"center",lineHeight:19,maxWidth:255}}>{description}</Text>}
   </View>;
 }
 export function BrandLoading() {
   const c=useTheme();
-  return <View accessible accessibilityLabel="Đang tải dữ liệu" accessibilityRole="progressbar" accessibilityLiveRegion="polite" style={{padding:24,gap:10,alignItems:"center",justifyContent:"center"}}>
+  return <View accessible accessibilityLabel="Đang tải dữ liệu" accessibilityRole="progressbar" accessibilityLiveRegion="polite" style={{padding:24,gap:space.md,alignItems:"center",justifyContent:"center"}}>
     <Illustration name="loading" width={160}/>
-    <ActivityIndicator color={c.ink}/><Text style={{color:c.muted,fontSize:13}}>Đang tải…</Text>
+    <ActivityIndicator color={c.ink}/><Text style={{color:c.muted,fontSize:font.small}}>Đang tải…</Text>
   </View>;
 }
-export function IconBadge({name,highlight=false,size=40,style}:{name:IconName;highlight?:boolean;size?:number;style?:ViewStyle}) {
-  const c=useTheme();
-  return <View accessible={false} style={[{width:size,height:size,borderRadius:Math.round(size*.33),backgroundColor:highlight?c.highlight:c.surface,alignItems:"center",justifyContent:"center"},style]}>
-    <Icon name={name} size={Math.round(size*.55)}/>
-  </View>;
-}
-/** Curated wallet glyphs; shared by settings, editor and wallet rows. */
-export const walletIconChoices: ReadonlyArray<{name:IconName;label:string}> = [
-  {name:"wallet",label:"Ví"},
-  {name:"cash",label:"Tiền mặt"},
-  {name:"bank",label:"Ngân hàng"},
-  {name:"ewallet",label:"Ví điện tử"},
-  {name:"savings",label:"Tiết kiệm"},
-  {name:"card",label:"Thẻ"},
-  {name:"work",label:"Công việc"},
-  {name:"investment",label:"Đầu tư"},
-  {name:"housing",label:"Nhà cửa"},
-  {name:"shopping",label:"Mua sắm"},
-  {name:"market",label:"Đi chợ"},
-  {name:"travel",label:"Du lịch"},
-  {name:"transport",label:"Ô tô"},
-  {name:"motorbike",label:"Xe máy"},
-  {name:"gift",label:"Quà tặng"},
-  {name:"family",label:"Gia đình"},
-  {name:"education",label:"Học tập"},
-  {name:"health",label:"Sức khỏe"},
-  {name:"fitness",label:"Thể thao"},
-  {name:"utilities",label:"Hóa đơn"},
-];
 export function walletIcon(type:string,raw?:string|null):IconName {
   if(raw && Object.prototype.hasOwnProperty.call(iconSpecs,raw)) return raw as IconName;
   return ({CASH:"cash",BANK:"bank",E_WALLET:"ewallet",SAVINGS:"savings",OTHER:"wallet",CREDIT_CARD:"card"} as Record<string,IconName>)[type] || "wallet";

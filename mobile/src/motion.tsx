@@ -1,3 +1,4 @@
+import {radius} from "./theme";
 import React,{createContext,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {AccessibilityInfo,Animated,Easing,Platform,StyleSheet,View,type StyleProp,type ViewStyle} from "react-native";
 
@@ -19,7 +20,9 @@ export const motionTokens={
 } as const;
 export type MotionKind=keyof typeof motionTokens;
 const nativeDriver=Platform.OS!=="web";
-const Reduced=createContext(true),Present=createContext(true);
+const Reduced=createContext(true),Present=createContext(true),Covered=createContext(false);
+/** Content under the app lock stays mounted, but must not react to Back. */
+export const CoveredProvider=Covered.Provider;
 export function MotionProvider({children}:{children:React.ReactNode}){
  const [reduce,R]=useState(true);
  useEffect(()=>{let live=true;const update=(v:boolean)=>{if(live)R(v)};
@@ -31,9 +34,11 @@ export function MotionProvider({children}:{children:React.ReactNode}){
  return <Reduced.Provider value={reduce}>{children}</Reduced.Provider>
 }
 export const useReducedMotion=()=>useContext(Reduced);
-export const useIsPresent=()=>useContext(Present);
+/** Whether the enclosing layer is on screen, even if the app lock covers it. */
+export const useIsMountedLayer=()=>useContext(Present);
+export const useIsPresent=()=>{const present=useContext(Present),covered=useContext(Covered);return present&&!covered};
 export function MotionSurface({children,kind,style,ready=true,present=true,onExited,direction=1,initial=true,interactive=true}:{children:React.ReactNode;kind:MotionKind;style?:StyleProp<ViewStyle>;ready?:boolean;present?:boolean;onExited?:()=>void;direction?:number;initial?:boolean;interactive?:boolean}){
- const reduce=useReducedMotion(),ancestor=useIsPresent(),token=motionTokens[kind],target=present?1:0;
+ const reduce=useReducedMotion(),ancestor=useIsMountedLayer(),token=motionTokens[kind],target=present?1:0;
  const [value]=useState(()=>new Animated.Value(initial&&!reduce?0:target));
  const previous=useRef<number|null>(initial?null:target),exit=useRef(onExited),isPresent=useRef(present);
  exit.current=onExited;isPresent.current=present;
@@ -72,7 +77,7 @@ export function useMotionProgress(active:boolean){
  const a=Animated.spring(progress,{toValue:active?1:0,stiffness:570,damping:43,mass:.75,overshootClamping:true,restDisplacementThreshold:.002,restSpeedThreshold:.02,useNativeDriver:nativeDriver,isInteraction:false});a.start();return()=>a.stop()},[active,reduce,progress]);
  return progress;
 }
-export function MotionMark({active,color,width=12}:{active:boolean;color:string;width?:number}){const p=useMotionProgress(active);return <View pointerEvents="none" style={{width,height:3,alignItems:"center",justifyContent:"center"}}><Animated.View style={{width,height:3,borderRadius:2,backgroundColor:color,opacity:p,transform:[{scaleX:p.interpolate({inputRange:[0,1],outputRange:[.2,1],extrapolate:"clamp"})}]}}/></View>}
+export function MotionMark({active,color,width=12}:{active:boolean;color:string;width?:number}){const p=useMotionProgress(active);return <View pointerEvents="none" style={{width,height:3,alignItems:"center",justifyContent:"center"}}><Animated.View style={{width,height:3,borderRadius:radius.full,backgroundColor:color,opacity:p,transform:[{scaleX:p.interpolate({inputRange:[0,1],outputRange:[.2,1],extrapolate:"clamp"})}]}}/></View>}
 export function MotionGlyph({active,children}:{active:boolean;children:React.ReactNode}){
  const v=useMotionProgress(active);return <Animated.View style={{transform:[{scale:v.interpolate({inputRange:[0,1],outputRange:[1,1.07],extrapolate:"clamp"})}]}}>{children}</Animated.View>
 }

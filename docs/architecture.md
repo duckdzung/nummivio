@@ -20,3 +20,11 @@ Mibu-inspired editorial monochrome (not copied brand assets). White/black and mu
 
 ## Environment and production readiness
 Use local Docker Compose only for development. Before a production launch, configure HTTPS and domain, managed backups with tested restore, secure random JWT secret rotation, production auth email/recovery, rate limits at the edge, sensitive-data review, incident monitoring and real device/store signing. Set sampling/export/retention based on privacy and budget. Do not expose Postgres or OTLP to the public internet. The dev OTLP collector is debug-only, not a production retention backend.
+
+## Mobile interface decisions
+
+- **Interrupted entries:** an unsaved live entry is held in memory only (`mobile/src/draft.ts`) and belongs to one user ID. It returns after a session expiry with the same `clientRequestId`, and is dropped on logout, in the demo, or when another account signs in.
+- **App lock:** nothing mounts before the first unlock. Later locks cover the app and any open modal without unmounting them, so forms survive. Covered content is inert and hidden from assistive technology.
+- **Undo after deletion:** the app posts the deleted entry again. The restored entry has a new ID and creation time. Retries reuse one request key. Undo is offered only while its wallets and category still accept entries; otherwise the app asks before deleting.
+- **After an entry changes:** the ledger applies the server's reply locally and reloads only wallets. Reports and Plan reload when opened. A full load that overlaps a change is repeated, so it cannot hide a new entry. Entries created on the server, such as recurring ones, appear at the next full load.
+- **Design tokens:** text sizes, spacing, radii and the 640 px content width live in `mobile/src/theme.tsx`.

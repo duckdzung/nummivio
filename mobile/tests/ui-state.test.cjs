@@ -1,0 +1,91 @@
+// Pure logic behind the screens: error copy, sign-in checks, interrupted entries.
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),ts=require("typescript");
+function load(name,deps={},network){
+ const source=fs.readFileSync(path.resolve(__dirname,"../src/"+name+".ts"),"utf8");
+ const {outputText}=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
+ const mod={exports:{}};new Function("module","exports","require","fetch",outputText)(mod,mod.exports,k=>{if(!(k in deps))throw Error("Unexpected dependency "+k);return deps[k];},network);return mod.exports;
+}
+const {errorMessage,passwordProblem,emailProblem}=load("errors"),{DraftVault}=load("draft");
+
+test("every known server message becomes Vietnamese copy",()=>{
+ const server=["Invalid credentials","Invalid input","Conflicting or invalid record","Record not found","Not found","Category not found","Tag not found","Request failed","Authentication required",
+  "Invalid or expired reset code","Email recovery is not configured","Update is not ready","Invalid amount","Invalid date","Invalid identifier","Invalid month","Invalid wallet","Invalid wallet, category or tag",
+  "Select an active leaf category of the same type","Category type cannot change","Update or pause the recurring rule first","Cannot change the posted/planned state of an archived wallet",
+  "Forbidden","Too many requests","Unexpected error","Network request failed","Some future server text",""];
+ for(const context of [undefined,"login","register","forgot","reset"])for(const text of server){
+  const shown=errorMessage(new Error(text),context);
+  assert.match(shown,/[à-ỹđ]/i,text);if(text)assert(!shown.includes(text),text);assert(!/\b(invalid|error|not|record|failed)\b/i.test(shown),shown);
+ }
+});
+test("sign-in errors name the actual problem and Vietnamese messages pass through",()=>{
+ assert.equal(errorMessage(Error("Invalid credentials"),"login"),"Email hoặc mật khẩu không đúng.");
+ assert.match(errorMessage(Error("Conflicting or invalid record"),"register"),/đã được đăng ký/);
+ assert.match(errorMessage(Error("Invalid or expired reset code"),"reset"),/Mã không đúng/);
+ const invite="Đăng ký chưa được cấp phép hoặc mã mời không hợp lệ.";
+ assert.equal(errorMessage(Error(invite),"register"),invite);
+ for(const odd of [undefined,null,{},42])assert.match(errorMessage(odd),/Chưa thực hiện được/);
+});
+test("password and email checks mirror the server limits",()=>{
+ assert.match(passwordProblem("1234567"),/8 ký tự/);assert.equal(passwordProblem("12345678"),"");
+ assert.equal(passwordProblem("a".repeat(72)),"");assert.match(passwordProblem("a".repeat(73)),/quá dài/);
+ assert.match(passwordProblem("ệ".repeat(25)),/quá dài/); // 75 UTF-8 bytes in 25 characters
+ assert.equal(emailProblem(" an@example.test "),"");for(const bad of ["an","an@","@x","a b@c"])assert(emailProblem(bad),bad);
+});
+test("an interrupted entry returns to its owner only and keeps its retry key",()=>{
+ const vault=new DraftVault(),route={date:"2026-12-27"},entry={requestId:"r-1",kind:"EXPENSE",digits:"75000",neg:false,source:"w",target:"",category:"c",date:"2026-12-27",note:"Ăn trưa"};
+ vault.keep("u1",route,entry);assert(vault.pending);assert.equal(vault.peek("u2"),null);
+ vault.claim("u1");assert.deepEqual(vault.peek("u1"),{route,entry});assert.equal(vault.peek("u1").entry.requestId,"r-1");
+ vault.claim("u2");assert(!vault.pending);assert.equal(vault.peek("u1"),null);
+ vault.keep("u1",route,entry);vault.clear();assert.equal(vault.peek("u1"),null);
+});
+const {balanceAfterAdjustment,canRestore,makeIndex,withEntry,withoutEntry,sortTx}=load("ledger"),{zoneChoices,zoneName,zoneId}=load("timezones");
+test("an adjustment previews the balance the server will hold",()=>{
+ const w={id:"w",name:"Tiền mặt",type:"CASH",balance:100000,openingBalance:0,archived:false},today="2026-12-27",old=(amount,date=today,walletId="w")=>({id:"t",type:"ADJUSTMENT",amount,walletId,date});
+ assert.equal(balanceAfterAdjustment(w,-30000,today,undefined,today),70000);
+ assert.equal(balanceAfterAdjustment(w,-30000,"2026-12-28",undefined,today),100000); // not counted yet
+ assert.equal(balanceAfterAdjustment(w,5000,today,old(20000),today),85000); // replaces the old amount
+ assert.equal(balanceAfterAdjustment(w,5000,today,old(20000,"2026-12-30"),today),105000);
+ assert.equal(balanceAfterAdjustment(w,5000,today,old(20000,today,"other"),today),105000);
+});
+test("undo is offered only when the entry can be posted again",()=>{
+ const wallet=(id,archived=false)=>({id,name:id,type:"CASH",balance:0,openingBalance:0,archived}),cat=(id,o={})=>({id,name:id,type:"EXPENSE",parentId:"root",archived:false,...o});
+ const i=makeIndex({wallets:[wallet("a"),wallet("b"),wallet("old",true)],categories:[cat("root",{parentId:null}),cat("food"),cat("gone",{archived:true})],transactions:[]});
+ const t=(o={})=>({id:"t",type:"EXPENSE",amount:1000,walletId:"a",categoryId:"food",date:"2026-12-27",...o});
+ assert(canRestore(t(),i));for(const o of [{walletId:"old"},{walletId:"missing"},{categoryId:"gone"},{categoryId:"root"},{categoryId:null},{type:"INCOME"}])assert(!canRestore(t(o),i),JSON.stringify(o));
+ assert(canRestore(t({type:"TRANSFER",categoryId:null,toWalletId:"b"}),i));assert(!canRestore(t({type:"TRANSFER",categoryId:null,toWalletId:"old"}),i));
+ assert(canRestore(t({type:"ADJUSTMENT",categoryId:null,amount:-1000}),i));
+});
+test("a saved entry lands where a full reload would put it, once",()=>{
+ const t=(id,date,o={})=>({id,type:"EXPENSE",amount:1000,walletId:"a",categoryId:"c",date,createdAt:date+"T08:00:00Z",...o}),list=sortTx([t("1","2026-12-20"),t("2","2026-12-25"),t("3","2026-12-27")]);
+ const added=t("4","2026-12-25",{createdAt:"2026-12-27T09:00:00Z"});assert.deepEqual(withEntry(list,added),sortTx([...list,added]));
+ const moved={...list.find(x=>x.id==="1"),date:"2026-12-28",amount:5};const next=withEntry(list,moved);assert.equal(next.length,3);assert.equal(next[0].amount,5);
+ assert.deepEqual(withoutEntry(list,"2").map(x=>x.id),["3","1"]);assert.equal(list.length,3);
+});
+test("time zones read as places and keep whatever is already saved",()=>{
+ assert.equal(zoneId("Asia/Saigon"),"Asia/Ho_Chi_Minh");assert.equal(zoneName("Asia/Saigon"),"Việt Nam");assert.equal(zoneName("Africa/Cairo"),"Africa/Cairo");
+ const list=zoneChoices("Africa/Cairo","Asia/Tokyo");assert.equal(list[0].id,"Asia/Tokyo");assert(list[0].meta);assert.equal(list[1].id,"Africa/Cairo");
+ assert.equal(new Set(list.map(x=>x.id)).size,list.length);
+ for(const {id} of list)assert.doesNotThrow(()=>new Intl.DateTimeFormat("vi",{timeZone:id}),id);
+});
+const session={accessToken:"a",refreshToken:"r",user:{id:"u1",email:"an@example.test",displayName:"An"}};
+function client(network){
+ const store={getItemAsync:async()=>null,setItemAsync:async()=>{},deleteItemAsync:async()=>{}};
+ const {ApiClient}=load("api",{"expo-secure-store":store,"./demo":load("demo"),"./releaseConfig":load("releaseConfig")},network);
+ const api=new ApiClient(),events=[];api.onAuth=(s,reason)=>events.push([s&&s.user.id,reason]);return {api,events};
+}
+const reply=(status,body)=>({status,ok:status<300,text:async()=>body===undefined?"":JSON.stringify(body)});
+test("only a session the server ended reports expiry",async()=>{
+ process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
+ let mode="ok";
+ const network=async url=>{
+  if(url.endsWith("/auth/login"))return reply(200,session);if(url.endsWith("/auth/logout"))return reply(204);
+  if(url.endsWith("/auth/refresh"))return mode==="refused"?reply(401,{message:"Authentication required"}):reply(200,{...session,accessToken:"b"});
+  return mode==="ok"?reply(200,[]):reply(401,{message:"Authentication required"});
+ };
+ const {api,events}=client(network);
+ await api.auth("login",{});await api.logout();assert.deepEqual(events,[["u1",undefined],[null,undefined]]);
+ for(const failure of ["refused","rejected-again"]){
+  events.length=0;mode="ok";await api.auth("login",{});mode=failure;
+  await assert.rejects(()=>api.get("/wallets"));assert.equal(api.session,null);assert.deepEqual(events.at(-1),[null,"expired"],failure);
+ }
+});

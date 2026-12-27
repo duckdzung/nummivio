@@ -1,3 +1,5 @@
+import {font,space} from "./theme";
+import {errorMessage} from "./errors";
 import React,{useEffect,useState,useRef} from "react";
 import {NativeModules,Platform,View} from "react-native";
 import type {ApiClient} from "./api";
@@ -34,13 +36,13 @@ export function AppUpdateSetting({api}:{api:ApiClient}){
       if(!token)throw Error("Vui lòng đăng nhập lại.");
       await native.install(manifest.versionCode,manifest.size,manifest.sha256,token);
       Q("Xác nhận cập nhật trong trình cài đặt Android.");
-    }catch(e){Q((e as Error).message||"Không cài được bản cập nhật.");}
+    }catch(e){Q(errorMessage(e));}
     finally{pending.current=false;S(false);}
   }
   return <><Line title="Cập nhật ứng dụng" meta={build?.versionName} icon="download" go={()=>void check()}/>
     {open&&<BottomSheet title="Cập nhật ứng dụng" onClose={()=>{if(!busy)O(false)}}>
-      <Words muted size={14}>Phiên bản hiện tại {build?.versionName||"—"}</Words>
-      {manifest&&<View style={{gap:8}}><Words weight="600" size={22}>Nummivio {manifest.versionName}</Words><Caption>{(manifest.size/1000000).toFixed(1)} MB · Cập nhật không xóa dữ liệu.</Caption><Btn primary title={busy?"Đang xử lý…":"Tải và cài đặt"} disabled={busy} onPress={()=>void install()}/></View>}
+      <Words muted size={font.label}>Phiên bản hiện tại {build?.versionName||"—"}</Words>
+      {manifest&&<View style={{gap:space.sm}}><Words weight="600" size={font.title}>Nummivio {manifest.versionName}</Words><Caption>{(manifest.size/1000000).toFixed(1)} MB · Cập nhật không xóa dữ liệu.</Caption><Btn primary title={busy?"Đang xử lý…":"Tải và cài đặt"} disabled={busy} onPress={()=>void install()}/></View>}
       {!!message&&<Words muted>{message}</Words>}{busy&&!message&&<Words muted>Đang kiểm tra…</Words>}
       {!busy&&!manifest&&<Btn secondary title="Kiểm tra lại" onPress={()=>void check()}/>}
     </BottomSheet>}</>;

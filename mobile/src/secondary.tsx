@@ -1,3 +1,4 @@
+import {errorMessage} from "./errors";
 import {SelectField,type SelectOption} from "./Selection";
 import {useIsPresent} from "./motion";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -6,10 +7,10 @@ import {
   Pressable, RefreshControl, ScrollView,  TextInput, View, useWindowDimensions,
 } from "react-native";
 import {AppText as Text,AppInput} from "./Typography";
-import { BrandMark, Icon, Illustration, type IconName, type IllustrationName } from "./brand";
-import { useTheme } from "./theme";
+import { Icon, Illustration, type IconName, type IllustrationName } from "./brand";
+import {useTheme,font,space,radius} from "./theme";
 import { MonthChooser } from "./Calendar";
-import { Confirm, Sheet,BottomSheet, Segment } from "./LedgerUI";
+import { Confirm, Sheet, BottomSheet, Segment, IconButton } from "./LedgerUI";
 
 export const money = (n: number) => Number(n).toLocaleString("vi-VN") + " ₫";
 export const iso = (d = new Date()) => [d.getFullYear(), String(d.getMonth()+1).padStart(2,"0"), String(d.getDate()).padStart(2,"0")].join("-");
@@ -44,24 +45,7 @@ export function useConfirmDialog(){
   return {ask,dialog};
 }
 
-export function errorMessage(e:unknown) {
-  const text=e instanceof Error?e.message:String(e);
-  if(/network request failed|failed to fetch|networkerror|timed?\s*out|timeout|load failed|econnreset/i.test(text))
-    return "Không kết nối được. Kiểm tra mạng rồi thử lại.";
-  if(/update or pause the recurring rule first/i.test(text))return "Tạm dừng hoặc đổi danh mục của lịch định kỳ đang dùng trước.";
-  if(/active child categories first/i.test(text))return "Lưu trữ hoặc chuyển các danh mục con đang dùng trước.";
-  if(/active root category/i.test(text))return "Chọn nhóm cha đang dùng và cùng loại thu/chi.";
-  if(/active leaf category/i.test(text))return "Chọn danh mục con đang dùng.";
-  if(/category type cannot change/i.test(text))return "Không đổi được loại thu/chi. Tạo danh mục mới nếu cần.";
-  if(/invalid category hierarchy/i.test(text))return "Danh mục chỉ có hai cấp. Kiểm tra lại nhóm cha.";
-  if(/invalid wallet|invalid tags|invalid transaction/i.test(text))return "Kiểm tra loại giao dịch, số tiền, ví và danh mục.";
-  if(/invalid backup/i.test(text))return "Bản sao không hợp lệ. Kiểm tra tệp khác rồi thử lại.";
-  if(/(?:record |category )?not found|\(404\)/i.test(text))return "Mục này không còn tồn tại. Quay lại và tải lại danh sách.";
-  if(/\(409\)|duplicate|conflict/i.test(text))return "Dữ liệu bị trùng hoặc đang được sử dụng. Kiểm tra lại trước khi thử.";
-  if(/\(40[03]\)|bad request|invalid request/i.test(text))return "Không lưu được. Kiểm tra lại các thông tin đã nhập.";
-  if(/\(5\d\d\)|internal server error/i.test(text))return "Máy chủ chưa xử lý được. Thử lại sau.";
-  return text || "Chưa thực hiện được. Thử lại.";
-}
+export {errorMessage};
 
 export function useBack(enabled: boolean, go: () => void) {
   const present=useIsPresent(),latest=useRef(go); latest.current=go;
@@ -108,91 +92,82 @@ export function useAction() {
 }
 
 export function Heading({children}:{children:React.ReactNode}) {
-  const c=useTheme(); return <Text accessibilityRole="header" style={{fontSize:16,letterSpacing:-.2,fontWeight:"600",color:c.ink}}>{children}</Text>;
+  const c=useTheme(); return <Text accessibilityRole="header" style={{fontSize:font.body,letterSpacing:-.2,fontWeight:"600",color:c.ink}}>{children}</Text>;
 }
 export function Caption({children}:{children:React.ReactNode}){
-  const c=useTheme();return <Text style={{fontSize:13,color:c.muted}}>{children}</Text>;
+  const c=useTheme();return <Text style={{fontSize:font.small,color:c.muted}}>{children}</Text>;
 }
 export function Label({children}:{children:React.ReactNode}){
-  const c=useTheme();return <Text style={{fontSize:13,fontWeight:"400",color:c.muted}}>{children}</Text>;
+  const c=useTheme();return <Text style={{fontSize:font.small,fontWeight:"400",color:c.muted}}>{children}</Text>;
 }
 export function Big({children,danger=false}:{children:React.ReactNode;danger?:boolean}){
-  const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{color:danger?c.danger:c.ink,fontSize:36,letterSpacing:-1,fontWeight:"500",fontVariant:["tabular-nums"]}}>{children}</Text>;
+  const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{color:danger?c.danger:c.ink,fontSize:font.total,letterSpacing:-1,fontWeight:"500",fontVariant:["tabular-nums"]}}>{children}</Text>;
 }
 export function Action({label,go,icon,tone="plain",disabled=false,busy=false}:{label:string;go:()=>void;icon?:IconName;tone?:"plain"|"primary"|"danger";disabled?:boolean;busy?:boolean}){
   const c=useTheme(), fg=tone==="primary"?c.bg:tone==="danger"?c.danger:c.ink;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:disabled||busy,busy}} disabled={disabled||busy} onPress={go}
-    style={({pressed})=>({flexDirection:"row",alignItems:"center",justifyContent:tone==="primary"?"center":"flex-start",gap:8,minHeight:48,paddingVertical:8,paddingHorizontal:tone==="primary"?16:2,borderRadius:tone==="primary"?12:0,backgroundColor:tone==="primary"?c.ink:"transparent",opacity:busy?1:disabled?.48:pressed?.66:1})}>
-    {(icon||busy)&&<View style={{width:19,height:19,justifyContent:"center",alignItems:"center"}}>{busy?<ActivityIndicator color={fg} size="small"/>:icon&&<Icon name={icon} size={19} color={fg}/>}</View>}<Text style={{color:fg,fontWeight:"600",fontSize:16,flexShrink:1,textAlign:tone==="primary"?"center":"left"}}>{label}</Text>
+    style={({pressed})=>({flexDirection:"row",alignItems:"center",justifyContent:tone==="primary"?"center":"flex-start",gap:space.sm,minHeight:48,paddingVertical:8,paddingHorizontal:tone==="primary"?16:2,borderRadius:tone==="primary"?12:0,backgroundColor:tone==="primary"?c.ink:"transparent",opacity:busy?1:disabled?.46:pressed?.66:1})}>
+    {(icon||busy)&&<View style={{width:19,height:19,justifyContent:"center",alignItems:"center"}}>{busy?<ActivityIndicator color={fg} size="small"/>:icon&&<Icon name={icon} size={19} color={fg}/>}</View>}<Text style={{color:fg,fontWeight:"600",fontSize:tone==="primary"?14:16,flexShrink:1,textAlign:tone==="primary"?"center":"left"}}>{label}</Text>
   </Pressable>;
-}
-export function IconAction({label,icon,go}:{label:string;icon:IconName;go:()=>void}){
-  const c=useTheme();return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={go}
-    style={({pressed})=>({minWidth:48,minHeight:48,alignItems:"center",justifyContent:"center",backgroundColor:pressed?c.surface:"transparent",borderRadius:10})}><Icon name={icon} size={21}/></Pressable>;
 }
 export function Line({title,meta,amount:sum,icon,go,mark,selected,danger=false,inset=0,last=false}:{title:string;meta?:string;amount?:string;icon?:IconName;go?:()=>void;mark?:IconName|null;selected?:boolean;danger?:boolean;inset?:number;last?:boolean}){
   const c=useTheme(), marker=mark===undefined?(go?"next":null):mark, large=useWindowDimensions().fontScale>1.24;
-  const guts=<>{icon&&<Icon name={icon} size={21} color={danger?c.danger:c.ink}/>}<View style={{flex:1,gap:3}}>
-    <Text style={{fontSize:16,fontWeight:"400",color:danger?c.danger:c.ink}}>{title}</Text>
-    {!!meta&&<Text style={{fontSize:13,color:c.muted}}>{meta}</Text>}
-    {large&&sum!==undefined&&<Text style={{fontVariant:["tabular-nums"],fontWeight:"500",fontSize:16,color:c.ink}}>{sum}</Text>}</View>
-    {!large&&sum!==undefined&&<Text style={{maxWidth:"49%",textAlign:"right",fontVariant:["tabular-nums"],fontWeight:"500",fontSize:16,color:c.ink}}>{sum}</Text>}
+  const guts=<>{icon&&<Icon name={icon} size={21} color={danger?c.danger:c.ink}/>}<View style={{flex:1,gap:space.xs}}>
+    <Text style={{fontSize:font.body,fontWeight:"400",color:danger?c.danger:c.ink}}>{title}</Text>
+    {!!meta&&<Text style={{fontSize:font.small,color:c.muted}}>{meta}</Text>}
+    {large&&sum!==undefined&&<Text style={{fontVariant:["tabular-nums"],fontWeight:"500",fontSize:font.body,color:c.ink}}>{sum}</Text>}</View>
+    {!large&&sum!==undefined&&<Text style={{maxWidth:"49%",textAlign:"right",fontVariant:["tabular-nums"],fontWeight:"500",fontSize:font.body,color:c.ink}}>{sum}</Text>}
     {marker&&<Icon name={marker} size={16} color={c.muted}/>}</>;
-  const style={flexDirection:"row" as const,alignItems:"center" as const,gap:11,minHeight:52,paddingVertical:11,paddingHorizontal:selected!==undefined?12:0,marginLeft:inset,borderBottomWidth:last?0:.5,borderBottomColor:c.palette.soft,backgroundColor:selected?c.highlight:"transparent",borderRadius:selected!==undefined?10:0};
+  const style={flexDirection:"row" as const,alignItems:"center" as const,gap:space.md,minHeight:52,paddingVertical:11,paddingHorizontal:selected!==undefined?12:0,marginLeft:inset,borderBottomWidth:last?0:.5,borderBottomColor:c.palette.soft,backgroundColor:selected?c.highlight:"transparent",borderRadius:selected!==undefined?10:0};
   if(!go)return <View style={style}>{guts}</View>;
   return <Pressable accessibilityRole="button" accessibilityLabel={[title,meta,sum].filter(Boolean).join(", ")} accessibilityState={selected===undefined?undefined:{selected}} onPress={go} style={({pressed})=>[style,{opacity:pressed?.65:1}]}>{guts}</Pressable>;
 }
-export function Segments<T extends string>({items,value,onChange,editorial=false}:{items:readonly (readonly [T,string])[];value:T;onChange:(v:T)=>void;editorial?:boolean}){
- return <Segment pill accent editorial={editorial} options={items} value={value} onChange={v=>onChange(v as T)}/>;
-}
-/** Original Clarity 02 scenes; use only when the state actually calls for one. */
 export function Scene({name,width=160}:{name:IllustrationName;width?:number}){
   const screen=useWindowDimensions(),size=Math.min(width,Math.max(118,screen.width/(screen.fontScale>1.3?2.7:2.1)));
   return <View style={{alignSelf:"center"}}><Illustration name={name} width={size}/></View>;
 }
 export function Notice({error,retry,art=false}:{error?:string;retry?:()=>void;art?:boolean}){
-  const c=useTheme();if(!error)return null;return <View style={{gap:6}}>
+  const c=useTheme();if(!error)return null;return <View style={{gap:space.sm}}>
     {art&&<Scene name="error" width={144}/>}
-    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color:c.danger,fontSize:15,lineHeight:21,textAlign:art?"center":"left"}}>{error}</Text>
+    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={{color:c.danger,fontSize:font.body,lineHeight:21,textAlign:art?"center":"left"}}>{error}</Text>
     {retry&&<Action label="Thử lại" go={retry} icon="refresh"/>}
   </View>;
 }
 export function Pending({art=false}:{art?:boolean}={}){
-  const c=useTheme();return <View accessible accessibilityRole="progressbar" accessibilityLabel="Đang tải" style={{paddingVertical:24,alignItems:"center",gap:4}}>
+  const c=useTheme();return <View accessible accessibilityRole="progressbar" accessibilityLabel="Đang tải" style={{paddingVertical:24,alignItems:"center",gap:space.xs}}>
     {art&&<Scene name="loading" width={144}/>}<ActivityIndicator color={c.ink}/></View>;
 }
 export function Empty({title,body,art}:{title:string;body?:string;art?:IllustrationName}){
   const c=useTheme();
-  return <View style={{gap:12,paddingVertical:art?40:14,alignItems:art?"center":"stretch"}}>
+  return <View style={{gap:space.md,paddingVertical:art?40:14,alignItems:art?"center":"stretch"}}>
     {art&&<Scene name={art} width={208}/>}
-    <Text style={{fontSize:17,color:c.ink,fontWeight:"500",textAlign:art?"center":"left"}}>{title}</Text>
-    {!!body&&<Text style={{fontSize:13,color:c.muted,textAlign:art?"center":"left"}}>{body}</Text>}
+    <Text style={{fontSize:font.section,color:c.ink,fontWeight:"500",textAlign:art?"center":"left"}}>{title}</Text>
+    {!!body&&<Text style={{fontSize:font.small,color:c.muted,textAlign:art?"center":"left"}}>{body}</Text>}
   </View>
 }
 export function Progress({value,max,label,danger=false}:{value:number;max:number;label:string;danger?:boolean}){
   const c=useTheme(),pct=max>0?Math.max(0,Math.min(100,100*value/max)):0;
-  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:3,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:danger?c.danger:c.ink,borderRadius:3}}/></View>
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:radius.full,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:danger?c.danger:c.ink,borderRadius:radius.full}}/></View>
 }
-export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,editorial=false,controls,header}:{title:string;controls?:React.ReactNode;header?:React.ReactNode;editorial?:boolean;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
+export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,controls}:{title:string;controls?:React.ReactNode;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
   const c=useTheme();
   return <KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,backgroundColor:c.bg}}>
-    {header||<View style={{paddingHorizontal:back?10:20,paddingRight:16,paddingTop:5,paddingBottom:3,flexDirection:"row",alignItems:"center",gap:4,minHeight:57}}>
-      {back&&<IconAction label={backLabel} icon={backLabel==="Đóng"?"close":"back"} go={back}/>}
-      {editorial&&!back&&<BrandMark size={21}/>}
-      <Text accessibilityRole="header" style={{fontSize:back?23:editorial?22:24,color:c.ink,fontWeight:"600",letterSpacing:-.6,flex:1}}>{title}</Text>
+    {<View style={{paddingHorizontal:back?10:20,paddingRight:16,paddingTop:5,paddingBottom:3,flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:57}}>
+      {back&&<IconButton label={backLabel} name={backLabel==="Đóng"?"close":"back"} onPress={back}/>}
+      <Text accessibilityRole="header" style={{fontSize:font.title,color:c.ink,fontWeight:"600",letterSpacing:-.6,flex:1}}>{title}</Text>
       {working!==undefined&&<View accessible={working} accessibilityRole="progressbar" accessibilityLabel="Đang xử lý" style={{width:26,opacity:working?1:0}}><ActivityIndicator animating={working} color={c.ink}/></View>}
       {end}
     </View>}{controls&&<View style={{paddingHorizontal:16,paddingBottom:4,backgroundColor:c.bg}}>{controls}</View>}
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       refreshControl={refresh?<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink}/>:undefined}
-      contentContainerStyle={{paddingHorizontal:20,paddingTop:8,paddingBottom:22,gap:12}}>{children}</ScrollView>
+      contentContainerStyle={{paddingHorizontal:20,paddingTop:8,paddingBottom:22,gap:space.md}}>{children}</ScrollView>
     {!!footer&&<View style={{paddingHorizontal:20,paddingVertical:10,backgroundColor:c.bg,borderTopWidth:.5,borderTopColor:c.palette.soft}}>{footer}</View>}
   </KeyboardAvoidingView>;
 }
 export function Overlay({title,close,children,busy=false,pageKey,dialog,footer,compact=false}:{compact?:boolean;title:string;close:()=>void;children:React.ReactNode;busy?:boolean;pageKey?:string;dialog?:React.ReactNode;footer?:React.ReactNode}){
   const Surface=compact?BottomSheet:Sheet;
   return <Surface title={title} onClose={close} footer={footer}>
-    <View key={pageKey} pointerEvents={busy?"none":"auto"} style={{gap:12}}>{children}</View>
+    <View key={pageKey} pointerEvents={busy?"none":"auto"} style={{gap:space.md}}>{children}</View>
     {dialog}
   </Surface>;
 }
@@ -206,15 +181,15 @@ export function PeriodChoice({scope,onChange,onOpenChange,monthsOnly=false,compa
   useEffect(()=>()=>onOpenChange?.(false),[onOpenChange]);
   function select(k:Scope["kind"],s:string){onChange({kind:k,month:s});setOpen(false)}
   const step=(n:number)=>{const d=new Date(Number(scope.month.slice(0,4)),Number(scope.month.slice(5,7))-1+(scope.kind==="year"?n*12:n),1,12);onChange({kind:scope.kind,month:String(d.getFullYear()).padStart(4,"0")+"-"+String(d.getMonth()+1).padStart(2,"0")})};
-  return <><View style={{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:4}}><IconAction label="Kỳ trước" icon="back" go={()=>step(-1)}/><Pressable accessibilityRole="button" accessibilityLabel={"Chọn kỳ: "+text} onPress={()=>{Y(Number(scope.month.slice(0,4)));K(scope.kind);setOpen(true)}}
-    style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:7,minHeight:48,alignSelf:"center",opacity:pressed?.65:1})}>
-    <View style={{paddingHorizontal:7,paddingVertical:7,flexDirection:"row",alignItems:"center",gap:6}}><Text style={{color:c.ink,fontSize:15,fontWeight:"600",flexShrink:1}}>{text}</Text><Icon name="chevron-down" size={14}/></View></Pressable><IconAction label="Kỳ sau" icon="next" go={()=>step(1)}/></View>
+  return <><View style={{flexDirection:"row",alignItems:"center",justifyContent:"center",gap:space.xs}}><IconButton label="Kỳ trước" name="back" onPress={()=>step(-1)}/><Pressable accessibilityRole="button" accessibilityLabel={"Chọn kỳ: "+text} onPress={()=>{Y(Number(scope.month.slice(0,4)));K(scope.kind);setOpen(true)}}
+    style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.sm,minHeight:48,alignSelf:"center",opacity:pressed?.65:1})}>
+    <View style={{paddingHorizontal:7,paddingVertical:7,flexDirection:"row",alignItems:"center",gap:space.sm}}><Text style={{color:c.ink,fontSize:font.body,fontWeight:"600",flexShrink:1}}>{text}</Text><Icon name="chevron-down" size={14}/></View></Pressable><IconButton label="Kỳ sau" name="next" onPress={()=>step(1)}/></View>
     {open&&<Overlay compact title={monthsOnly?"Chọn tháng":"Chọn kỳ báo cáo"} close={()=>setOpen(false)}>
-      {!monthsOnly&&<Segments items={([["month","Theo tháng"],["year","Theo năm"]] as const)} value={kind} onChange={K}/>}
+      {!monthsOnly&&<Segment options={([["month","Theo tháng"],["year","Theo năm"]] as const)} value={kind} onChange={K}/>}
       {kind==="month"?<MonthChooser month={scope.month} onSelect={s=>select("month",s)}/>:<>
         <View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between"}}>
-          <IconAction label="Năm trước" icon="back" go={()=>Y(v=>Math.max(1000,v-1))}/><Heading>{year}</Heading>
-          <IconAction label="Năm sau" icon="next" go={()=>Y(v=>Math.min(9999,v+1))}/>
+          <IconButton label="Năm trước" name="back" onPress={()=>Y(v=>Math.max(1000,v-1))}/><Heading>{year}</Heading>
+          <IconButton label="Năm sau" name="next" onPress={()=>Y(v=>Math.min(9999,v+1))}/>
         </View>
         <Action label={"Xem năm "+year} tone="primary" go={()=>select("year",year+scope.month.slice(4))}/>
         <Action label="Về năm nay" icon="calendar" go={()=>select("year",now)}/>

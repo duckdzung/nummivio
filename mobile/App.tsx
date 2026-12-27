@@ -2,99 +2,136 @@ import React,{useState,useEffect,useCallback,useRef} from "react";
 import {View,Pressable,StatusBar,ActivityIndicator,AccessibilityInfo,BackHandler,Keyboard,Platform,StyleSheet,useWindowDimensions} from "react-native";
 import {SafeAreaProvider,SafeAreaView} from "react-native-safe-area-context";
 import {ApiClient,type Session} from "./src/api";
+import {errorMessage} from "./src/errors";
+import {DraftVault,type EntryDraft} from "./src/draft";
+import {ErrorBoundary} from "./src/ErrorBoundary";
+import {WalletEditor} from "./src/WalletEditor";
 import {Auth,LedgerScreen,WalletsScreen} from "./src/screens/Core";
 import {BudgetScreen,ReportsScreen,SettingsScreen} from "./src/screens/Features";
 import {AppLock} from "./src/AppLock";
-import {useTheme} from "./src/theme";
+import {useTheme,contentFrame,font,space,radius} from "./src/theme";
 import {Icon,BrandLoading,StateArt,type IconName} from "./src/brand";
 import {Words,Sheet,ActionRow,Confirm,IconButton,useHorizontalSwipe,SwipeIsolationProvider} from "./src/LedgerUI";
 import {Btn} from "./src/components";
-import {MotionProvider,MotionPresence,MotionGlyph,MotionMark,TabPager} from "./src/motion";
+import {MotionProvider,MotionPresence,MotionGlyph,MotionMark,TabPager,useIsPresent} from "./src/motion";
 import {AppText as Text,FontLoader,TypographyScope} from "./src/Typography";
 import {TransactionDetail} from "./src/TransactionDetail";
 import {TransactionEditor,type EditResult} from "./src/TransactionEditor";
-import {sortTx,isoLocal,dayDisplay,type Books,type DraftRoute,type Tx,type Category,type Wallet} from "./src/ledger";
+import * as Crypto from "expo-crypto";
+import {sortTx,makeIndex,canRestore,withEntry,withoutEntry,isoLocal,dayDisplay,type Books,type DraftRoute,type Tx,type Category,type Wallet} from "./src/ledger";
 
 type Tab="ledger"|"wallets"|"plan"|"reports";
 const tabs:readonly [Tab,IconName,string][]=[["ledger","ledger","Sổ"],["wallets","wallet","Ví"],["reports","reports","Báo cáo"],["plan","plan","Kế hoạch"]];
-type SessionProps={api:ApiClient;onLogout:()=>void;onReset:()=>void;onSignedOutFeedback:(message:string)=>void;settings:boolean;setSettings:(v:boolean)=>void};
-function Notebook({api,onLogout,onReset,onSignedOutFeedback,settings,setSettings}:SessionProps){
+type Toast=EditResult&{failed?:boolean;undo?:{tx:Tx;key:string}};
+type SessionProps={api:ApiClient;owner:string;drafts:DraftVault;onLogout:()=>void;onReset:()=>void;onSignedOutFeedback:(message:string)=>void;settings:boolean;setSettings:(v:boolean)=>void};
+function Notebook({api,owner,drafts,onLogout,onReset,onSignedOutFeedback,settings,setSettings}:SessionProps){
   const c=useTheme(),{fontScale}=useWindowDimensions();
   const [tab,T]=useState<Tab>("ledger"),[seen,V]=useState<Set<Tab>>(()=>new Set(["ledger","wallets","reports","plan"]));
-  const [edit,E]=useState<DraftRoute|null>(null),[detail,DT]=useState<Tx|null>(null),[reveal,VR]=useState<Tx|undefined>(),[demoSheet,DS]=useState(false),[confirm,CF]=useState<"reset"|"exit"|null>(null);
-  const [revision,R]=useState(0),[loading,L]=useState(true),[error,X]=useState(""),[books,B]=useState<Books|null>(null),[notice,N]=useState<EditResult|null>(null);
-  const [ledgerDate,dateContext]=useState<string|undefined|null>(),[walletContext,setWallet]=useState<string|undefined>(),[reportsDeep,RD]=useState(false),[planDeep,PD]=useState(false),[calendarMode,CM]=useState(false);
+  // An entry interrupted by a session expiry reopens where it was left.
+  const [resumed,RS]=useState(()=>drafts.peek(owner)),present=useIsPresent();
+  const [edit,E]=useState<DraftRoute|null>(resumed?.route||null),[starter,ST]=useState<DraftRoute|null>(null),[detail,DT]=useState<Tx|null>(null),[reveal,VR]=useState<Tx|undefined>(),[demoSheet,DS]=useState(false),[confirm,CF]=useState<"reset"|"exit"|null>(null);
+  const [revision,R]=useState(0),[loading,L]=useState(true),[error,X]=useState(""),[books,B]=useState<Books|null>(null),[notice,N]=useState<Toast|null>(null),[restoring,RT]=useState(false);
+  const [ledgerDate,dateContext]=useState<string|undefined|null>(),[walletContext,setWallet]=useState<string|undefined>(),[reportsDeep,RD]=useState(false),[planDeep,PD]=useState(false),[reportsFailed,RF]=useState(false),[planFailed,PF]=useState(false),[calendarMode,CM]=useState(false);
   const deep=tab==="reports"?reportsDeep:tab==="plan"?planDeep:tab==="wallets"?!!walletContext:false;
-  const hideAdd=tab==="reports"&&reportsDeep||tab==="plan"&&planDeep;
   const refresh=useCallback(()=>R(v=>v+1),[]);
-  useEffect(()=>{let live=true;L(true);X("");
-    Promise.all([api.get<Wallet[]>("/wallets"),api.get<Category[]>("/categories"),api.get<Tx[]>("/transactions")]).then(([wallets,categories,transactions])=>{if(live)B({wallets,categories,transactions:sortTx(transactions)});}).catch(e=>{if(live)X((e as Error).message);}).finally(()=>{if(live)L(false);});
+  // Counts entry changes made here. A full load that overlaps one may predate it, so it is repeated instead of shown.
+  const edits=useRef(0),[entryChanges,EC]=useState(0);
+  useEffect(()=>{let live=true;const started=edits.current;L(true);X("");
+    Promise.all([api.get<Wallet[]>("/wallets"),api.get<Category[]>("/categories"),api.get<Tx[]>("/transactions")]).then(([wallets,categories,transactions])=>{if(!live)return;if(edits.current!==started){refresh();return;}B({wallets,categories,transactions:sortTx(transactions)});}).catch(e=>{if(live)X(errorMessage(e));}).finally(()=>{if(live)L(false);});
     return ()=>{live=false;};},[api,revision]);
+  /** Shows a saved or deleted entry at once. Only wallet balances still come from the server. */
+  const applyEntry=useCallback((change:(transactions:Tx[])=>Tx[])=>{
+    const mine=++edits.current;B(b=>b&&{...b,transactions:change(b.transactions)});EC(v=>v+1);
+    api.get<Wallet[]>("/wallets").then(wallets=>{if(edits.current===mine)B(b=>b&&{...b,wallets});}).catch(e=>{if(edits.current===mine)X(errorMessage(e));});
+  },[api]);
   useEffect(()=>{if(!notice)return;
     let alive=true;let timer:ReturnType<typeof setTimeout>|undefined;
     if(Platform.OS!=="android")AccessibilityInfo.announceForAccessibility?.(notice.message);
-    const duration=notice.review?5500:3300;
+    const duration=notice.undo?8000:notice.review?5500:3300;
     const schedule=(ms:number)=>{if(alive)timer=setTimeout(()=>N(null),ms);};
     if(Platform.OS==="android"&&AccessibilityInfo.getRecommendedTimeoutMillis)AccessibilityInfo.getRecommendedTimeoutMillis(duration).then(schedule).catch(()=>schedule(duration));else schedule(duration);
     return()=>{alive=false;if(timer)clearTimeout(timer);};
   },[notice]);
   const normal=!settings&&!edit&&!detail;
-  const unavailable=tab==="ledger"&&ledgerDate===null?"Chọn ngày trong lịch":tab==="wallets"&&books?.wallets.some(w=>w.id===walletContext&&w.archived)?"Ví đã lưu trữ":"";
+  const unavailable=tab==="ledger"&&ledgerDate===null?"Chọn ngày trong lịch":"";
   const backState=useRef({normal,tab});backState.current={normal,tab};
-  useEffect(()=>{const h=BackHandler.addEventListener("hardwareBackPress",()=>{if(!backState.current.normal||backState.current.tab==="ledger")return false;setTab("ledger");return true;});return()=>h.remove();},[]);
+  useEffect(()=>{if(!present)return;const h=BackHandler.addEventListener("hardwareBackPress",()=>{if(!backState.current.normal||backState.current.tab==="ledger")return false;setTab("ledger");return true;});return()=>h.remove();},[present]);
   const tabRef=useRef<Tab>("ledger");
   const setTab=(to:Tab)=>{if(to===tabRef.current)return;Keyboard.dismiss();N(null);tabRef.current=to;V(old=>old.has(to)?old:new Set([...old,to]));T(to);
   };
   const swipeBlock=useRef(false),swipe=useHorizontalSwipe({enabled:false,root:true,blocked:swipeBlock,onStep:step=>{const i=tabs.findIndex(t=>t[0]===tabRef.current)+step;if(i>=0&&i<tabs.length)setTab(tabs[i][0]);}});
-  const open=(r:DraftRoute)=>{Keyboard.dismiss();N(null);if(r.tx)DT(r.tx);else E(r);};
-  const saved=(s:EditResult)=>{if(tab==="ledger"&&edit&&!edit.tx&&s.review)VR(s.review);if(detail)DT(s.review||null);E(null);N(s);refresh();};
+  const open=(r:DraftRoute)=>{Keyboard.dismiss();N(null);if(r.tx)DT(r.tx);else if(!books?.wallets.some(w=>!w.archived))ST(r);else E(r);};
+  const keepDraft=useCallback((route:DraftRoute,entry:EntryDraft|null)=>{if(api.isDemo)return;if(entry)drafts.keep(owner,route,entry);else drafts.clear();},[api,owner,drafts]);
+  const editing=useCallback((entry:EntryDraft|null)=>{if(edit)keepDraft(edit,entry);},[edit,keepDraft]);
+  const leaveEditor=()=>{drafts.clear();RS(null);E(null);};
+  const saved=(s:EditResult)=>{if(tab==="ledger"&&edit&&!edit.tx&&s.review)VR(s.review);if(detail)DT(s.review||null);leaveEditor();N(s);const tx=s.review;if(tx)applyEntry(ts=>withEntry(ts,tx));else refresh();};
   const clearReveal=useCallback(()=>VR(undefined),[]);
   const calendarChanged=useCallback((value:boolean)=>{CM(value);N(null);},[]);
   const feedback=useCallback((message:string)=>{if(message.trim())N({message});},[]);
   const changed=useCallback((message?:string)=>{refresh();if(message)feedback(message);},[refresh,feedback]);
+  /** Reposts the deleted entry under its original key, so a repeated tap or retry cannot duplicate it. */
+  const deleted=()=>{const tx=detail,undo=tx&&books&&canRestore(tx,makeIndex(books))?{tx,key:tx.clientRequestId||Crypto.randomUUID()}:undefined;DT(null);if(tx)applyEntry(ts=>withoutEntry(ts,tx.id));N({message:"Đã xóa giao dịch.",undo});};
+  const restore=async(undo:NonNullable<Toast["undo"]>)=>{
+    if(restoring)return;RT(true);const t=undo.tx;
+    try{const tx=await api.post<Tx>("/transactions",{type:t.type,amount:t.amount,walletId:t.walletId,toWalletId:t.toWalletId||null,categoryId:t.categoryId||null,date:t.date,note:t.note||"",tagIds:t.tagIds||[],clientRequestId:undo.key});N({message:"Đã khôi phục giao dịch.",review:tx});applyEntry(ts=>withEntry(ts,tx));}
+    catch(e){N({message:"Chưa khôi phục được. "+errorMessage(e),undo,failed:true});}finally{RT(false);}
+  };
   const logout=()=>{if(api.isDemo)CF("exit");else onLogout();};
-  const visible=(k:Tab)=>tab===k&&normal;
+  // A page that already shows its own load error also offers the retry.
+  const pageError=normal&&(tab==="reports"&&reportsFailed||tab==="plan"&&planFailed);
+  const visible=(k:Tab)=>tab===k&&normal&&present;
   const panel=(k:Tab,children:React.ReactNode)=>({key:k,body:seen.has(k)?children:null});
-  const shared={api,onChanged:changed,onFeedback:feedback,onLogout:logout,refreshKey:revision};
+  // Reports and Plan load their own data, so a hidden one waits until it is opened.
+  const changesSeen=useRef({reports:0,plan:0}),refreshKey=revision+entryChanges;
+  if(tab==="reports"||tab==="plan")changesSeen.current[tab]=refreshKey;
+  const shared={api,onChanged:changed,onFeedback:feedback,onLogout:logout,refreshKey};
   return <View style={{flex:1}}>
-    {!books?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:12,padding:20}}>{loading?<BrandLoading/>:<><StateArt name={Platform.OS==="web"&&typeof navigator!=="undefined"&&navigator.onLine===false?"offline":"error"} title="Chưa mở được sổ" description={error||"Kiểm tra kết nối và thử lại."}/><Btn primary title="Thử lại" onPress={refresh}/><Btn title="Đăng xuất" onPress={logout}/></>}</View>:<>
+    {!books?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:space.md,padding:20}}>{loading?<BrandLoading/>:<><StateArt name={Platform.OS==="web"&&typeof navigator!=="undefined"&&navigator.onLine===false?"offline":"error"} title="Chưa mở được sổ" description={error||"Kiểm tra kết nối và thử lại."}/><Btn primary title="Thử lại" onPress={refresh}/><Btn title="Đăng xuất" onPress={logout}/></>}</View>:<>
     <View style={{flex:1,overflow:"hidden"}}><SwipeIsolationProvider value={()=>{swipeBlock.current=true;}}><TabPager visible={normal} selected={tab} background={c.bg} pages={[
       panel("ledger",<LedgerScreen books={books} active={visible("ledger")} onRefresh={refresh} refreshing={loading} onEdit={open} onDateContext={dateContext} onCalendarModeChange={calendarChanged} revealTx={reveal} onRevealDone={clearReveal} onSettings={()=>{Keyboard.dismiss();N(null);setSettings(true);}} onDemo={api.isDemo?()=>DS(true):undefined}/>),
       panel("wallets",<WalletsScreen api={api} books={books} active={visible("wallets")} onRefresh={refresh} refreshing={loading} onEdit={open} onWalletContext={setWallet} onChanged={changed}/>),
-      panel("reports",<ReportsScreen {...shared} onDepthChange={RD} active={visible("reports")} onEditTransaction={tx=>open({tx})}/>),
-      panel("plan",<BudgetScreen {...shared} onDepthChange={PD} active={visible("plan")} onEditTransaction={tx=>open({tx})}/>)]}/>
+      panel("reports",<ReportsScreen {...shared} refreshKey={changesSeen.current.reports} onDepthChange={RD} onRefresh={refresh} onLoadError={RF} active={visible("reports")} onEditTransaction={tx=>open({tx})}/>),
+      panel("plan",<BudgetScreen {...shared} refreshKey={changesSeen.current.plan} onDepthChange={PD} onRefresh={refresh} onLoadError={PF} active={visible("plan")} onEditTransaction={tx=>open({tx})}/>)]}/>
       </SwipeIsolationProvider>
-      <MotionPresence kind="screen" interactive={!edit&&!detail} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:3}]}>{settings&&<SettingsScreen {...shared} onSignedOutFeedback={onSignedOutFeedback} active={!edit} onClose={()=>setSettings(false)} onResetDemo={()=>CF("reset")}/>}</MotionPresence>
-      <MotionPresence kind="screen" interactive={!edit} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:4}]}>{detail&&<TransactionDetail api={api} books={books} tx={detail} onBack={()=>{N(null);DT(null);}} onEdit={()=>{N(null);E({tx:detail});}} onDeleted={()=>{DT(null);changed("Đã xóa giao dịch.");}}/>}</MotionPresence>
-      <MotionPresence kind="editor" style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:5}]}>{edit&&<TransactionEditor api={api} books={books} route={edit} onClose={()=>E(null)} onSaved={saved} onCatalogChange={refresh}/>}</MotionPresence>
-      <View pointerEvents="box-none" style={{position:"absolute",left:12,right:12,bottom:(detail||settings||tab==="plan"||tab==="reports")?Math.max(94,Math.ceil(56*fontScale+24)):10,alignItems:"center",zIndex:20}}>
-        <MotionPresence kind="toast" style={{width:"100%",maxWidth:460}}>{notice&&!edit&&<View accessibilityLiveRegion={Platform.OS==="android"?"polite":"none"} style={{width:"100%",maxWidth:460,backgroundColor:c.ink,borderRadius:12,paddingLeft:13,paddingRight:4,minHeight:48,flexDirection:"row",alignItems:"center",gap:7,elevation:4}}>
-          <Icon name="check" size={18} color={c.bg}/><Text style={{flex:1,color:c.bg,fontSize:13,fontWeight:"500",paddingVertical:9}}>{notice.message}</Text>
-          {notice.review&&!detail&&<Pressable accessibilityRole="button" accessibilityLabel="Xem giao dịch vừa lưu" onPress={()=>open({tx:notice.review})} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:13,color:c.bg,fontWeight:"600"}}>Xem lại</Text></Pressable>}
+      <MotionPresence kind="screen" interactive={!edit&&!detail} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:3}]}>{settings&&<SettingsScreen {...shared} onSignedOutFeedback={onSignedOutFeedback} active={!edit&&present} onClose={()=>setSettings(false)} onResetDemo={()=>CF("reset")}/>}</MotionPresence>
+      <MotionPresence kind="screen" interactive={!edit} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:4}]}>{detail&&<TransactionDetail api={api} books={books} tx={detail} onBack={()=>{N(null);DT(null);}} onEdit={()=>{N(null);E({tx:detail});}} onDeleted={deleted}/>}</MotionPresence>
+      <MotionPresence kind="editor" style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:5}]}>{edit&&<TransactionEditor api={api} books={books} route={edit} resume={resumed?.entry} onDraft={editing} onClose={leaveEditor} onSaved={saved} onCatalogChange={refresh}/>}</MotionPresence>
+      <View pointerEvents="box-none" style={{position:"absolute",left:12,right:12,bottom:(detail||settings||deep||tab==="plan"||tab==="reports")?Math.max(94,Math.ceil(56*fontScale+24)):10,alignItems:"center",zIndex:20}}>
+        <MotionPresence kind="toast" style={{width:"100%",maxWidth:460}}>{notice&&!edit&&<View accessibilityLiveRegion={Platform.OS==="android"?"polite":"none"} style={{width:"100%",maxWidth:460,backgroundColor:c.ink,borderRadius:radius.control,paddingLeft:13,paddingRight:4,minHeight:48,flexDirection:"row",alignItems:"center",gap:space.sm,elevation:4}}>
+          <Icon name={notice.failed?"info":"check"} size={18} color={c.bg}/><Text style={{flex:1,color:c.bg,fontSize:font.small,fontWeight:"500",paddingVertical:9}}>{notice.message}</Text>
+          {notice.review&&!detail&&<Pressable accessibilityRole="button" accessibilityLabel="Xem giao dịch vừa lưu" onPress={()=>open({tx:notice.review})} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>Xem lại</Text></Pressable>}
+          {notice.undo&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác xóa giao dịch" accessibilityState={{disabled:restoring,busy:restoring}} disabled={restoring} onPress={()=>void restore(notice.undo!)} style={{minHeight:48,minWidth:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{restoring?"Đang hoàn tác…":notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Ẩn thông báo" onPress={()=>N(null)} style={{width:48,height:48,justifyContent:"center",alignItems:"center"}}><Icon name="close" size={19} color={c.bg}/></Pressable>
         </View>}</MotionPresence>
       </View>
     </View>
-    {!!error&&!edit&&<View style={{paddingHorizontal:16,paddingVertical:4,flexDirection:"row",alignItems:"center",gap:10}}><Words danger size={13} style={{flex:1}}>Chưa cập nhật được sổ. Dữ liệu có thể đã cũ.</Words><Pressable accessibilityRole="button" onPress={refresh} style={{minHeight:44,justifyContent:"center"}}><Words weight="700" size={14}>Thử lại</Words></Pressable></View>}
+    {!!error&&!edit&&!pageError&&<View style={{paddingHorizontal:16,paddingVertical:4,flexDirection:"row",alignItems:"center",gap:space.md}}><Words danger size={font.small} style={{flex:1}}>Chưa cập nhật được sổ. Dữ liệu có thể đã cũ.</Words><Pressable accessibilityRole="button" onPress={refresh} style={{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center"}}><Words weight="700" size={font.label}>Thử lại</Words></Pressable></View>}
     {normal&&!deep&&<View style={{flexDirection:"row",borderTopWidth:.5,borderColor:c.border,paddingHorizontal:5,paddingTop:5,paddingBottom:4,backgroundColor:c.bg,alignItems:"center"}}>
       {tabs.map(([k,g,n],i)=><React.Fragment key={k}>
-        {i===2&&(hideAdd?<View style={{flex:1}}/>:<Pressable accessibilityRole="button" accessibilityLabel={unavailable||"Ghi khoản"} accessibilityHint={tab==="ledger"&&ledgerDate?"Ghi khoản ngày "+dayDisplay(ledgerDate,true):"Ghi khoản hôm nay"} accessibilityState={{disabled:!!unavailable}} disabled={!!unavailable} onPress={()=>open({date:tab==="ledger"?ledgerDate||undefined:undefined,walletId:tab==="wallets"?walletContext:undefined})} style={({pressed})=>({flex:1,minHeight:54,alignItems:"center",justifyContent:"center",gap:2,opacity:unavailable?.48:pressed?.7:1})}><View style={{width:42,height:42,borderRadius:21,backgroundColor:c.ink,alignItems:"center",justifyContent:"center"}}><Icon name="plus" size={25} color={c.bg}/></View>{!unavailable&&tab==="ledger"&&ledgerDate&&ledgerDate!==isoLocal()&&<Text style={{fontSize:11,color:c.muted}}>{ledgerDate.slice(8,10)+"/"+ledgerDate.slice(5,7)}</Text>}</Pressable>)}
-        <Pressable accessibilityRole="tab" accessibilityState={{selected:k===tab}} aria-selected={k===tab} accessibilityLabel={n} accessibilityHint={"Đi đến phần "+n} onPress={()=>setTab(k)} style={({pressed})=>({flex:1,minHeight:54,alignItems:"center",justifyContent:"center",gap:3,opacity:pressed?.65:1})}><View style={{width:44,height:40,borderRadius:12,alignItems:"center",justifyContent:"center",backgroundColor:k===tab?c.surface:"transparent"}}><MotionGlyph active={k===tab}><Icon name={g} size={25} color={k===tab?c.ink:c.muted}/></MotionGlyph></View><MotionMark active={k===tab} color={c.ink}/></Pressable>
+        {i===2&&<Pressable accessibilityRole="button" accessibilityLabel={unavailable||"Ghi khoản"} accessibilityHint={tab==="ledger"&&ledgerDate?"Ghi khoản ngày "+dayDisplay(ledgerDate,true):"Ghi khoản hôm nay"} accessibilityState={{disabled:!!unavailable}} disabled={!!unavailable} onPress={()=>open({date:tab==="ledger"?ledgerDate||undefined:undefined})} style={({pressed})=>({flex:1,minHeight:54,alignItems:"center",justifyContent:"center",gap:space.xxs,opacity:unavailable?.48:pressed?.7:1})}><View style={{width:42,height:42,borderRadius:radius.full,backgroundColor:c.ink,alignItems:"center",justifyContent:"center"}}><Icon name="plus" size={25} color={c.bg}/></View>{!unavailable&&tab==="ledger"&&ledgerDate&&ledgerDate!==isoLocal()&&<Text style={{fontSize:font.caption,color:c.muted}}>{ledgerDate.slice(8,10)+"/"+ledgerDate.slice(5,7)}</Text>}</Pressable>}
+        <Pressable accessibilityRole="tab" accessibilityState={{selected:k===tab}} aria-selected={k===tab} accessibilityLabel={n} accessibilityHint={"Đi đến phần "+n} onPress={()=>setTab(k)} style={({pressed})=>({flex:1,minHeight:54,alignItems:"center",justifyContent:"center",gap:space.xs,opacity:pressed?.65:1})}><View style={{width:44,height:40,borderRadius:radius.control,alignItems:"center",justifyContent:"center",backgroundColor:k===tab?c.surface:"transparent"}}><MotionGlyph active={k===tab}><Icon name={g} size={25} color={k===tab?c.ink:c.muted}/></MotionGlyph></View><MotionMark active={k===tab} color={c.ink}/></Pressable>
       </React.Fragment>)}
     </View>}
     </>}
-    {demoSheet&&<Sheet title="Dữ liệu mẫu" onClose={()=>DS(false)}><Words muted>Demo chạy trên điện thoại, không kết nối máy chủ. Các thay đổi mất khi thoát hoặc khởi động lại. Không nhập thông tin tài chính thật.</Words><ActionRow label="Đặt lại dữ liệu mẫu" icon="restore" onPress={()=>{DS(false);CF("reset");}}/><ActionRow label="Thoát demo" icon="logout" onPress={()=>{DS(false);CF("exit");}}/></Sheet>}
-    {confirm&&<Confirm title={confirm==="reset"?"Đặt lại dữ liệu mẫu?":"Thoát demo?"} detail="Các thay đổi trong bản dùng thử sẽ mất. Dữ liệu tài khoản thật không bị ảnh hưởng." confirm={confirm==="reset"?"Đặt lại":"Thoát demo"} cancel={()=>CF(null)} action={()=>{const resetting=confirm==="reset";CF(null);if(resetting)onReset();else onLogout();}}/>}
+    {starter&&<WalletEditor api={api} intro="Cần có ví trước khi ghi khoản. Sau khi lưu ví, bạn sẽ ghi khoản tiếp." onClose={()=>ST(null)} onSaved={w=>{B(b=>b&&{...b,wallets:[...b.wallets,w]});ST(null);E({...starter,walletId:w.id});refresh();}}/>}
+    {demoSheet&&<Sheet title="Dữ liệu mẫu" onClose={()=>DS(false)}><Words muted>Bản dùng thử chạy trên điện thoại, không kết nối máy chủ. Các thay đổi mất khi thoát hoặc khởi động lại. Không nhập thông tin tài chính thật.</Words><ActionRow label="Đặt lại dữ liệu mẫu" icon="restore" onPress={()=>{DS(false);CF("reset");}}/><ActionRow label="Thoát dùng thử" icon="logout" onPress={()=>{DS(false);CF("exit");}}/></Sheet>}
+    {confirm&&<Confirm title={confirm==="reset"?"Đặt lại dữ liệu mẫu?":"Thoát dùng thử?"} detail="Các thay đổi trong bản dùng thử sẽ mất. Dữ liệu tài khoản thật không bị ảnh hưởng." confirm={confirm==="reset"?"Đặt lại":"Thoát dùng thử"} cancel={()=>CF(null)} action={()=>{const resetting=confirm==="reset";CF(null);if(resetting)onReset();else onLogout();}}/>}
   </View>;
 }
-function SessionView({api,session,onReset,onSessionError,onSignedOutFeedback}:{api:ApiClient;session:Session;onReset:()=>void;onSessionError:(s:string)=>void;onSignedOutFeedback:(s:string)=>void}){
+function SessionView({api,session,drafts,onReset,onSessionError,onSignedOutFeedback}:{api:ApiClient;session:Session;drafts:DraftVault;onReset:()=>void;onSessionError:(s:string)=>void;onSignedOutFeedback:(s:string)=>void}){
   const [settings,S]=useState(false);
   const logout=()=>{void api.logout().catch(()=>onSessionError("Đã xóa phiên trên thiết bị. Không thể xác nhận đăng xuất từ máy chủ."));};
-  const body=<Notebook api={api} settings={settings} setSettings={S} onReset={onReset} onLogout={logout} onSignedOutFeedback={onSignedOutFeedback}/>;
+  const body=<Notebook api={api} owner={session.user.id} drafts={drafts} settings={settings} setSettings={S} onReset={onReset} onLogout={logout} onSignedOutFeedback={onSignedOutFeedback}/>;
   return api.isDemo?body:<AppLock id={session.user.id} settings={settings} logout={logout}>{body}</AppLock>;
 }
 export default function App(){
-  const c=useTheme(),[api]=useState(()=>new ApiClient()),[session,S]=useState<Session|null>(null),[boot,B]=useState(true),[generation,G]=useState(0),[sessionError,SE]=useState(""),[sessionSuccess,SS]=useState("");
-  useEffect(()=>{api.onAuth=value=>{S(value);if(value){SE("");SS("");}};const start=async()=>{try{await api.boot();}catch{SE("Không thể khôi phục phiên. Vui lòng đăng nhập lại.");}finally{B(false);}};void start();return()=>{api.onAuth=()=>{};};},[api]);
-  return <FontLoader><TypographyScope><SafeAreaProvider><MotionProvider><SafeAreaView style={{flex:1,backgroundColor:c.bg}}><StatusBar barStyle={c.dark?"light-content":"dark-content"}/>{boot?<View style={{flex:1,alignItems:"center",justifyContent:"center"}}><BrandLoading/></View>:session?<SessionView key={session.user.id+":"+generation} api={api} session={session} onSessionError={s=>{SS("");SE(s);}} onSignedOutFeedback={s=>{SE("");SS(s);}} onReset={()=>{api.resetDemo();G(x=>x+1);}}/>:<Auth api={api} sessionMessage={sessionError} sessionSuccess={sessionSuccess}/>}</SafeAreaView></MotionProvider></SafeAreaProvider></TypographyScope></FontLoader>;
+  const c=useTheme(),[api]=useState(()=>new ApiClient()),[drafts]=useState(()=>new DraftVault()),[session,S]=useState<Session|null>(null),[boot,B]=useState(true),[generation,G]=useState(0),[sessionError,SE]=useState(""),[sessionSuccess,SS]=useState("");
+  useEffect(()=>{api.onAuth=(value,reason)=>{
+      S(value);
+      if(value){SE("");SS("");if(api.isDemo)drafts.clear();else drafts.claim(value.user.id);}
+      else if(reason==="expired"){SS("");SE("Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục."+(drafts.pending?" Khoản đang ghi vẫn được giữ.":""));}
+      else drafts.clear();
+    };
+    const start=async()=>{try{await api.boot();}catch{SE("Không thể khôi phục phiên. Vui lòng đăng nhập lại.");}finally{B(false);}};void start();return()=>{api.onAuth=()=>{};};},[api,drafts]);
+  return <FontLoader><TypographyScope><SafeAreaProvider><MotionProvider><SafeAreaView style={{flex:1,backgroundColor:c.bg}}><StatusBar barStyle={c.dark?"light-content":"dark-content"}/><View style={contentFrame}>{boot?<View style={{flex:1,alignItems:"center",justifyContent:"center"}}><BrandLoading/></View>:session?<ErrorBoundary key={session.user.id+":"+generation} onLogout={()=>void api.logout().catch(()=>{})}><SessionView drafts={drafts} api={api} session={session} onSessionError={s=>{SS("");SE(s);}} onSignedOutFeedback={s=>{SE("");SS(s);}} onReset={()=>{api.resetDemo();G(x=>x+1);}}/></ErrorBoundary>:<Auth api={api} sessionMessage={sessionError} sessionSuccess={sessionSuccess}/>}</View></SafeAreaView></MotionProvider></SafeAreaProvider></TypographyScope></FontLoader>;
 }

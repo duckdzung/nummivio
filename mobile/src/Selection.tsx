@@ -4,7 +4,7 @@ import {useSafeAreaInsets} from "react-native-safe-area-context";
 import {Icon,type IconName} from "./brand";
 import {Words,ActionRow,BottomSheet,SearchBox,ModalLayer,restoreFocus} from "./LedgerUI";
 import {MotionSurface} from "./motion";
-import {useTheme} from "./theme";
+import {useTheme,font,space,radius} from "./theme";
 import {normalizeSearch} from "./ledger";
 
 export type SelectOption={id:string;title:string;meta?:string;icon?:IconName;disabled?:boolean};
@@ -18,14 +18,14 @@ export function menuPlacement(anchor:Anchor,viewport:{width:number;height:number
  const height=Math.min(contentHeight,opensAbove?above:below);
  return {left:x,top:Math.max(top,opensAbove?anchor.y-height-4:anchor.y+anchor.height+4),width,height,opensAbove};
 }
-export function SelectionSheet({title,choices,value,onChange,onClose,empty="Chưa có lựa chọn phù hợp.",searchable=false,extra,showClose=true}:{title:string;choices:SelectOption[];value:string;onChange:(v:string)=>void;onClose:()=>void;empty?:string;searchable?:boolean;extra?:React.ReactNode;showClose?:boolean}){
+export function SelectionSheet({title,choices,value,onChange,onClose,empty="Chưa có lựa chọn phù hợp.",searchable=false,extra}:{title:string;choices:SelectOption[];value:string;onChange:(v:string)=>void;onClose:()=>void;empty?:string;searchable?:boolean;extra?:React.ReactNode}){
  const [query,Q]=useState(""),q=normalizeSearch(query);
  const filtered=choices.filter(x=>normalizeSearch(x.title+" "+(x.meta||"")).includes(q));
  const long=searchable||choices.length>7;
  const rows=<>{filtered.map(x=><ActionRow key={x.id} label={x.title} caption={x.meta} icon={x.icon} selected={x.id===value} disabled={x.disabled} endIcon={null} onPress={()=>{Keyboard.dismiss();onChange(x.id);onClose()}}/>)}
- {!filtered.length&&<Words muted size={14}>{query?"Không tìm thấy kết quả":empty}</Words>}{extra}</>;
- return <BottomSheet title={title} onClose={onClose} large={long} scroll={!long} showClose={showClose}>
-  {long?<><SearchBox value={query} onChange={Q} placeholder="Tìm theo tên"/><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:10,gap:2}}>{rows}</ScrollView></>:rows}
+ {!filtered.length&&<Words muted size={font.label}>{query?"Không tìm thấy kết quả":empty}</Words>}{extra}</>;
+ return <BottomSheet title={title} onClose={onClose} large={long} scroll={!long}>
+  {long?<><SearchBox value={query} onChange={Q} placeholder="Tìm theo tên"/><ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingBottom:10,gap:space.xxs}}>{rows}</ScrollView></>:rows}
  </BottomSheet>
 }
 export function SelectField({label,choices,value,onChange,displayValue,triggerText,empty,mode="auto",labelMode="value",appearance="field",disabled=false,searchable=false,icon}:{label:string;choices:SelectOption[];value:string;onChange:(v:string)=>void;displayValue?:string;triggerText?:string;empty?:string;mode?:"auto"|"menu"|"sheet";labelMode?:"value"|"inline"|"stacked";appearance?:"field"|"plain"|"row";disabled?:boolean;searchable?:boolean;icon?:IconName}){
@@ -49,11 +49,11 @@ export function SelectField({label,choices,value,onChange,displayValue,triggerTe
  useEffect(()=>{if(open)close()},[dims.width]); // rotation invalidates anchor; typing in searchable sheet must not dismiss it
  const placement=anchor?menuPlacement(anchor,dims,contentHeight,insets):null;
  const useMenu=small&&!!placement&&placement.height>=Math.min(contentHeight,150)&&dims.fontScale<1.3;
- return <View style={{gap:5,flexShrink:1,minWidth:0}}>
-  {labelMode==="stacked"&&<Words muted size={13}>{label}</Words>}
-  <Pressable ref={ref} collapsable={false} accessibilityRole="button" accessibilityLabel={label+", "+caption} accessibilityState={{expanded:open,disabled}} disabled={disabled} onPress={measure} style={({pressed})=>({minHeight:48,flexDirection:"row",alignItems:"center",gap:8,paddingHorizontal:appearance==="field"?12:appearance==="row"?4:0,paddingVertical:8,borderWidth:appearance==="field"?1:0,borderColor:c.border,borderRadius:10,opacity:disabled?.48:pressed?.7:1})}>
-    {(current?.icon||icon)&&<Icon name={current?.icon||icon!} size={20}/>}<Words size={15} weight="500" style={{flex:appearance==="plain"?undefined:1,flexShrink:1}}>{labelMode==="inline"&&<Words muted size={12}>{label+" · "}</Words>}{caption}</Words><Icon name="chevron-down" size={15} color={c.muted}/>
+ return <View style={{gap:space.xs,flexShrink:1,minWidth:0}}>
+  {labelMode==="stacked"&&<Words muted size={font.small}>{label}</Words>}
+  <Pressable ref={ref} collapsable={false} accessibilityRole="button" accessibilityLabel={label+", "+caption} accessibilityState={{expanded:open,disabled}} disabled={disabled} onPress={measure} style={({pressed})=>({minHeight:48,flexDirection:"row",alignItems:"center",gap:space.sm,paddingHorizontal:appearance==="field"?12:appearance==="row"?4:0,paddingVertical:8,borderWidth:appearance==="field"?1:0,borderColor:c.controlBorder,borderRadius:radius.control,opacity:disabled?.48:pressed?.7:1})}>
+    {(current?.icon||icon)&&<Icon name={current?.icon||icon!} size={20}/>}<Words size={font.body} weight="500" style={{flex:appearance==="plain"?undefined:1,flexShrink:1}}>{labelMode==="inline"&&<Words muted size={font.small}>{label+" · "}</Words>}{caption}</Words><Icon name="chevron-down" size={15} color={c.muted}/>
   </Pressable>
-  {open&&(useMenu&&placement?<ModalLayer transparent close={close} body={<View accessibilityViewIsModal style={{flex:1}}><Pressable accessibilityRole="button" accessibilityLabel="Đóng lựa chọn" onPress={close} style={StyleSheet.absoluteFillObject}/><MotionSurface kind="menu" style={{position:"absolute",left:placement.left,top:placement.top,width:placement.width,maxHeight:placement.height,backgroundColor:c.bg,borderRadius:12,borderWidth:StyleSheet.hairlineWidth,borderColor:c.border,elevation:8,shadowColor:"#000",shadowOpacity:.18,shadowRadius:10,shadowOffset:{width:0,height:3},padding:5}}><ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={{flexGrow:0}}>{choices.map(x=><ActionRow key={x.id} label={x.title} icon={x.icon} caption={x.meta} selected={x.id===value} disabled={x.disabled} endIcon={null} onPress={()=>{onChange(x.id);close()}}/>)}</ScrollView></MotionSurface></View>}/>:<SelectionSheet title={"Chọn "+label.toLowerCase()} choices={choices} value={value} onChange={onChange} onClose={close} empty={empty} searchable={searchable}/>)}
+  {open&&(useMenu&&placement?<ModalLayer transparent close={close} body={<View accessibilityViewIsModal style={{flex:1}}><Pressable accessibilityRole="button" accessibilityLabel="Đóng lựa chọn" onPress={close} style={StyleSheet.absoluteFillObject}/><MotionSurface kind="menu" style={{position:"absolute",left:placement.left,top:placement.top,width:placement.width,maxHeight:placement.height,backgroundColor:c.bg,borderRadius:radius.control,borderWidth:StyleSheet.hairlineWidth,borderColor:c.border,elevation:8,shadowColor:"#000",shadowOpacity:.18,shadowRadius:10,shadowOffset:{width:0,height:3},padding:5}}><ScrollView keyboardShouldPersistTaps="handled" bounces={false} style={{flexGrow:0}}>{choices.map(x=><ActionRow key={x.id} label={x.title} icon={x.icon} caption={x.meta} selected={x.id===value} disabled={x.disabled} endIcon={null} onPress={()=>{onChange(x.id);close()}}/>)}</ScrollView></MotionSurface></View>}/>:<SelectionSheet title={"Chọn "+label.toLowerCase()} choices={choices} value={value} onChange={onChange} onClose={close} empty={empty} searchable={searchable}/>)}
  </View>
 }

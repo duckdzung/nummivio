@@ -1,7 +1,7 @@
 /** Read models and display rules shared by the transaction editor and the ledger. */
 export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean};
 export type Category = {id:string; name:string; type:string; icon?:string; parentId?:string|null; archived:boolean};
-export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string};
+export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string; clientRequestId?:string|null};
 export type Books = {wallets:Wallet[];categories:Category[];transactions:Tx[]};
 export type DraftRoute = {tx?:Tx; walletId?:string; date?:string; kind?:string};
 export const kindNames:Record<string,string> = {EXPENSE:"Khoản chi",INCOME:"Khoản thu",TRANSFER:"Chuyển ví",ADJUSTMENT:"Điều chỉnh"};
@@ -45,6 +45,22 @@ export function recentLeaves(ts:Tx[],kind:string,i:Index,max=3){
   for(const t of ts){const c=t.categoryId?i.cats.get(t.categoryId):undefined;if(t.type!==kind||!c||!i.leaf(c)||seen.has(c.id))continue;seen.add(c.id);out.push(c);if(out.length>=max)break;}
   return out;
 }
+/** Balance after saving an adjustment. A future-dated entry does not count yet,
+ * and an edited one first gives back what it already contributed. */
+export function balanceAfterAdjustment(wallet:Wallet,amount:number,date:string,old?:Tx,today=isoLocal()){
+  const counted=old&&old.walletId===wallet.id&&old.date<=today?movement(old,wallet.id):0;
+  return wallet.balance-counted+(date<=today?amount:0);
+}
+/** The ledger after one entry was saved (or removed), without downloading the history again. */
+export const withEntry=(ts:Tx[],saved:Tx)=>sortTx([...ts.filter(t=>t.id!==saved.id),saved]);
+export const withoutEntry=(ts:Tx[],id:string)=>ts.filter(t=>t.id!==id);
+/** Undoing a deletion posts the entry again, so everything it refers to must still accept entries. */
+export function canRestore(t:Tx,i:Index){
+  const usable=(id?:string|null)=>!!id&&i.wallets.get(id)?.archived===false;
+  if(!usable(t.walletId)||t.type==="TRANSFER"&&!usable(t.toWalletId))return false;
+  if(t.type!=="EXPENSE"&&t.type!=="INCOME")return true;
+  const c=t.categoryId?i.cats.get(t.categoryId):undefined;return !!c&&c.type===t.type&&i.leaf(c);
+}
 export function matches(t:Tx,i:Index,criteria:{month?:string;year?:string;query?:string;kind?:string;wallet?:string;category?:string}){
   const {month,year,kind,wallet,category}=criteria;
   if(month&&!t.date.startsWith(month+"-")||year&&!t.date.startsWith(year+"-")||kind&&t.type!==kind||wallet&&t.walletId!==wallet&&t.toWalletId!==wallet)return false;
@@ -53,12 +69,4 @@ export function matches(t:Tx,i:Index,criteria:{month?:string;year?:string;query?
   if(!q)return true;
   const words=normalizeSearch([t.note,i.path(t.categoryId),walletPath(t,i),kindNames[t.type],t.date,shortDate(t.date,true),money(t.amount),String(t.amount)].join(" "));
   return q.split(" ").every(w=>words.includes(w));
-}
-
-/** Suggested complete amounts replace, never multiply, the amount already entered. */
-export function amountPresets(digits:string):number[]{
-  const prefix=digits.replace(/^0+/,"").replace(/0+$/,"");
-  if(!prefix)return [10000,50000,100000];
-  const leading=Number(prefix.slice(0,3));
-  return [1000,10000,100000].map(scale=>leading*scale);
 }

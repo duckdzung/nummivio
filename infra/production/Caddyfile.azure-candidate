@@ -1,0 +1,47 @@
+{
+ admin off
+ servers {
+  timeouts {
+   read_header 10s
+   read_body 90s
+   write 90s
+   idle 2m
+  }
+ }
+}
+nummivio-api.eastasia.cloudapp.azure.com {
+ header {
+  Strict-Transport-Security "max-age=31536000"
+  X-Content-Type-Options "nosniff"
+  Cache-Control "no-store"
+  -Server
+ }
+ handle /healthz {
+  rewrite * /actuator/health/readiness
+  reverse_proxy 127.0.0.1:8080
+ }
+ handle /api/v1/auth/* {
+  request_body {
+   max_size 32KB
+  }
+  reverse_proxy 127.0.0.1:8080 {
+   header_up X-Real-IP {remote_host}
+   header_up -Forwarded
+  }
+ }
+ handle /api/v1/* {
+  request_body {
+   max_size 20MB
+  }
+  reverse_proxy 127.0.0.1:8080 {
+   header_up X-Real-IP {remote_host}
+   header_up -Forwarded
+   health_uri /actuator/health/readiness
+   health_interval 20s
+   health_timeout 5s
+  }
+ }
+ handle {
+  respond 404
+ }
+}

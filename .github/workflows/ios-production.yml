@@ -1,5 +1,10 @@
 name: iOS native build (private)
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/ios-production.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -8,11 +13,6 @@ on:
         required: true
         default: simulator
         options: [simulator, ad-hoc]
-      build_number:
-        description: "Increasing iOS build number"
-        required: true
-        default: "17"
-        type: string
 permissions:
   contents: read
 concurrency:
@@ -20,20 +20,30 @@ concurrency:
   cancel-in-progress: false
 jobs:
   ios:
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     environment: production
     timeout-minutes: 60
     env:
-      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL }}
+      EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com' }}
       EXPO_PUBLIC_RELEASE_CHANNEL: production
       EXPO_PUBLIC_REGISTRATION_MODE: ${{ vars.EXPO_PUBLIC_REGISTRATION_MODE || 'invite' }}
       EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
-      NUMMIVIO_IOS_BUILD_NUMBER: ${{ inputs.build_number }}
+      IOS_BUILD_MODE: ${{ inputs.mode || 'simulator' }}
       EXPO_NO_TELEMETRY: '1'
       CI: 'true'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: version
+        name: Allocate monotonic iOS build number
+        run: |
+          set -euo pipefail
+          code=$((100000 + GITHUB_RUN_NUMBER))
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "NUMMIVIO_IOS_BUILD_NUMBER=$code" >> "$GITHUB_ENV"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
           cache: npm
@@ -52,7 +62,7 @@ jobs:
           cd ios
           pod install
       - name: Native simulator build (no signing)
-        if: inputs.mode == 'simulator'
+        if: env.IOS_BUILD_MODE == 'simulator'
         working-directory: mobile/ios
         run: |
           set -euo pipefail
@@ -61,7 +71,7 @@ jobs:
           ditto -c -k --keepParent "$RUNNER_TEMP/nummivio-sim/Build/Products/Release-iphonesimulator/Nummivio.app" ../../release-assets/ios/nummivio-simulator.app.zip
           cp Podfile.lock ../../release-assets/ios/Podfile.lock
       - name: Sign and archive registered-device IPA
-        if: inputs.mode == 'ad-hoc'
+        if: env.IOS_BUILD_MODE == 'ad-hoc'
         working-directory: mobile
         env:
           IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
@@ -69,9 +79,9 @@ jobs:
           IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
           IOS_TEAM_ID: ${{ vars.IOS_TEAM_ID }}
         run: bash scripts/build-ios-adhoc.sh
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: nummivio-ios-${{ inputs.mode }}-${{ inputs.build_number }}
+          name: nummivio-ios-${{ env.IOS_BUILD_MODE }}-${{ steps.version.outputs.code }}
           path: release-assets/ios/
           if-no-files-found: error
           retention-days: 30

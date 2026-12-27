@@ -25,6 +25,13 @@ jobs:
       - run: npm ci
         working-directory: mobile
       - run: mvn -B verify -Dnummivio.mobileContract=true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: nummivio-backend-tested
+          path: backend/target/backend.jar
+          if-no-files-found: error
+          retention-days: 7
   mobile:
     runs-on: ubuntu-latest
     defaults:

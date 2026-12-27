@@ -38,6 +38,20 @@ class LiveContractIntegrationTest {
  }
  @AfterAll static void stop() throws IOException {if(pg!=null)pg.close();}
  @LocalServerPort int port;
+ @Test void protectedEndpointsRejectAnonymousAndForgedBearer() throws Exception {
+  var client = java.net.http.HttpClient.newHttpClient();
+  for (String route : java.util.List.of("/api/v1/transactions", "/api/v1/transactions/",
+      "/api/v1/wallets", "/api/v1/backup", "/api/v1/me", "/actuator/env")) {
+    var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://127.0.0.1:"+port+route)).GET();
+    var unauth = client.send(request.build(), java.net.http.HttpResponse.BodyHandlers.discarding());
+    if (route.endsWith("/") || route.startsWith("/actuator/")) assertThat(unauth.statusCode()).isIn(401,403,404);
+    else assertThat(unauth.statusCode()).isIn(401,403);
+    assertThat(unauth.headers().firstValue("set-cookie")).isEmpty();
+    var invalid = client.send(request.header("Authorization","Bearer invalid-fixture-token").build(), java.net.http.HttpResponse.BodyHandlers.discarding());
+    if (route.endsWith("/") || route.startsWith("/actuator/")) assertThat(invalid.statusCode()).isIn(401,403,404);
+    else assertThat(invalid.statusCode()).isIn(401,403);
+  }
+ }
  @Test void exactMobileApiClientAgainstDisposableBackend() throws Exception {
   var script=Path.of("..","mobile","tests","live-contract-smoke.cjs").toAbsolutePath();
   var pb=new ProcessBuilder("node",script.toString()).inheritIO();

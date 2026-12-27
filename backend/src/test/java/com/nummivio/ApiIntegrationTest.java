@@ -9,7 +9,11 @@ import java.util.*;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.web.client.RestTemplate;
+import org.springframework.web.client.NoOpResponseErrorHandler;
+import org.springframework.web.util.DefaultUriBuilderFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.http.*;
 import org.springframework.test.context.*;
 
@@ -28,6 +32,7 @@ class ApiIntegrationTest {
     r.add("app.jwt-secret", () -> "test-only-not-deployable-secret-987654321");
     r.add("management.otlp.metrics.export.enabled", () -> false);
     r.add("management.tracing.enabled", () -> false);
+    r.add("management.opentelemetry.enabled", () -> false);
     r.add("app.password-reset.enabled", () -> true);
     r.add("app.mail.from", () -> "noreply@example.invalid");
   }
@@ -37,7 +42,20 @@ class ApiIntegrationTest {
     if (pg != null) pg.close();
   }
 
-  @Autowired TestRestTemplate http;
+  @LocalServerPort int port;
+    RestTemplate http;
+    @BeforeEach
+    void configureHttp() {
+      http = new RestTemplate(new JdkClientHttpRequestFactory());
+      http.setUriTemplateHandler(new DefaultUriBuilderFactory("http://127.0.0.1:" + port));
+      http.setErrorHandler(new NoOpResponseErrorHandler());
+      http.getMessageConverters().removeIf(c ->
+          c instanceof org.springframework.http.converter.json.JacksonJsonHttpMessageConverter
+          || c instanceof org.springframework.http.converter.json.AbstractJackson2HttpMessageConverter);
+      http.getMessageConverters().add(new org.springframework.http.converter.json.MappingJackson2HttpMessageConverter(
+          new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules()
+              .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)));
+    }
 
   ResponseEntity<Map> post(String route, Object data, String token) {
     return http.exchange("/api/v1/" + route, HttpMethod.POST, entity(data, token), Map.class);

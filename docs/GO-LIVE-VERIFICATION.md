@@ -26,3 +26,5 @@ Host/domain, DNS/TLS, quyết định phạm vi người dùng, owner key và ba
 ## Android native release smoke test (bổ sung)
 - Gradle 8.14.3 / JDK 21 / Android SDK 36 / arm64-v8a: `:app:assembleRelease` thành công, 274 tasks. APK `app.nummivio.mobile`, versionName 0.1.15, versionCode 18; `apksigner verify` (v2) và `zipalign -c -P 16 4` đạt.
 - Chỉ dùng URL giả và khóa ký QA tạm đã xóa; không phải APK production và chưa chạy trên thiết bị thật. Kiểm thử iOS native vẫn chờ runner macOS và Apple signing. Không có push hoặc CI dispatch trong bước xác minh này.
+
+**27/12/2026:** Bản nâng cấp bảo mật và CI production mới: [SECURITY-VERIFICATION.md](SECURITY-VERIFICATION.md). Báo cáo 26/12 ở trên được giữ làm lịch sử; không dùng dependency cũ để mở API.

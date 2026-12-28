@@ -48,17 +48,17 @@ bash scripts/backup-production.sh
 ```
 Schedule một lần mỗi ngày trên host khi triển khai, kiểm tra file mã hóa + checksum, copy off-server (đích riêng tư do người dùng chọn), giữ tối thiểu 7 bản ngày và 4 bản tuần; không xóa bản duy nhất. Test restore vào PostgreSQL **riêng biệt** trên staging, dùng `age -d` pipeline vào pg_restore, so sánh số lượng/account isolation/tổng tiền, không restore vào DB đang chạy. Chỉ giữ backup đủ lâu theo chính sách người dùng; mã hóa disk/volume hoặc managed DB nếu provider hỗ trợ. JSON export từ app không mã hóa tự động, phải lưu riêng tư. Trước mỗi rollout: encrypted backup + test restore, ghi commit/image digest, migration Flyway, không drop volume. Rollback code nếu schema tương thích; nếu không, khôi phục snapshot trên staging trước, phê duyệt riêng việc restore production (có nguy cơ mất thay đổi sau backup).
 
-## 5. Manual CI (GitHub private repo, không gọi store)
-Chưa push. Mã nguồn mới nhất là archive v0.1.15 này, không phải main cũ v0.1.3. Sync bằng nhánh mới/PR sau khi chủ duyệt; không force-push. Native Android project được giữ trong Git; không chạy prebuild lại Android release làm mất signing configuration/manifest. Đặt GitHub Environment production với reviewer và chỉ trusted branches/tags. Workflows mới manual; artifacts giữ 30 ngày, không publish tag tự động. Chỉ build sau khi backend HTTPS thật đã đạt go/no-go.
+## 5. GitHub CI/CD riêng tư (không phát hành qua store)
+GitHub Actions chạy CI backend/mobile trên push và pull request. Android production có thể tạo GitHub Release riêng tư sau khi các gate, signing secrets và live API checks đạt; iOS chạy native build trên `main`, mặc định tạo artifact device-unsigned, còn Ad Hoc cần chọn khi dispatch. Không workflow nào gửi app lên store. Backend SSH/Docker Compose CD và các cấu hình cần có được mô tả trong [backend CI/CD](backend-cicd.md); production deploy vẫn bị khóa đến khi chủ máy cấu hình environment, SSH secrets, reviewer, backup ngoài máy và restore test. Giữ Android native project trong Git; không chạy prebuild lại Android release làm mất signing configuration/manifest, và không force-push.
 
-**Environment Variables**
+**Mobile release Environment Variables**
 - EXPO_PUBLIC_API_URL (URL HTTPS thật)
 - EXPO_PUBLIC_REGISTRATION_MODE (invite/open/closed khớp server)
 - EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED (true/false khớp SMTP)
 - ANDROID_SIGNER_SHA256 (fingerprint public của production key)
 - IOS_TEAM_ID (nếu ký iOS)
 
-**Environment Secrets** (đặt trực tiếp qua GitHub secret UI, không gửi vào chat)
+**Mobile release Environment Secrets** (đặt trực tiếp trong GitHub, không gửi vào chat)
 - ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 - IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, IOS_PROVISION_PROFILE_BASE64
 

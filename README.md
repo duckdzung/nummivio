@@ -46,6 +46,6 @@ The production backend is defined separately in `compose.production.yaml` with a
 (cd backend && mvn -B verify -Dnummivio.mobileContract=true)
 ```
 
-See the [local testing guide](.agents/skills/local-testing/SKILL.md) for focused checks, fixture isolation and native demo verification.
+See the [local testing guide](.agents/skills/local-testing/SKILL.md) for focused checks, fixture isolation and native demo verification. Backend deployment requirements and the gated SSH/Docker Compose flow are documented in [backend CI/CD](docs/backend-cicd.md).
 
 Database API integration tests use embedded PostgreSQL. Docker is used for local service startup. Expo bundle export is a build check, not a substitute for testing on physical Android and iOS devices. Never commit real financial data or credentials. JSON backups are not encrypted; store and share them carefully. Budget warnings are shown inside the app; remote push infrastructure is not configured. No bank integration or actual money transfer is performed by this app.

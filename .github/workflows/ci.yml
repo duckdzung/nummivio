@@ -2,16 +2,68 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy_backend:
+        description: "Deploy the verified backend to production"
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
   backend:
     runs-on: ubuntu-latest
+    outputs:
+      backend_changed: ${{ steps.backend_change.outputs.backend_changed }}
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: backend_change
+        name: Detect backend changes for production delivery
+        shell: bash
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          MANUAL_DEPLOY: ${{ github.event.inputs.deploy_backend || 'false' }}
+        run: |
+          set -euo pipefail
+          echo "backend_changed=false" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+              exit 0
+            fi
+            if [[ "$MANUAL_DEPLOY" == "true" ]]; then
+              echo "backend_changed=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
+            changed_files="$(git diff --name-only "$PR_BASE_SHA...$PR_HEAD_SHA")"
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+              exit 0
+            fi
+            if [[ "$BEFORE_SHA" =~ ^0{40}$ ]]; then
+              changed_files="$(git ls-tree -r --name-only "$GITHUB_SHA")"
+            elif git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
+              changed_files="$(git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA")"
+            else
+              changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")"
+            fi
+          else
+            exit 0
+          fi
+          if printf '%s\n' "$changed_files" | grep -Eq '^(backend/|compose\.production\.yaml$|infra/production/|scripts/(backup-production\.sh|deploy-backend-remote\.sh|production-preflight\.py)$)'; then
+            echo "backend_changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -32,6 +84,129 @@ jobs:
           path: backend/target/backend.jar
           if-no-files-found: error
           retention-days: 7
+      - name: Build container from tested backend JAR
+        if: steps.backend_change.outputs.backend_changed == 'true'
+        run: |
+          set -euo pipefail
+          image="nummivio-backend:${GITHUB_SHA}"
+          docker build --pull --file Dockerfile.release --tag "$image" target
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            exit 0
+          fi
+          bundle="$RUNNER_TEMP/nummivio-backend-release"
+          mkdir -p "$bundle"
+          docker save "$image" | gzip -1 > "$bundle/backend-image.tar.gz"
+          git -C "$GITHUB_WORKSPACE" archive --format=tar "$GITHUB_SHA" \
+            backend compose.production.yaml infra/production \
+            scripts/backup-production.sh scripts/production-preflight.py \
+            | gzip -1 > "$bundle/source.tar.gz"
+      - uses: actions/upload-artifact@v4
+        if: steps.backend_change.outputs.backend_changed == 'true' && github.ref == 'refs/heads/main'
+        with:
+          name: nummivio-backend-release-${{ github.sha }}
+          path: ${{ runner.temp }}/nummivio-backend-release/
+          if-no-files-found: error
+          retention-days: 2
+  deploy-backend:
+    needs: backend
+    concurrency:
+      group: nummivio-backend-production
+      cancel-in-progress: false
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.backend.outputs.backend_changed == 'true' &&
+      vars.PRODUCTION_DEPLOY_ENABLED == 'true' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy_backend))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: nummivio-backend-release-${{ github.sha }}
+          path: ${{ runner.temp }}/nummivio-backend-release
+      - name: Validate production SSH configuration
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST || 'nummivio-api.eastasia.cloudapp.azure.com' }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH }}
+          SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${SSH_HOST:?Set production variable PRODUCTION_SSH_HOST}"
+          : "${SSH_USER:?Set production variable PRODUCTION_SSH_USER}"
+          : "${DEPLOY_PATH:?Set production variable PRODUCTION_DEPLOY_PATH}"
+          : "${SSH_PRIVATE_KEY:?Set production secret PRODUCTION_SSH_PRIVATE_KEY}"
+          : "${SSH_KNOWN_HOSTS:?Set production secret PRODUCTION_SSH_KNOWN_HOSTS}"
+          [[ "$SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]]
+          [[ "$DEPLOY_PATH" != "/" ]]
+          [[ "$DEPLOY_PATH" != *//* && "$DEPLOY_PATH" != */ ]]
+          case "$DEPLOY_PATH" in
+            *"/../"*|*/..|*"/./"*|*/.)
+              echo "Deployment path must not contain dot-directory segments." >&2
+              exit 1
+              ;;
+          esac
+          ssh_dir="$RUNNER_TEMP/nummivio-ssh"
+          install -m 700 -d "$ssh_dir"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/id" "$ssh_dir/known_hosts"
+          ssh-keygen -F "$SSH_HOST" -f "$ssh_dir/known_hosts" >/dev/null
+          test -s "$RUNNER_TEMP/nummivio-backend-release/backend-image.tar.gz"
+          test -s "$RUNNER_TEMP/nummivio-backend-release/source.tar.gz"
+      - name: Transfer bundle and deploy with Docker Compose
+        shell: bash
+        env:
+          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST || 'nummivio-api.eastasia.cloudapp.azure.com' }}
+          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
+          DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          ssh_dir="$RUNNER_TEMP/nummivio-ssh"
+          target="${SSH_USER}@${SSH_HOST}"
+          ssh_options=(
+            -i "$ssh_dir/id"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts"
+          )
+          scp "${ssh_options[@]}" \
+            "$RUNNER_TEMP/nummivio-backend-release/backend-image.tar.gz" \
+            "$target:/tmp/nummivio-backend-${GITHUB_SHA}.tar.gz"
+          scp "${ssh_options[@]}" \
+            "$RUNNER_TEMP/nummivio-backend-release/source.tar.gz" \
+            "$target:/tmp/nummivio-source-${GITHUB_SHA}.tar.gz"
+          ssh "${ssh_options[@]}" "$target" bash -s -- "$DEPLOY_PATH" "$GITHUB_SHA" \
+            < scripts/deploy-backend-remote.sh
+      - name: Verify public production readiness
+        shell: bash
+        env:
+          HEALTH_URL: ${{ vars.PRODUCTION_HEALTH_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com/healthz' }}
+        run: |
+          set -euo pipefail
+          [[ "$HEALTH_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/healthz$ ]]
+          for _ in {1..12}; do
+            if curl --fail --silent --show-error --max-time 20 "$HEALTH_URL" 2>/dev/null \
+              | jq -e '.status == "UP"' >/dev/null; then
+              echo "Production readiness endpoint reports UP."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Production readiness check failed after deployment." >&2
+          exit 1
   mobile:
     runs-on: ubuntu-latest
     defaults:

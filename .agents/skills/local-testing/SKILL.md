@@ -29,6 +29,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 
 - In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the three Node suites and Expo exports to `dist/android` and `dist/ios`. Inspect the test totals and both export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
 - In `backend`, run `mvn -B verify -Dnummivio.mobileContract=true`. Check `target/surefire-reports` for failures and skips and `target/backend.jar` for packaging. The property enables the live contract class. Confirm its two tests ran. It starts Spring on a random port with disposable PostgreSQL and fixture secrets in `target/prod-test-secrets`. It invokes `mobile/tests/live-contract-smoke.cjs` with the actual API client and in-memory SecureStore. Use the Maven entry point so the fixture owns its server and database. Docker and external accounts are unnecessary.
+- For production container packaging, after the backend Maven gate, run `docker build --pull -f Dockerfile.release -t nummivio-backend:local target` from `backend/`. This packages the tested `target/backend.jar`; it does not deploy or require production credentials.
 
 ## Native demo
 

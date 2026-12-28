@@ -16,7 +16,9 @@ class RecurringScheduler {
  static final String due=" from recurring r join users u on r.user_id=u.id where r.active and r.next_date <= (now() at time zone u.timezone)::date";
  @Scheduled(fixedDelayString="${nummivio.recurring.interval:60000}") public void tick(){
   record Candidate(UUID id,UUID user,String version){}
-  var candidates=db.query("select r.id,r.user_id,r.xmin::text"+due+" order by r.next_date,r.id limit 128",
+  // Take turns between owners, so one account with many overdue rules cannot delay the others.
+  var candidates=db.query("select id,user_id,version from (select r.id,r.user_id,r.xmin::text as version,r.next_date,"
+      +"row_number() over(partition by r.user_id order by r.next_date,r.id) as turn"+due+") d order by turn,next_date,id limit 128",
       (r,i)->new Candidate(r.getObject(1,UUID.class),r.getObject(2,UUID.class),r.getString(3)));
   for(var candidate:candidates)try{tx.executeWithoutResult(status->{
    UUID id=candidate.id();

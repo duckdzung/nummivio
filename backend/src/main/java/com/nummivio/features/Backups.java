@@ -5,6 +5,7 @@ import com.nummivio.domain.Entry;
 import com.nummivio.domain.CategoryTree;
 import com.nummivio.domain.BudgetScope;
 import com.nummivio.infrastructure.JdbcCategoryTree;
+import com.nummivio.infrastructure.Quotas;
 import java.time.*;
 import java.util.*;
 import java.util.function.Function;
@@ -49,6 +50,7 @@ class Backups {
  private static IllegalArgumentException invalid(){return new IllegalArgumentException("Invalid backup");}
  private static <T> T req(T v){if(v==null)throw invalid();return v;}
  private static String string(String s){if(req(s).isBlank()||s.length()>128)throw invalid();return s;}
+ private static String icon(String s){if(s!=null&&s.length()>64)throw invalid();return s;}
  private static long signed(Long v){long n=req(v);if(n< -Entry.MAX||n>Entry.MAX)throw invalid();return n;}
  private static long positive(Long v){long n=signed(v);if(n<=0)throw invalid();return n;}
  private static <T> Map<UUID,UUID> ids(List<T> rows,Function<T,UUID> f){
@@ -87,6 +89,8 @@ class Backups {
   var w=ids(s.wallets(),Wallet::id);var c=ids(s.categories(),Category::id);var t=ids(s.tags(),Tag::id);var tx=ids(s.transactions(),Tx::id);
   var b=ids(s.budgets(),Budget::id);var g=ids(s.goals(),Goal::id);var co=ids(s.contributions(),Contribution::id);var r=ids(s.recurring(),Rule::id);
   req(s.transactionTags());
+  Quotas.check(Quotas.Kind.WALLETS,w.size());Quotas.check(Quotas.Kind.CATEGORIES,c.size());Quotas.check(Quotas.Kind.TAGS,t.size());Quotas.check(Quotas.Kind.TRANSACTIONS,tx.size());
+  Quotas.check(Quotas.Kind.BUDGETS,b.size());Quotas.check(Quotas.Kind.GOALS,g.size());Quotas.check(Quotas.Kind.CONTRIBUTIONS,co.size());Quotas.check(Quotas.Kind.RECURRING,r.size());
   var cs=index(s.categories(),Category::id);
   var hierarchy=new CategoryTree(s.categories().stream().map(x->new CategoryTree.Node(
       x.id(),req(x.type()),x.parentId(),req(x.archived()))).toList());
@@ -118,8 +122,8 @@ class Backups {
   if(db.queryForList("select id from users where id=? for update",u).isEmpty())throw invalid();
   for(String table:List.of("recurring","budgets","goals","transactions","tags","categories","wallets"))
    db.update("delete from "+table+" where user_id=?",u);
-  for(Wallet x:s.wallets())db.update("insert into wallets(id,user_id,name,type,opening_balance,icon,archived) values(?,?,?,?,?,?,?)",get(w,x.id()),u,string(x.name()),req(x.type()),signed(x.openingBalance()),x.icon(),req(x.archived()));
-  for(Category x:s.categories())db.update("insert into categories(id,user_id,name,type,icon,archived) values(?,?,?,?,?,?)",get(c,x.id()),u,string(x.name()),req(x.type()),x.icon(),req(x.archived()));
+  for(Wallet x:s.wallets())db.update("insert into wallets(id,user_id,name,type,opening_balance,icon,archived) values(?,?,?,?,?,?,?)",get(w,x.id()),u,string(x.name()),req(x.type()),signed(x.openingBalance()),icon(x.icon()),req(x.archived()));
+  for(Category x:s.categories())db.update("insert into categories(id,user_id,name,type,icon,archived) values(?,?,?,?,?,?)",get(c,x.id()),u,string(x.name()),req(x.type()),icon(x.icon()),req(x.archived()));
   for(Category x:s.categories())if(x.parentId()!=null)db.update("update categories set parent_id=? where id=? and user_id=?",get(c,x.parentId()),get(c,x.id()),u);
   for(Tag x:s.tags())db.update("insert into tags(id,user_id,name) values(?,?,?)",get(t,x.id()),u,string(x.name()));
   for(Tx x:s.transactions()){
@@ -135,7 +139,7 @@ class Backups {
     db.update("insert into budget_categories(budget_id,user_id,month,category_id) values(?,?,?,?)",
         budget,u,x.month(),get(c,category));
   }
-  for(Goal x:s.goals())db.update("insert into goals(id,user_id,name,target_amount,target_date,icon) values(?,?,?,?,?,?)",get(g,x.id()),u,string(x.name()),positive(x.targetAmount()),req(x.targetDate()),req(x.icon()));
+  for(Goal x:s.goals())db.update("insert into goals(id,user_id,name,target_amount,target_date,icon) values(?,?,?,?,?,?)",get(g,x.id()),u,string(x.name()),positive(x.targetAmount()),req(x.targetDate()),icon(req(x.icon())));
   for(Contribution x:s.contributions())db.update("insert into contributions(id,goal_id,amount,date) values(?,?,?,?)",get(co,x.id()),get(g,x.goalId()),positive(x.amount()),req(x.date()));
   for(Rule x:s.recurring()){
    var e=remap(x.template(),w,c,t,cs);

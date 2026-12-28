@@ -30,7 +30,7 @@ const rules:[RegExp,string][]=[
   [/invalid amount/i,"Số tiền không hợp lệ."],
   [/invalid (?:date|month)/i,"Ngày không hợp lệ."],
   [/email recovery is not configured/i,"Máy chủ chưa hỗ trợ đặt lại mật khẩu qua email."],
-  [/invalid or expired reset code/i,"Mã không đúng hoặc đã hết hạn. Kiểm tra email hoặc gửi mã mới."],
+  [/invalid or expired (?:reset|verification) code/i,"Mã không đúng hoặc đã hết hạn. Kiểm tra email hoặc gửi mã mới."],
   [/update is not ready/i,"Bản cập nhật chưa sẵn sàng. Thử lại sau."],
   [/invalid credentials/i,"Thông tin đăng nhập không đúng."],
   [/authentication required|unauthorized|\(401\)/i,"Phiên đăng nhập không còn hiệu lực. Đăng nhập lại để tiếp tục."],

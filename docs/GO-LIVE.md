@@ -17,7 +17,7 @@ Dùng một VPS/VM Linux 24/7 với Docker Compose là phương án mặc địn
 
 ## 2. Cần quyết định trước khi triển khai
 - Hosting: máy chủ có sẵn / VPS mới / dịch vụ managed / VPN; tên miền thật hoặc hostname TLS phù hợp. Nếu có dữ liệu cũ thật, xác định DB và backup trước; không ghi đè.
-- Phạm vi người dùng: cá nhân hoặc nhóm mời. Mặc định invite; đóng đăng ký sau tạo tài khoản chủ. Không để đăng ký công khai nếu không có kế hoạch xác minh email/chống lạm dụng.
+- Phạm vi người dùng: cá nhân hoặc nhóm mời. Mặc định invite; đóng đăng ký sau tạo tài khoản chủ. Mở công khai thì làm theo mục "Mở đăng ký công khai" bên dưới.
 - Khôi phục mật khẩu: thiết lập SMTP thật và kiểm thử email, hoặc tạm tắt và có phương án hỗ trợ riêng. Không giả vờ mail đã gửi.
 - Android: ký bằng khóa riêng do Dũng quản lý lâu dài. Cùng package ID app.nummivio.mobile; key test Expo là key công khai. APK thật ký khác không thể cài đè APK demo hiện tại; nếu có session/ghi dữ liệu thật, xuất backup trước khi cài mới. Không yêu cầu gỡ app đang dùng khi chưa xác nhận backup.
 - iOS: Apple Developer account, Team ID, App ID app.nummivio.mobile, Apple Distribution certificate có private key (.p12), Ad Hoc provisioning profile chứa UDID máy iPhone. Cài bằng Xcode/Configurator/luồng phân phối trực tiếp cho thiết bị đã đăng ký. Không cần upload App Store. Simulator build không phải IPA cài máy thật. Profile có hạn; cập nhật khi thiết bị/chứng chỉ thay đổi.
@@ -69,13 +69,25 @@ iOS: chạy **iOS native build (private)** mode simulator hoặc ad-hoc. Simulat
 ## 6. Go/no-go trước khi nhập sổ thật
 - [ ] Đã chọn host/domain, TLS hợp lệ từ Android và iPhone.
 - [ ] Database persistent, không mở database/public backend ports. API health /healthz, logging không chứa mật khẩu/token/ghi chú. Setup cảnh báo downtime và backup failure sau khi biết host.
-- [ ] Auth invitation/closed, throttle, secret độc lập test/prod, login sai bị giới hạn. Password recovery SMTP đã kiểm chứng hoặc owner biết giới hạn.
+- [ ] `APP_REGISTRATION_MODE` đúng phạm vi người dùng, `APP_TRUST_REVERSE_PROXY=true` khi chạy sau Caddy (thiếu nó, mọi người dùng chung một giới hạn), throttle, secret độc lập test/prod, login sai bị giới hạn. Password recovery SMTP đã kiểm chứng hoặc owner biết giới hạn.
 - [ ] Review advisory runtime còn lại, đặc biệt Spring 6.2/Security 6.5 và Boot 3.5 line; chỉ mở API Internet khi hoàn thành quyết định xử lý. Không cài toàn bộ npm audit fix --force vì thay SDK có thể làm mất motion; cô lập CI trusted source, tiếp tục upgrade SDK trong nhánh riêng.
 - [ ] Backup encrypted + restore thử, kiểm tra account isolation (test fixture pass không thay thế DR thật).
 - [ ] Android production APK ký đúng key, cài máy thật, thử cập nhật, keyboard+Back+dropdown+animation light/dark. iOS CI archive + export ad hoc/registered device, test iPhone thật.
 - [ ] Mobile ↔ backend live; thử invalid/offline/retry, idempotent transaction, tương lai, báo cáo/goal/recurring, export/delete, login lại khi app restart, không để báo cáo sai.
 - [ ] Privacy notice khi mời người khác, xác định retention và contact hỗ trợ; nếu vượt sử dụng riêng tư, cần rà quy định dữ liệu cá nhân tại nơi đặt server/người dùng.
 - [ ] Chỉ khi đạt tất cả mới mở tài khoản thật cho sử dụng lâu dài. Không phát hành file demo dưới tên production.
+
+### Mở đăng ký công khai
+1. Có tài khoản SMTP hỗ trợ STARTTLS và tên miền gửi mail đã cấu hình SPF, DKIM, DMARC; thiếu các bản ghi này, mã dễ rơi vào thư rác.
+2. Trong `.env.production`, đặt `APP_REGISTRATION_MODE=open`, `APP_PASSWORD_RESET_ENABLED=true`, `APP_MAIL_FROM`, `SPRING_MAIL_HOST`, `SPRING_MAIL_PORT`, `SPRING_MAIL_USERNAME`; để trống `APP_REGISTRATION_ALLOWED_EMAILS`. Ghi mật khẩu SMTP vào `secrets/smtp_password`. Thiếu SMTP, backend không khởi động ở chế độ `open`.
+3. Phát hành app mới **trước** khi đổi server, với `EXPO_PUBLIC_REGISTRATION_MODE=open` và `EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED=true`. App cũ chưa có màn hình nhập mã nên không đăng ký được; đăng nhập vẫn bình thường.
+4. Thử bằng hộp thư thật (Gmail, Outlook, iCloud): đăng ký, nhập mã, quên mật khẩu.
+5. Theo dõi log `Account email delivery failed`. Gửi mail lỗi thì người dùng không thấy lỗi, chỉ không nhận được mã.
+
+### Giới hạn request sau khi mở
+- Khi có người chạm giới hạn, log backend ghi `Rate limit reached: <tên giới hạn>`, tối đa một dòng mỗi phút cho mỗi loại, không kèm IP hay email. Dòng này lặp lại nhiều nghĩa là đang bị dò hoặc giới hạn quá chặt.
+- Pipeline deploy chỉ thay container backend. Khi `Caddyfile` đổi, phải tự nạp lại: `docker compose --env-file .env.production -f compose.production.yaml up -d --no-deps --force-recreate caddy`. Nếu Caddy chạy trực tiếp trên VM thì cập nhật file cấu hình rồi khởi động lại dịch vụ đó.
+- Các giới hạn không chặn được tấn công làm nghẽn băng thông. Cần thì bật bảo vệ DDoS ở nhà cung cấp hoặc đặt CDN phía trước.
 
 ## 7. Tham khảo chính thức
 - Android release signing: https://developer.android.com/studio/publish/app-signing

@@ -14,6 +14,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 
 @Configuration
 public class Security {
@@ -64,13 +65,13 @@ public class Security {
   }
 
   @Bean
-  SecurityFilterChain filter(HttpSecurity h) throws Exception {
+  SecurityFilterChain filter(HttpSecurity h, RateLimits limits) throws Exception {
     return h.csrf(c -> c.disable())
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .authorizeHttpRequests(
             a ->
                 a.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
+                    .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/verify-email", "/api/v1/auth/login",
                         "/api/v1/auth/refresh", "/api/v1/auth/logout",
                         "/api/v1/auth/forgot-password", "/api/v1/auth/reset-password").permitAll()
                     .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
@@ -79,6 +80,7 @@ public class Security {
                     .anyRequest().denyAll())
         .oauth2ResourceServer(
             o -> o.jwt(j -> {}).authenticationEntryPoint((q, r, e) -> unauthorized(r)))
+        .addFilterAfter(new UserThrottleFilter(limits), AuthorizationFilter.class)
         .exceptionHandling(e -> e.authenticationEntryPoint((q, r, x) -> unauthorized(r)))
         .build();
   }

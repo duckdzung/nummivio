@@ -19,7 +19,7 @@ const { DemoStore } = load("demo", {});
 const denied = () => assert.fail("unexpected network/native call");
 const secure = { getItemAsync: denied, setItemAsync: denied, deleteItemAsync: denied };
 function client(native=secure, network=denied) {
-  const { ApiClient } = load("api", { "expo-secure-store": native, "./demo":{ DemoStore },"./releaseConfig":load("releaseConfig",{}) }, network);
+  const { ApiClient } = load("api", { "./sessionStore": native, "./demo":{ DemoStore },"./releaseConfig":load("releaseConfig",{}) }, network);
   return new ApiClient();
 }
 const day = () => {const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");};

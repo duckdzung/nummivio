@@ -1,5 +1,6 @@
 import React,{useState,useRef} from "react";
-import {View,Pressable,useWindowDimensions} from "react-native";
+import {View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import {useTheme,font,space,radius} from "./theme";
 import {Icon} from "./brand";

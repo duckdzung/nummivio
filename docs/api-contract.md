@@ -2,8 +2,13 @@
 
 Base path `/api/v1`. JSON camelCase, UUID strings, money as integer VND minor units (safe JS integers; max 9,000,000,000,000,000), dates ISO `YYYY-MM-DD`, timestamps ISO UTC. Bearer access token for every route except auth. Errors `{code,message}`. IDs generated server-side unless specified. All resources owner scoped. Responses are objects or arrays, not wrappers; 204 for deletion.
 
+## Limits
+- 429 `TOO_MANY_REQUESTS` with `Retry-After` in seconds when a request limit is reached. 503 with `Retry-After` when sign-ins are saturated. 409 `CONFLICT` with a Vietnamese message when an account reaches a row limit. A retried `clientRequestId` still returns the existing entry at that limit.
+- The proxy accepts bodies up to 32 KB for auth, 20 MB for `/backup/restore` and 256 KB elsewhere. Search text is at most 200 characters, and icons at most 64.
+
 ## Auth and settings
-- POST `/auth/register` `{email,password,displayName}` -> `{accessToken,refreshToken,user:{id,email,displayName}}`
+- POST `/auth/register` `{email,password,displayName}` -> `{accessToken,refreshToken,user:{id,email,displayName}}`. With email verification on, it answers 202 `{verificationId}` instead, emails a six-digit code and creates no account. The answer is the same when the email is already registered; its owner gets a notice without a code. Call it again for a new code, which has a new ID.
+- POST `/auth/verify-email` `{verificationId,code}` -> same session as register. A code lasts 15 minutes and five attempts, and works only with its own ID. Every refusal is 400 `Invalid or expired verification code`.
 - POST `/auth/login` `{email,password}` -> same
 - POST `/auth/refresh` `{refreshToken}` -> same
 - POST `/auth/logout` `{refreshToken}` -> 204

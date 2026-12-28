@@ -2,6 +2,7 @@ package com.nummivio.features;
 import com.nummivio.application.Ledger;
 import com.nummivio.domain.Entry;
 import com.nummivio.infrastructure.JdbcCategoryTree;
+import com.nummivio.infrastructure.Quotas;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.security.Principal;
 import java.time.LocalDate;
@@ -13,8 +14,8 @@ import org.springframework.http.HttpStatus;
 
 @org.springframework.stereotype.Service @Transactional
 class JdbcRecurring implements RecurringOperations {
- final JdbcTemplate db; final Ledger ledger; final ObjectMapper json;
- JdbcRecurring(JdbcTemplate db,Ledger ledger,ObjectMapper json){this.db=db;this.ledger=ledger;this.json=json;}
+ final JdbcTemplate db; final Ledger ledger; final ObjectMapper json; final Quotas quotas;
+ JdbcRecurring(JdbcTemplate db,Ledger ledger,ObjectMapper json,Quotas quotas){this.quotas=quotas;this.db=db;this.ledger=ledger;this.json=json;}
  static final String projection="select id,template::text,frequency,next_date,active from recurring where user_id=?";
 
  public Entry decode(String s){try{return json.readValue(s,Entry.class);}catch(Exception e){throw new IllegalArgumentException("Invalid template");}}
@@ -36,7 +37,7 @@ class JdbcRecurring implements RecurringOperations {
     UUID retained = old != null && !active ? old.transaction().categoryId() : null;
     ledger.validate(u, e, retained);
   }
-  if(old==null){id=UUID.randomUUID();db.update("insert into recurring(id,user_id,template,frequency,next_date,active,anchor_day) values(?,?,?::jsonb,?,?,?,?)",id,u,encode(e),frequency.name(),next,active,next.getDayOfMonth());}
+  if(old==null){quotas.requireRoom(u,Quotas.Kind.RECURRING);id=UUID.randomUUID();db.update("insert into recurring(id,user_id,template,frequency,next_date,active,anchor_day) values(?,?,?::jsonb,?,?,?,?)",id,u,encode(e),frequency.name(),next,active,next.getDayOfMonth());}
   else db.update("update recurring set template=?::jsonb,frequency=?,next_date=?,active=?,anchor_day=case when next_date<>? then ? else anchor_day end where id=? and user_id=?",encode(e),frequency.name(),next,active,next,next.getDayOfMonth(),id,u);
   return new Rule(id,e,frequency,next,active);
  }

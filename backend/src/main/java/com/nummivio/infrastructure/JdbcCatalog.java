@@ -15,8 +15,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class JdbcCatalog implements Catalog {
   private final JdbcTemplate db;
 
-  public JdbcCatalog(JdbcTemplate db) {
+  private final Quotas quotas;
+
+  public JdbcCatalog(JdbcTemplate db, Quotas quotas) {
     this.db = db;
+    this.quotas = quotas;
   }
 
   static final String W =
@@ -52,6 +55,7 @@ public class JdbcCatalog implements Catalog {
     if (id == null) {
       long initial = v.openingBalance() == null ? 0 : v.openingBalance();
       if (initial < -Entry.MAX || initial > Entry.MAX) throw new IllegalArgumentException();
+      quotas.requireRoom(u, Quotas.Kind.WALLETS);
       id = UUID.randomUUID();
       db.update(
           "insert into wallets(id,user_id,name,type,opening_balance,icon) values(?,?,?,?,?,?)",
@@ -89,7 +93,10 @@ public class JdbcCatalog implements Catalog {
     JdbcCategoryTree.lock(db, u, true);
     var tree = JdbcCategoryTree.load(db, u, null);
     boolean create = id == null;
-    if (create) id = UUID.randomUUID();
+    if (create) {
+      quotas.requireRoom(u, Quotas.Kind.CATEGORIES);
+      id = UUID.randomUUID();
+    }
     var old = tree.get(id);
     if (!create && old == null)
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
@@ -123,6 +130,7 @@ public class JdbcCatalog implements Catalog {
 
   public Object tag(UUID u, Tag t) {
     valid(t.name());
+    quotas.requireRoom(u, Quotas.Kind.TAGS);
     UUID id = UUID.randomUUID();
     db.update("insert into tags(id,user_id,name) values(?,?,?)", id, u, t.name().trim());
     return Map.of("id", id, "name", t.name().trim());

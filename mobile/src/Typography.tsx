@@ -1,5 +1,5 @@
 import React from "react";
-import {Text as NativeText,TextInput as NativeInput,StyleSheet,type TextProps,type TextInputProps,type TextStyle,type StyleProp} from "react-native";
+import {Platform,Text as NativeText,TextInput as NativeInput,StyleSheet,type TextProps,type TextInputProps,type TextStyle,type StyleProp} from "react-native";
 import {useFonts} from "expo-font";
 
 const Loaded=React.createContext(false);
@@ -26,8 +26,20 @@ function useTypeface(style:StyleProp<TextStyle>){
   const fontFamily=n>=700?"ManropeBold":n>=600?"ManropeSemiBold":n>=500?"ManropeMedium":"ManropeRegular";
   return [style,{fontFamily,fontWeight:"normal"} as TextStyle];
 }
+/** react-native-web ignores adjustsFontSizeToFit, which would cut off a long amount. */
+function FitText({style,adjustsFontSizeToFit:_fit,minimumFontScale=.5,...props}:TextProps){
+  const ref=React.useRef<NativeText>(null),size=Number(StyleSheet.flatten(style)?.fontSize)||14;
+  React.useLayoutEffect(()=>{
+    const el=ref.current as unknown as HTMLElement|null;if(!el)return;
+    const fit=()=>{el.style.fontSize=size+"px";const room=el.clientWidth,need=el.scrollWidth;if(room>0&&need>room)el.style.fontSize=Math.max(minimumFontScale,room/need*.99)*size+"px";};
+    fit();const watch=new ResizeObserver(fit);watch.observe(el.parentElement||el);return()=>watch.disconnect();
+  });
+  return <NativeText {...props} ref={ref} style={useTypeface(style)}/>;
+}
+function PlainText({style,...props}:TextProps){return <NativeText {...props} style={useTypeface(style)}/>;}
 export function AppText({style,...props}:TextProps){
-  return <NativeText {...props} style={useTypeface(style)}/>;
+  if(Platform.OS==="web"&&props.adjustsFontSizeToFit)return <FitText {...props} style={style}/>;
+  return <PlainText {...props} style={style}/>;
 }
 export const AppInput=React.forwardRef<NativeInput,TextInputProps>(function AppInput({style,...props},ref){
   return <NativeInput {...props} ref={ref} style={useTypeface(style)}/>;

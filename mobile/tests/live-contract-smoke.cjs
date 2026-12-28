@@ -12,7 +12,7 @@ function load(name,deps={}){
 const {DemoStore}=load("demo"),config=load("releaseConfig");
 const fixture=(memory=new Map())=>{
  const native={getItemAsync:async k=>memory.get(k)||null,setItemAsync:async(k,v)=>memory.set(k,v),deleteItemAsync:async k=>memory.delete(k)};
- const {ApiClient}=load("api",{"expo-secure-store":native,"./demo":{DemoStore},"./releaseConfig":config});
+ const {ApiClient}=load("api",{"./sessionStore":native,"./demo":{DemoStore},"./releaseConfig":config});
  return {api:new ApiClient(),memory};
 };
 const iso=d=>d.toISOString().slice(0,10);

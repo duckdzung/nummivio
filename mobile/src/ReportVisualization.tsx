@@ -1,6 +1,7 @@
 import React from "react";
 import Svg,{Circle} from "react-native-svg";
-import { Pressable,  View, useWindowDimensions } from "react-native";
+import {View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import { Icon, type IconName } from "./brand";
 import {useTheme,font,space,radius} from "./theme";

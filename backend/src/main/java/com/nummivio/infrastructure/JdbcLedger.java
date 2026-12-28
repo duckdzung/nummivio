@@ -15,8 +15,11 @@ import org.springframework.web.server.ResponseStatusException;
 public class JdbcLedger implements LedgerStore {
   private final JdbcTemplate db;
 
-  public JdbcLedger(JdbcTemplate db) {
+  private final Quotas quotas;
+
+  public JdbcLedger(JdbcTemplate db, Quotas quotas) {
     this.db = db;
+    this.quotas = quotas;
   }
 
   static final String FIELDS =
@@ -82,6 +85,7 @@ public class JdbcLedger implements LedgerStore {
       args.add(category);
       args.add(owner);
     }
+    if (search != null && search.length() > 200) throw new IllegalArgumentException("Invalid search");
     if (search != null && !search.isBlank()) {
       sql += """
            and exists(select 1 from unnest(array[
@@ -122,6 +126,7 @@ public class JdbcLedger implements LedgerStore {
 
   public UUID write(UUID owner, UUID id, Entry e) {
     if (id == null) {
+      quotas.requireRoom(owner, Quotas.Kind.TRANSACTIONS);
       id = UUID.randomUUID();
       db.update(
           "insert into"

@@ -3,13 +3,16 @@ import {SelectField} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {EntryRow,DayTitle,DayFooter,type Group} from "../TransactionRows";
 import React,{useMemo,useState,useEffect,useRef} from "react";
-import {View,Pressable,BackHandler,SectionList,ScrollView,RefreshControl,useWindowDimensions,Keyboard} from "react-native";
+import {View,SectionList,ScrollView,RefreshControl,useWindowDimensions,Keyboard} from "react-native";
+import {Pressable} from "../Pressable";
+import {BackHandler} from "../back";
 import {AppText as Text} from "../Typography";
 import type {ApiClient} from "../api";
 import {errorMessage,passwordProblem,emailProblem,passwordHint} from "../errors";
 import {Page,Muted,Btn,Field} from "../components";
 import {Empty} from "../secondary";
 import {useTheme,font,space,radius} from "../theme";
+import {useDesktop,useGutter} from "../layout";
 import {Wordmark,Illustration,StateArt,Icon,categoryIcon,walletIcon} from "../brand";
 import {Words,Heading,IconButton,Rule,Segment,SearchBox,Sheet,BottomSheet,ActionRow,Confirm} from "../LedgerUI";
 import {FlowPair} from "../ReportVisualization";
@@ -37,6 +40,8 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
     [err, X] = useState("");
   const [recovery, setRecovery] = useState<"off" | "email" | "code">("off");
   const [code, setCode] = useState(""),[success,OK]=useState("");
+  // Set while a new account waits for the code sent to its email.
+  const [verification,VI]=useState<string|null>(null),[resent,RS]=useState(false);
   const [emailError,EE]=useState(""),[passError,PE]=useState("");
   const changeEmail=(value:string)=>{E(value);EE("");},changePass=(value:string)=>{P(value);PE("");};
   const resetErrors=()=>{X("");EE("");PE("");};
@@ -135,17 +140,42 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
     if(reg&&!fieldsValid(true,true))return;
     B(true);
     try {
-      await api.auth(reg ? "register" : "login", {
+      const pending=await api.auth(reg ? "register" : "login", {
         email: email.trim(),
         password: pass,
         ...(reg ? { displayName: name.trim(), ...(registrationMode==="invite"?{inviteCode:invite.trim()}:{}) } : {}),
       });
+      if(pending){RS(!!verification);VI(pending);setCode("");}
     } catch (e) {
       X(errorMessage(e,reg?"register":"login"));
     } finally {
       B(false);
     }
   }
+  async function confirmEmail() {
+    X("");RS(false);B(true);
+    try {
+      await api.auth("verify-email",{verificationId:verification,code:code.trim()});
+    } catch (e) {
+      X(errorMessage(e));
+    } finally {
+      B(false);
+    }
+  }
+  if (verification)
+    return (
+      <Page>
+        <Wordmark/>
+        <Words header size={font.title} weight="600">Xác nhận email</Words>
+        <Muted>Nhập mã 6 số trong email gửi đến {email.trim()}. Mã dùng được trong 15 phút. Nếu chưa thấy email, hãy xem mục thư rác.</Muted>
+        <Field label="Mã xác nhận" value={code} onChangeText={value=>setCode(value.replace(/\D/g,"").slice(0,6))} keyboardType="number-pad" autoComplete="one-time-code" textContentType="oneTimeCode"/>
+        <ErrorLine s={err}/>
+        {resent&&<Text accessibilityLiveRegion="polite" style={{color:c.ink}}>Đã gửi mã mới. Mã cũ không dùng được ở đây nữa.</Text>}
+        <Btn primary title={busy?"Đang xử lý…":"Tạo tài khoản"} disabled={busy||code.length!==6} onPress={confirmEmail}/>
+        <Btn title="Gửi mã mới" secondary disabled={busy} onPress={()=>{RS(false);void submit();}}/>
+        <Btn title="Sửa thông tin đăng ký" icon="back" secondary disabled={busy} onPress={()=>{VI(null);RS(false);setCode("");resetErrors();}}/>
+      </Page>
+    );
   return (
     <Page compact={height<740||keyboardOpen}>
       <View style={{alignItems:"center",gap:height<740?10:16,paddingTop:!reg&&!keyboardOpen&&height>=680?12:0}}>
@@ -153,7 +183,7 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
         {!reg&&!keyboardOpen&&height>=680&&width/fontScale>=300&&<View style={{alignItems:"center",justifyContent:"center",minHeight:height<740?112:136}}><Illustration name="onboarding" width={Math.min(height>=740?212:180,width-64)}/></View>}
         <Words header size={font.title} weight="500" style={{textAlign:"center"}}>{reg?"Tạo tài khoản":"Sổ thu chi của bạn"}</Words>
       </View>
-      {!!sessionMessage&&<ErrorLine s={sessionMessage}/>} {!!(success||sessionSuccess)&&<Text accessibilityLiveRegion="polite" style={{color:c.ink}}>{success||sessionSuccess}</Text>}
+      {!!sessionMessage&&<ErrorLine s={sessionMessage}/>}{!!(success||sessionSuccess)&&<Text accessibilityLiveRegion="polite" style={{color:c.ink}}>{success||sessionSuccess}</Text>}
       {reg && <Field label="Tên của bạn" value={name} onChangeText={N} />}
       <Field
         label="Email"
@@ -190,7 +220,7 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
   );
 }
 type Shared={books:Books;onEdit:(route:DraftRoute)=>void;onRefresh:()=>void;refreshing:boolean;active:boolean};
-type LedgerProps=Shared & {onSettings:()=>void;onDemo?:()=>void;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
+type LedgerProps=Shared & {onSettings?:()=>void;onDemo?:()=>void;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
 function Total({n,size=font.total,emphasis=false}:{n:number;size?:number;emphasis?:boolean}){const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontWeight:emphasis?"600":"500",fontSize:size,letterSpacing:-1.15,fontVariant:["tabular-nums"],color:c.ink}}>{money(n)}</Text>;}
 type Filters={kind:string;wallet:string;category:string};
 const blankFilters:Filters={kind:"",wallet:"",category:""};
@@ -237,7 +267,7 @@ function FilterChips({filters,index,onRemove,onClear}:{filters:Filters;index:Ind
   </View>;
 }
 export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDemo,onDateContext,onCalendarModeChange,revealTx,onRevealDone,active}:LedgerProps){
- const c=useTheme(),today=isoLocal(),nowMonth=today.slice(0,7),{width,fontScale}=useWindowDimensions();
+ const c=useTheme(),gutter=useGutter(),desktop=useDesktop(),today=isoLocal(),nowMonth=today.slice(0,7),{width,fontScale}=useWindowDimensions();
  // The short month keeps every ledger control on one row on the smallest phones.
  const narrow=width/fontScale<350;
  const [month,M]=useState(nowMonth),[mode,V]=useState("list"),[day,D]=useState(today);
@@ -299,11 +329,11 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDem
  const setEffective=(f:Filters)=>{if(searching)SF(f);else F(f);};
  const chips=<FilterChips filters={effective} index={index} onRemove={key=>setEffective({...effective,[key]:""})} onClear={()=>setEffective(blankFilters)}/>;
  const demo=onDemo&&<Pressable accessibilityRole="button" accessibilityLabel="Dữ liệu demo và tùy chọn" onPress={onDemo} style={{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center"}}><View style={{borderRadius:radius.full,backgroundColor:c.highlight,paddingVertical:4,paddingHorizontal:8}}><Words size={font.caption} weight="600">Demo</Words></View></Pressable>;
- const toolbar=<View style={{paddingHorizontal:20,paddingTop:5,backgroundColor:c.bg}}>
+ const toolbar=<View style={{paddingHorizontal:gutter,paddingTop:5,backgroundColor:c.bg}}>
    {searching?<View style={{flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:56,marginLeft:-8,marginRight:-6}}>
      <IconButton label="Đóng tìm kiếm" name="back" onPress={closeSearch}/>
      <View style={{flex:1,minWidth:0}}><SearchBox value={query} onChange={Q} placeholder="Tìm giao dịch" autoFocus showIcon={false}/></View>{filterButton}
-   </View>:<Heading title="Sổ chi tiêu" wordmark><IconButton label="Tìm giao dịch" name="search" onPress={openSearch}/><IconButton label="Cá nhân và cài đặt" name="profile" onPress={onSettings}/></Heading>}
+   </View>:<Heading title="Sổ chi tiêu" wordmark={!desktop}><IconButton label="Tìm giao dịch" name="search" onPress={openSearch}/>{onSettings&&<IconButton label="Cá nhân và cài đặt" name="profile" onPress={onSettings}/>}</Heading>}
    {searching&&<View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:space.sm,flexWrap:"wrap"}}>
      <Pressable accessibilityRole="button" accessibilityLabel={"Phạm vi tìm kiếm, "+searchPeriodLabel(period)} onPress={()=>{Keyboard.dismiss();P("search-period");}} style={{flexDirection:"row",alignItems:"center",gap:space.sm,minHeight:48,flexShrink:1}}>
        <Icon name="calendar" size={18}/><Words size={font.label} weight="600" style={{flexShrink:1}}>{searchPeriodLabel(period)}</Words><Icon name="chevron-down" size={14}/>
@@ -337,10 +367,10 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDem
  </View>;
  const noWallet=!books.wallets.some(w=>!w.archived);
  const clearFilters=filteredCount>0&&<View style={{alignItems:"center"}}><Btn secondary title="Bỏ bộ lọc" onPress={()=>setEffective(blankFilters)}/></View>;
- const empty=!searching&&noWallet&&!filteredCount?<View style={{alignItems:"center"}}><StateArt name="wallet-empty" compact title="Tạo ví để bắt đầu ghi khoản" description="Mỗi khoản thu chi thuộc về một ví, ví dụ Tiền mặt."/><Btn primary title="Tạo ví" onPress={()=>onEdit({})}/></View>:searching?<><StateArt name="search-empty" compact title="Không có kết quả" description={period.kind!=="all"?"Thử đổi kỳ hoặc từ khóa.":"Thử từ khóa khác."}/>{clearFilters}</>:visibleCalendar?<Empty title={!day.startsWith(month+"-")?"Chọn một ngày trong lịch":filteredCount?"Không có kết quả":"Không có giao dịch ngày "+shortDate(day)} body={!day.startsWith(month+"-")?"Chạm ngày để xem giao dịch hoặc ghi khoản.":filteredCount?"Thử bỏ bộ lọc.":"Chọn ngày khác hoặc ghi khoản cho ngày đang xem."}/>:filteredCount?<><StateArt name="search-empty" compact title="Không có kết quả"/>{clearFilters}</>:<StateArt name="transaction-empty" compact title="Tháng này chưa có giao dịch" description="Chạm + để ghi khoản."/>;
+ const empty=!searching&&noWallet&&!filteredCount?<View style={{alignItems:"center"}}><StateArt name="wallet-empty" compact title="Tạo ví để bắt đầu ghi khoản" description="Mỗi khoản thu chi thuộc về một ví, ví dụ Tiền mặt."/><Btn primary title="Tạo ví" onPress={()=>onEdit({})}/></View>:searching?<><StateArt name="search-empty" compact title="Không có kết quả" description={period.kind!=="all"?"Thử đổi kỳ hoặc từ khóa.":"Thử từ khóa khác."}/>{clearFilters}</>:visibleCalendar?<Empty title={!day.startsWith(month+"-")?"Chọn một ngày trong lịch":filteredCount?"Không có kết quả":"Không có giao dịch ngày "+shortDate(day)} body={!day.startsWith(month+"-")?"Chạm ngày để xem giao dịch hoặc ghi khoản.":filteredCount?"Thử bỏ bộ lọc.":"Chọn ngày khác hoặc ghi khoản cho ngày đang xem."}/>:filteredCount?<><StateArt name="search-empty" compact title="Không có kết quả"/>{clearFilters}</>:<StateArt name="transaction-empty" compact title="Tháng này chưa có giao dịch" description={desktop?"Chọn Ghi khoản để bắt đầu.":"Chạm + để ghi khoản."}/>;
  return <View style={{flex:1}}>
    {toolbar}
-   <SectionList ref={list} {...viewability} sections={grouped} keyExtractor={t=>t.id} onScroll={e=>{scrollOffset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={32} stickySectionHeadersEnabled={false} onScrollToIndexFailed={({index,averageItemLength})=>{list.current?.getScrollResponder()?.scrollTo?.({y:index*averageItemLength,animated:false});}} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingHorizontal:20,paddingTop:searching?4:0,paddingBottom:18}}
+   <SectionList ref={list} {...viewability} sections={grouped} keyExtractor={t=>t.id} onScroll={e=>{scrollOffset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={32} stickySectionHeadersEnabled={false} onScrollToIndexFailed={({index,averageItemLength})=>{list.current?.getScrollResponder()?.scrollTo?.({y:index*averageItemLength,animated:false});}} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingHorizontal:gutter,paddingTop:searching?4:0,paddingBottom:18}}
    refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink}/>} ListHeaderComponent={sectionHeader} renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>}
    renderItem={({item})=><EntryRow entry={item} index={index} wallet={effective.wallet||undefined} open={()=>onEdit({tx:item})}/>} ListEmptyComponent={empty}/>
    {sheet==="month"&&<BottomSheet title="Chọn kỳ xem sổ" onClose={()=>P(null)}><MonthChooser month={month} max={ledgerMax.slice(0,7)} onSelect={setMonth}/></BottomSheet>}
@@ -350,7 +380,7 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDem
 }
 
 export function WalletsScreen({api,books,onEdit,onRefresh,refreshing,active,onWalletContext,onChanged}:{api:ApiClient;onWalletContext:(id?:string)=>void;onChanged:(msg:string)=>void}&Shared){
- const c=useTheme(),{width,fontScale}=useWindowDimensions(),stacked=fontScale>=1.3||width/fontScale<300,[wid,W]=useState<string|null>(null),[edit,E]=useState<Wallet|"new"|null>(null),[menu,M]=useState(false),[archive,A]=useState(false),[archivedVisible,AV]=useState(false),[busy,B]=useState(false),[error,X]=useState(""),lock=useRef(false);
+ const c=useTheme(),gutter=useGutter(),{width,fontScale}=useWindowDimensions(),stacked=fontScale>=1.3||width/fontScale<300,[wid,W]=useState<string|null>(null),[edit,E]=useState<Wallet|"new"|null>(null),[menu,M]=useState(false),[archive,A]=useState(false),[archivedVisible,AV]=useState(false),[busy,B]=useState(false),[error,X]=useState(""),lock=useRef(false);
  const index=useMemo(()=>makeIndex(books),[books]),w=wid?index.wallets.get(wid):undefined;
  const grouped=useMemo(()=>w?groupDays(sortTx(books.transactions.filter(t=>t.walletId===w.id||t.toWalletId===w.id)),w.id):[],[w,books.transactions]);
  useEffect(()=>{onWalletContext(w?.id);},[w,onWalletContext]);
@@ -358,18 +388,18 @@ export function WalletsScreen({api,books,onEdit,onRefresh,refreshing,active,onWa
  async function setArchived(){if(!w||lock.current)return;lock.current=true;B(true);A(false);X("");try{await api.patch("/wallets/"+w.id,{archived:!w.archived});onChanged(w.archived?"Đã khôi phục ví.":"Đã lưu trữ ví.");}catch(e){X(errorMessage(e));}finally{lock.current=false;B(false);}}
  const editor=edit&&<WalletEditor api={api} wallet={edit==="new"?undefined:edit} onClose={()=>E(null)} onSaved={saved=>{E(null);W(saved.id);onChanged(edit==="new"?"Đã tạo ví.":"Đã cập nhật ví.");}}/>;
  const renderRoute=()=>{
- if(w)return <><SectionList style={{flex:1}} sections={grouped} keyExtractor={t=>t.id} stickySectionHeadersEnabled={false} contentContainerStyle={{paddingHorizontal:20,paddingTop:5,paddingBottom:18}}
+ if(w)return <><SectionList style={{flex:1}} sections={grouped} keyExtractor={t=>t.id} stickySectionHeadersEnabled={false} contentContainerStyle={{paddingHorizontal:gutter,paddingTop:5,paddingBottom:18}}
   refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}
   ListHeaderComponent={<View style={{gap:space.sm}}><View style={{flexDirection:"row",alignItems:"center"}}><IconButton name="back" label="Trở về danh sách ví" onPress={()=>W(null)}/><View style={{flex:1}}><Words size={font.title} weight="600" header>{w.name}</Words></View><IconButton name="settings" label="Tùy chọn ví" onPress={()=>M(true)} disabled={busy}/></View>
     <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={walletIcon(w.type,w.icon)} size={19}/><Words size={font.small} muted>{"Số dư"}{w.archived?" · Đã lưu trữ":""}</Words></View><Total n={w.balance}/><Rule/>{!!error&&<Words danger>{error}</Words>}</View>}
   renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>} renderItem={({item})=><EntryRow entry={item} index={index} wallet={w.id} open={()=>onEdit({tx:item})}/>} ListEmptyComponent={<StateArt name="transaction-empty" compact title="Chưa có giao dịch trong ví này"/>}/>
-  {!w.archived&&<View style={{paddingHorizontal:20,paddingVertical:10}}><Btn primary icon="plus" title="Ghi khoản" onPress={()=>onEdit({walletId:w.id})}/></View>}
+  {!w.archived&&<View style={{paddingHorizontal:gutter,paddingVertical:10}}><Btn primary icon="plus" title="Ghi khoản" onPress={()=>onEdit({walletId:w.id})}/></View>}
   {editor}
   {menu&&<BottomSheet title={w.name} onClose={()=>M(false)}><ActionRow label="Sửa ví" icon="edit" onPress={()=>{M(false);E(w);}}/>{!w.archived&&<ActionRow label="Chuyển sang ví khác" icon="transfer" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"TRANSFER"});}}/>}{!w.archived&&<ActionRow label="Điều chỉnh số dư" icon="adjustment" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"ADJUSTMENT"});}}/>}<ActionRow label={w.archived?"Khôi phục ví":"Lưu trữ ví"} icon={w.archived?"restore":"archive"} onPress={()=>{M(false);A(true);}}/></BottomSheet>}
   {archive&&<Confirm title={w.archived?"Khôi phục ví?":"Lưu trữ ví?"} detail="Lịch sử giao dịch và số dư được giữ nguyên." cancel={()=>A(false)} confirm={w.archived?"Khôi phục":"Lưu trữ"} action={()=>void setArchived()}/>}
  </>;
  const list=books.wallets.filter(w=>!w.archived||archivedVisible),hasArchived=books.wallets.some(w=>w.archived),total=books.wallets.reduce((n,v)=>n+v.balance,0);
- return <><ScrollView contentContainerStyle={{paddingHorizontal:20,paddingTop:5,paddingBottom:18,gap:space.md}} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}>
+ return <><ScrollView contentContainerStyle={{paddingHorizontal:gutter,paddingTop:5,paddingBottom:18,gap:space.md}} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}>
   <Heading title="Ví"><IconButton name="plus" label="Tạo ví mới" onPress={()=>E("new")}/></Heading>
   <View style={{gap:space.sm,paddingTop:5,paddingBottom:12}}><Words size={font.small} muted>Số dư tất cả ví</Words><Total n={total}/>{hasArchived&&<Words muted size={font.small}>Bao gồm ví đã lưu trữ.</Words>}</View><Rule/>
   {list.map(x=><React.Fragment key={x.id}><Pressable accessibilityRole="button" accessibilityLabel={x.name+", "+money(x.balance)} onPress={()=>{X("");W(x.id);}} style={{flexDirection:"row",alignItems:"center",gap:space.md,minHeight:60}}><Icon name={walletIcon(x.type,x.icon)} size={23}/><View style={{flex:1,gap:space.xxs}}><Words weight="500">{x.name}</Words>{(x.archived||!x.name.toLowerCase().includes((walletKinds[x.type]||"").toLowerCase()))&&<Words size={font.small} muted>{x.archived?"Đã lưu trữ":walletKinds[x.type]}</Words>}{stacked&&<Words weight="500">{money(x.balance)}</Words>}</View>{!stacked&&<Words weight="500" style={{maxWidth:"48%",textAlign:"right"}}>{money(x.balance)}</Words>}<Icon name="next" size={16}/></Pressable><Rule/></React.Fragment>)}

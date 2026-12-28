@@ -1,9 +1,12 @@
 import React from "react";
-import {View,TextInput,Pressable,ScrollView,Modal,Animated,Platform,KeyboardAvoidingView,StyleSheet,AccessibilityInfo,findNodeHandle,PanResponder,Keyboard,useWindowDimensions,type ViewStyle} from "react-native";
+import {View,TextInput,ScrollView,Modal,Animated,Platform,KeyboardAvoidingView,StyleSheet,AccessibilityInfo,findNodeHandle,PanResponder,Keyboard,useWindowDimensions,type ViewStyle} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text,AppInput} from "./Typography";
 import {SafeAreaView} from "react-native-safe-area-context";
 import {useTheme,contentWidth,contentFrame,font,space,radius} from "./theme";
 import {Icon,Wordmark,type IconName} from "./brand";
+import {BackHandler} from "./back";
+import {useDesktop} from "./layout";
 import {MotionSurface,CoveredProvider,useReducedMotion,useIsMountedLayer} from "./motion";
 export {useReducedMotion} from "./motion";
 
@@ -43,12 +46,13 @@ export function SearchBox({value,onChange,placeholder,autoFocus=false,showIcon=t
   </View>;
 }
 export function Sheet({title,onClose,children,footer,scroll=true}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode;scroll?:boolean}){
-  const c=useTheme();const content:ViewStyle={paddingHorizontal:20,paddingBottom:16,gap:space.md};
-  return <ModalLayer close={onClose} body={<SafeAreaView style={{flex:1,backgroundColor:c.bg}}><KeyboardAvoidingView style={contentFrame} behavior={Platform.OS==="ios"?"padding":undefined}>
+  const c=useTheme(),desktop=useDesktop();const content:ViewStyle={paddingHorizontal:20,paddingBottom:16,gap:space.md};
+  const frame=(page:React.ReactNode)=>desktop?<View style={{flex:1,justifyContent:"center",alignItems:"center",backgroundColor:"rgba(0,0,0,.38)",padding:24}}><Pressable testID="backdrop" accessibilityRole="button" accessibilityLabel="Đóng hộp thoại" onPress={onClose} style={StyleSheet.absoluteFillObject}/><MotionSurface kind="panel" style={{width:"100%",maxWidth:560,height:"90%",maxHeight:720,borderRadius:radius.group,overflow:"hidden"}}>{page}</MotionSurface></View>:page;
+  return <ModalLayer transparent={desktop} close={onClose} body={frame(<SafeAreaView style={{flex:1,backgroundColor:c.bg}}><KeyboardAvoidingView style={contentFrame} behavior={Platform.OS==="ios"?"padding":undefined}>
     <View style={{paddingLeft:20,paddingRight:10,paddingTop:5}}><Heading title={title}><IconButton label="Đóng" name="close" onPress={onClose}/></Heading></View>
     {scroll?<ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={content}>{children}</ScrollView>:<View style={[content,{flex:1}]}>{children}</View>}
-    {!!footer&&<View style={{paddingHorizontal:20,paddingBottom:10,paddingTop:6,backgroundColor:c.bg}}>{footer}</View>}
-  </KeyboardAvoidingView></SafeAreaView>}/>;
+    {!!footer&&<View style={{paddingHorizontal:20,paddingBottom:desktop?18:10,paddingTop:6,backgroundColor:c.bg}}>{footer}</View>}
+  </KeyboardAvoidingView></SafeAreaView>)}/>;
 }
 export function Confirm({title,detail,confirm,action,cancel,danger=false,cancelLabel="Hủy"}:{title:string;detail:string;confirm:string;action:()=>void;cancel:()=>void;danger?:boolean;cancelLabel?:string}){
   const c=useTheme();return <Popup title={title} onClose={cancel}><Words muted>{detail}</Words><View style={{flexDirection:"row",justifyContent:"flex-end",flexWrap:"wrap",gap:space.sm}}><Pressable accessibilityRole="button" onPress={cancel} style={{minHeight:48,paddingHorizontal:10,justifyContent:"center"}}><Words weight="600">{cancelLabel}</Words></Pressable><Pressable accessibilityRole="button" onPress={action} style={{minHeight:48,borderRadius:radius.control,backgroundColor:danger?c.danger:c.ink,paddingHorizontal:15,justifyContent:"center"}}><Text style={{fontSize:font.body,fontWeight:"700",color:c.bg}}>{confirm}</Text></Pressable></View></Popup>;
@@ -100,7 +104,10 @@ function ModalRoot({body,close,transparent=false}:{body:React.ReactNode;close:()
   }),[]);
   const top=layers.filter(x=>!x.closing).at(-1);
   const cover=React.useContext(Cover),back=()=>{if(!cover)(top?.close||close)();};
-  return <Modal visible transparent={transparent} animationType={animation} onShow={()=>R(true)} presentationStyle={transparent?"overFullScreen":"fullScreen"} onRequestClose={back}>
+  // On web, Escape and the browser's Back both arrive through the back handler.
+  const latestBack=React.useRef(back);latestBack.current=back;
+  React.useEffect(()=>{if(Platform.OS!=="web")return;const h=BackHandler.addEventListener("hardwareBackPress",()=>{latestBack.current();return true;},{modal:true});return()=>h.remove();},[]);
+  return <Modal visible transparent={transparent} animationType={animation} onShow={()=>R(true)} presentationStyle={transparent?"overFullScreen":"fullScreen"} onRequestClose={Platform.OS==="web"?undefined:back}>
     <Stack.Provider value={stack}>
       <KeyboardAvoidingView behavior={Platform.OS==="android"?"height":undefined} style={{flex:1}} accessibilityViewIsModal>
         <Covered cover={cover}>
@@ -117,14 +124,14 @@ export function ModalLayer({body,close,transparent=false}:{body:React.ReactNode;
   return stack?<LayerPortal stack={stack} body={body} close={close} transparent={transparent}/>:present?<ModalRoot body={body} close={close} transparent={transparent}/>:null;
 }
 export function Popup({title,onClose,children}:{title:string;onClose:()=>void;children:React.ReactNode}){
-  const c=useTheme();return <ModalLayer transparent close={onClose} body={<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,justifyContent:"center",alignItems:"center",backgroundColor:"rgba(0,0,0,.38)",padding:20}}><Pressable accessibilityRole="button" accessibilityLabel="Đóng hộp thoại" onPress={onClose} style={StyleSheet.absoluteFillObject}/><MotionSurface kind="panel" style={{width:"100%",maxWidth:420,maxHeight:"94%",backgroundColor:c.bg,borderRadius:radius.group,padding:18,gap:space.md}}><Words size={font.sheet} header weight="700">{title}</Words><ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{gap:space.md}}>{children}</ScrollView></MotionSurface></KeyboardAvoidingView>}/>;
+  const c=useTheme();return <ModalLayer transparent close={onClose} body={<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,justifyContent:"center",alignItems:"center",backgroundColor:"rgba(0,0,0,.38)",padding:20}}><Pressable testID="backdrop" accessibilityRole="button" accessibilityLabel="Đóng hộp thoại" onPress={onClose} style={StyleSheet.absoluteFillObject}/><MotionSurface kind="panel" style={{width:"100%",maxWidth:420,maxHeight:"94%",backgroundColor:c.bg,borderRadius:radius.group,padding:18,gap:space.md}}><Words size={font.sheet} header weight="700">{title}</Words><ScrollView keyboardShouldPersistTaps="handled" bounces={false} contentContainerStyle={{gap:space.md}}>{children}</ScrollView></MotionSurface></KeyboardAvoidingView>}/>;
 }
 /** Compact bottom-aligned amount sheet, shared in native and web modal stack. */
 export function BottomSheet({title,onClose,children,footer,scroll=true,large=false}:{title:string;onClose:()=>void;children:React.ReactNode;footer?:React.ReactNode;scroll?:boolean;large?:boolean}){
-  const c=useTheme();
-  return <ModalLayer transparent close={onClose} body={<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,justifyContent:"flex-end",backgroundColor:"rgba(0,0,0,.38)"}}>
-    <Pressable accessibilityRole="button" accessibilityLabel="Đóng bảng nhập" onPress={onClose} style={StyleSheet.absoluteFillObject}/>
-    <MotionSurface kind="bottom" style={{width:"100%",maxWidth:contentWidth,alignSelf:"center",maxHeight:"94%",flexShrink:1,...(large?{height:"78%"}:{})}}><SafeAreaView edges={["bottom"]} style={{backgroundColor:c.bg,borderTopLeftRadius:radius.group,borderTopRightRadius:radius.group,maxHeight:"100%",flexShrink:1,...(large?{flex:1}:{}),paddingTop:5,paddingHorizontal:14,paddingBottom:8}}>
+  const c=useTheme(),desktop=useDesktop();
+  return <ModalLayer transparent close={onClose} body={<KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,justifyContent:desktop?"center":"flex-end",backgroundColor:"rgba(0,0,0,.38)"}}>
+    <Pressable testID="backdrop" accessibilityRole="button" accessibilityLabel="Đóng bảng nhập" onPress={onClose} style={StyleSheet.absoluteFillObject}/>
+    <MotionSurface kind={desktop?"panel":"bottom"} style={{width:"100%",maxWidth:desktop?460:contentWidth,alignSelf:"center",maxHeight:"94%",flexShrink:1,...(large?{height:"78%"}:{})}}><SafeAreaView edges={["bottom"]} style={{backgroundColor:c.bg,borderTopLeftRadius:radius.group,borderTopRightRadius:radius.group,...(desktop?{borderRadius:radius.group}:{}),maxHeight:"100%",flexShrink:1,...(large?{flex:1}:{}),paddingTop:5,paddingHorizontal:14,paddingBottom:desktop?16:8}}>
       <View style={{flexDirection:"row",alignItems:"center",gap:space.sm,paddingHorizontal:4,minHeight:48}}><Words size={font.sheet} weight="700" header style={{flex:1}}>{title}</Words><IconButton name="close" label="Đóng" onPress={onClose}/></View>
       {scroll?<ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" bounces={false} style={{flexShrink:1,flexGrow:0,minHeight:0}} contentContainerStyle={{gap:space.sm,paddingBottom:2}}>{children}</ScrollView>:<View style={{flex:1,minHeight:0,gap:space.sm}}>{children}</View>}{footer&&<View style={{paddingTop:8}}>{footer}</View>}
     </SafeAreaView></MotionSurface>

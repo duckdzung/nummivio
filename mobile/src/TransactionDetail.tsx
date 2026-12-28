@@ -1,7 +1,9 @@
 import {errorMessage} from "./errors";
 import {useIsPresent} from "./motion";
 import React,{useEffect,useRef,useState} from "react";
-import {BackHandler,Pressable,ScrollView,View,useWindowDimensions} from "react-native";
+import {ScrollView,View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
+import {BackHandler} from "./back";
 import {AppText as Text} from "./Typography";
 import {useTheme,font,space,radius} from "./theme";
 import type {ApiClient} from "./api";

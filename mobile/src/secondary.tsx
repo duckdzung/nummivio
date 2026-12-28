@@ -2,13 +2,13 @@ import {errorMessage} from "./errors";
 import {SelectField,type SelectOption} from "./Selection";
 import {useIsPresent} from "./motion";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator, BackHandler, KeyboardAvoidingView, Platform,
-  Pressable, RefreshControl, ScrollView,  TextInput, View, useWindowDimensions,
-} from "react-native";
+import {ActivityIndicator,KeyboardAvoidingView,Platform,RefreshControl,ScrollView,TextInput,View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
+import {BackHandler} from "./back";
 import {AppText as Text,AppInput} from "./Typography";
 import { Icon, Illustration, type IconName, type IllustrationName } from "./brand";
 import {useTheme,font,space,radius} from "./theme";
+import {useGutter} from "./layout";
 import { MonthChooser } from "./Calendar";
 import { Confirm, Sheet, BottomSheet, Segment, IconButton } from "./LedgerUI";
 
@@ -150,18 +150,18 @@ export function Progress({value,max,label,danger=false}:{value:number;max:number
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:radius.full,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:danger?c.danger:c.ink,borderRadius:radius.full}}/></View>
 }
 export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,controls}:{title:string;controls?:React.ReactNode;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
-  const c=useTheme();
+  const c=useTheme(),gutter=useGutter();
   return <KeyboardAvoidingView behavior={Platform.OS==="ios"?"padding":undefined} style={{flex:1,backgroundColor:c.bg}}>
-    {<View style={{paddingHorizontal:back?10:20,paddingRight:16,paddingTop:5,paddingBottom:3,flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:57}}>
+    {<View style={{paddingLeft:back?gutter-10:gutter,paddingRight:gutter-4,paddingTop:5,paddingBottom:3,flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:57}}>
       {back&&<IconButton label={backLabel} name={backLabel==="Đóng"?"close":"back"} onPress={back}/>}
       <Text accessibilityRole="header" style={{fontSize:font.title,color:c.ink,fontWeight:"600",letterSpacing:-.6,flex:1}}>{title}</Text>
       {working!==undefined&&<View accessible={working} accessibilityRole="progressbar" accessibilityLabel="Đang xử lý" style={{width:26,opacity:working?1:0}}><ActivityIndicator animating={working} color={c.ink}/></View>}
       {end}
-    </View>}{controls&&<View style={{paddingHorizontal:16,paddingBottom:4,backgroundColor:c.bg}}>{controls}</View>}
+    </View>}{controls&&<View style={{paddingHorizontal:gutter-4,paddingBottom:4,backgroundColor:c.bg}}>{controls}</View>}
     <ScrollView keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       refreshControl={refresh?<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={c.ink}/>:undefined}
-      contentContainerStyle={{paddingHorizontal:20,paddingTop:8,paddingBottom:22,gap:space.md}}>{children}</ScrollView>
-    {!!footer&&<View style={{paddingHorizontal:20,paddingVertical:10,backgroundColor:c.bg,borderTopWidth:.5,borderTopColor:c.palette.soft}}>{footer}</View>}
+      contentContainerStyle={{paddingHorizontal:gutter,paddingTop:8,paddingBottom:22,gap:space.md}}>{children}</ScrollView>
+    {!!footer&&<View style={{paddingHorizontal:gutter,paddingVertical:10,backgroundColor:c.bg,borderTopWidth:.5,borderTopColor:c.palette.soft}}>{footer}</View>}
   </KeyboardAvoidingView>;
 }
 export function Overlay({title,close,children,busy=false,pageKey,dialog,footer,compact=false}:{compact?:boolean;title:string;close:()=>void;children:React.ReactNode;busy?:boolean;pageKey?:string;dialog?:React.ReactNode;footer?:React.ReactNode}){

@@ -24,6 +24,7 @@ public class JdbcAccounts implements Accounts {
   private final JwtEncoder jwt;
   private final SecureRandom random = new SecureRandom();
   private final String dummyHash;
+  static final int MAX_SESSIONS = 20;
 
   public JdbcAccounts(JdbcTemplate db, BCryptPasswordEncoder passwords, JwtEncoder jwt) {
     this.db = db;
@@ -41,12 +42,16 @@ public class JdbcAccounts implements Accounts {
 
   public Map<String, Object> register(String email, String password, String name) {
     if (password.getBytes(StandardCharsets.UTF_8).length > 72) throw new IllegalArgumentException();
+    return open(email, passwords.encode(password), name);
+  }
+
+  public Map<String, Object> open(String email, String passwordHash, String name) {
     UUID id = UUID.randomUUID();
     db.update(
         "insert into users(id,email,password_hash,display_name) values(?,?,?,?)",
         id,
         email.trim().toLowerCase(Locale.ROOT),
-        passwords.encode(password),
+        passwordHash,
         name.trim());
     seedCategories(id, "EXPENSE", StarterCategories.EXPENSE, null);
     seedCategories(id, "INCOME", StarterCategories.INCOME, null);
@@ -127,6 +132,12 @@ public class JdbcAccounts implements Accounts {
     String refresh = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     db.update(
         "insert into refresh_tokens values(?,?,now()+interval '30 days')", digest(refresh), id);
+    // Repeated sign-ins end the oldest sessions instead of piling up for 30 days.
+    db.update(
+        "delete from refresh_tokens where token_hash in (select token_hash from refresh_tokens"
+            + " where user_id=? order by expires_at desc,token_hash offset ?)",
+        id,
+        MAX_SESSIONS);
     return Map.of("accessToken", access, "refreshToken", refresh, "user", me(id));
   }
 

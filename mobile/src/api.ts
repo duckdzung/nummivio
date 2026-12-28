@@ -1,13 +1,13 @@
-import * as SecureStore from "expo-secure-store";
+import * as SecureStore from "./sessionStore";
 import { DemoStore } from "./demo";
-import {normalizeApiBase,productionRelease} from "./releaseConfig";
+import {normalizeApiBase,productionRelease,devWebOrigin} from "./releaseConfig";
 export type Session = {
   accessToken: string;
   refreshToken: string;
   user: { id: string; email: string; displayName: string };
 };
 const key = productionRelease ? "nummivio.session.production.v1" : "nummivio.session.v1";
-const base = normalizeApiBase(process.env.EXPO_PUBLIC_API_URL,productionRelease);
+const base = normalizeApiBase(process.env.EXPO_PUBLIC_API_URL||devWebOrigin(),productionRelease);
 function validSession(s:any):s is Session {
  return !!s&&typeof s.accessToken==="string"&&s.accessToken.length>0&&typeof s.refreshToken==="string"&&s.refreshToken.length>0&&typeof s.user?.id==="string"&&typeof s.user?.email==="string";
 }
@@ -105,13 +105,16 @@ export class ApiClient {
     if(t && j===undefined)throw Error("Máy chủ trả dữ liệu không hợp lệ.");
     return j as T;
   }
-  async auth(mode: "login" | "register", body: unknown) {
+  /** Returns an ID when the server emailed a code that must be confirmed before the account exists. */
+  async auth(mode: "login" | "register" | "verify-email", body: unknown): Promise<string | null> {
     if (this.demo) throw Error("Thoát chế độ dùng thử trước khi đăng nhập.");
     const generation = this.generation;
-    const next = await this.decode<Session>(await this.call("/auth/" + mode, "POST", body));
+    const next = await this.decode<Session & { verificationId?: unknown }>(await this.call("/auth/" + mode, "POST", body));
     if (generation !== this.generation || this.demo) throw Error("Phiên đăng nhập đã thay đổi.");
+    if(mode==="register"&&typeof next?.verificationId==="string"&&next.verificationId)return next.verificationId;
     if(!validSession(next))throw Error("Phiên đăng nhập không hợp lệ.");
     await this.set(next);
+    return null;
   }
   async logout() {
     if (this.demo) return this.leaveDemo();

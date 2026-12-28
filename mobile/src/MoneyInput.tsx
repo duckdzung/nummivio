@@ -1,11 +1,13 @@
 import React,{useRef,useState} from "react";
-import {Keyboard,Pressable,View,useWindowDimensions} from "react-native";
+import {Keyboard,View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import {Icon} from "./brand";
 import {useTheme,font,space,radius} from "./theme";
 import {BottomSheet,Words,Segment,restoreFocus} from "./LedgerUI";
 import {money} from "./ledger";
 import {moneyKey,calculateMoney,MAX_VND} from "./moneyMath";
+import {isTyping,padKey,useWebKeys} from "./webKeys";
 export {moneyKey,MAX_VND};
 export function useMoneyCalculator(digits:string,D:(n:string)=>void,replace:React.MutableRefObject<boolean>){
  const [tokens,T]=useState<string[]>([]),[error,E]=useState(""),[fresh,F]=useState(false);
@@ -18,8 +20,18 @@ export function useMoneyCalculator(digits:string,D:(n:string)=>void,replace:Reac
  return {key,finish,clear,reset,error,pending:tokens.length>0,expression:tokens.length?tokens.join(" ")+(fresh?"":" "+digits):""};
 }
 export function MoneyPad({digits,onKey,onPreset,onClear,onDone,disabled=false,doneLabel="Thu bàn phím số"}:{digits:string;onKey:(key:string)=>void;onPreset?:(value:number)=>void;onClear:()=>void;onDone:()=>void;disabled?:boolean;doneLabel?:string}){
- const c=useTheme(),{fontScale}=useWindowDimensions();
- return <View pointerEvents={disabled?"none":"auto"} style={{backgroundColor:c.surface,padding:7,borderTopLeftRadius:radius.group,borderTopRightRadius:radius.group,gap:space.xs}}>
+ const c=useTheme(),{fontScale}=useWindowDimensions(),pad=useRef<View>(null),typed=useRef(false);
+ // On web the physical keyboard drives the pad. Enter confirms after typing, unless Tab moved to another control.
+ useWebKeys(!disabled,e=>{
+  if(e.ctrlKey||e.metaKey||e.altKey||isTyping(e.target))return;
+  if(e.key==="Tab"){typed.current=false;return;}
+  const k=padKey(e.key),target=e.target as Node|null;
+  if(k){typed.current=true;if(k==="C")onClear();else onKey(k);}
+  else if(e.key==="Enter"&&(typed.current||target===document.body||(pad.current as unknown as HTMLElement|null)?.contains(target)))onDone();
+  else return;
+  e.preventDefault();e.stopPropagation();
+ });
+ return <View ref={pad} pointerEvents={disabled?"none":"auto"} style={{backgroundColor:c.surface,padding:7,borderTopLeftRadius:radius.group,borderTopRightRadius:radius.group,gap:space.xs}}>
  { [["C","÷","×","del"],["7","8","9","−"],["4","5","6","+"],["1","2","3","="],["000","0","00","Xong"]].map((row,i)=><View key={i} style={{flexDirection:"row",gap:space.xs}}>{row.map((k,j)=>{const op=i===0||j===3;return <Pressable key={k} accessibilityRole="button" accessibilityLabel={k==="del"?"Xóa một chữ số":k==="C"?"Xóa toàn bộ số tiền":k==="Xong"?doneLabel:k} disabled={disabled} onPress={()=>k==="Xong"?onDone():k==="C"?onClear():onKey(k)} style={({pressed})=>({flex:1,minHeight:Math.max(48,32*fontScale),alignItems:"center",justifyContent:"center",borderRadius:radius.control,backgroundColor:pressed||k==="Xong"?c.highlight:op?c.palette.soft:c.bg})}>{k==="del"?<Icon name="backspace" size={23}/>:<Text style={{color:k==="C"?c.danger:c.ink,fontSize:k==="Xong"?font.label:font.title,fontWeight:k==="Xong"?"600":"500",fontVariant:["tabular-nums"]}}>{k}</Text>}</Pressable>})}</View>)}
  </View>
 }

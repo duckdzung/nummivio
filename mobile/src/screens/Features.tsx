@@ -6,11 +6,10 @@ import {DayGroup} from "../TransactionRows";
 import {zoneChoices,zoneId,zoneName} from "../timezones";
 import {makeIndex,groupDays,sortTx,isoLocal,type Books} from "../ledger";
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, Share,  TextInput, View, useWindowDimensions } from "react-native";
+import {Platform,View,useWindowDimensions} from "react-native";
+import {Pressable} from "../Pressable";
 import {AppText as Text} from "../Typography";
-import * as DocumentPicker from "expo-document-picker";
-import * as Files from "expo-file-system/legacy";
-import * as Sharing from "expo-sharing";
+import {fileText,shareFile} from "../files";
 import type { ApiClient } from "../api";
 import {useTheme,font,space,radius} from "../theme";
 import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
@@ -449,7 +448,7 @@ function AccountSettings({api,back,changed,feedback,refreshKey,logout,active,onS
     {p&&<><View style={{gap:space.xs}}><Heading>{p.displayName}</Heading><Caption>{p.email}</Caption></View>
       <Line title="Hồ sơ" meta={"Múi giờ: "+zoneName(p.timezone)} icon="profile" go={()=>O(true)}/>
       {api.isDemo?<Caption>Bảo mật chỉ có trên tài khoản thật.</Caption>:
-        <View><Heading>Bảo mật</Heading><LockSetting onFeedback={feedback}/></View>}
+        Platform.OS!=="web"&&<View><Heading>Bảo mật</Heading><LockSetting onFeedback={feedback}/></View>}
       {logout&&<Action label={api.isDemo?"Thoát dùng thử":"Đăng xuất"} icon="logout" disabled={a.busy} go={logout}/>}
       {!api.isDemo&&<><Notice error={a.error}/><Action label="Xóa tài khoản" icon="trash" tone="danger" disabled={a.busy}
         go={()=>ask("Xóa tài khoản?","Toàn bộ ví, giao dịch và dữ liệu tài chính của tài khoản sẽ bị xóa. Thao tác này không thể hoàn tác.",
@@ -478,7 +477,7 @@ function CategoriesSettings({api,back,changed,refreshKey}:CatalogProps){
   const add=()=>F({kind:"new",type,parentId:roots.find(c=>c.id===expanded)?.id});
   return <Screen title="Danh mục" back={back} refresh={r.reload} refreshing={r.loading&&!!r.data}
     end={r.data&&<Pressable accessibilityRole="button" accessibilityLabel="Thêm danh mục" onPress={add} style={{flexDirection:"row",alignItems:"center",gap:space.xs,minWidth:48,minHeight:48,justifyContent:"center",paddingHorizontal:8}}>
-      <Icon name="plus" size={18}/> </Pressable>}>
+      <Icon name="plus" size={18}/></Pressable>}>
     <Segment options={types} value={type} onChange={changeType}/><Notice error={r.error} retry={r.reload}/>{!r.data&&r.loading&&<Pending/>}
     {r.data&&<>{(r.data.filter(c=>c.type===type).length>7||!!query)&&<SearchBox value={query} onChange={Q} placeholder="Tìm danh mục"/>}
     {query.trim()?<View>{matches.map(c=><Line key={c.id} title={c.name} meta={[catBy(cats,c.parentId)?.name,c.archived?"Đã lưu trữ":""].filter(Boolean).join(" · ")} icon={catGlyph(cats,c.id)} go={()=>edit(c)}/>)}
@@ -569,27 +568,6 @@ function csvRead(s:string){
   if(quoted)throw Error("CSV thiếu dấu ngoặc kép.");
   if(v||row.length)rows.push([...row,v]);return rows;
 }
-async function fileText(types:string[],limit:number){
-  const res=await DocumentPicker.getDocumentAsync({type:types,copyToCacheDirectory:true});if(res.canceled)return null;
-  const f=res.assets[0];
-  try{
-    const stat=await Files.getInfoAsync(f.uri);
-    if(!stat.exists||stat.isDirectory||stat.size>limit||(f.size??0)>limit)throw Error("Tệp không hợp lệ hoặc vượt quá "+limit/1e6+" MB.");
-    const raw=await Files.readAsStringAsync(f.uri);if(raw.length>limit)throw Error("Tệp quá lớn.");
-    return {name:f.name,raw:raw.replace(/^\uFEFF/,"")};
-  }finally{await Files.deleteAsync(f.uri,{idempotent:true})}
-}
-async function shareFile(content:string,ext:"csv"|"json"){
-  if(!Files.cacheDirectory||!(await Sharing.isAvailableAsync())){
-    if(ext==="csv"){await Share.share({message:content});return}
-    throw Error("Thiết bị không hỗ trợ chia sẻ tệp.");
-  }
-  const uri=Files.cacheDirectory+"nummivio-"+Date.now()+"."+ext;
-  try{
-    await Files.writeAsStringAsync(uri,content);
-    await Sharing.shareAsync(uri,{mimeType:ext==="csv"?"text/csv":"application/json",UTI:ext==="csv"?"public.comma-separated-values-text":"public.json",dialogTitle:ext==="csv"?"Xuất giao dịch":"Lưu bản sao tài chính"});
-  }finally{await Files.deleteAsync(uri,{idempotent:true})}
-}
 type ImportLine={line:number;error?:string;skip?:boolean;data?:Entry&{clientRequestId:string}};
 function readPreview(raw:string,cats:Cat[],wallets:Wallet[],tags:Tag[],known:Set<string>):ImportLine[]{
   const rows=csvRead(raw.replace(/^\uFEFF/,""));if(rows.shift()?.join(",")!==columns.join(","))throw Error("Đây không phải tệp CSV xuất từ Nummivio. Mở Xuất giao dịch để lấy tệp đúng định dạng.");
@@ -648,7 +626,7 @@ function CsvSettings({api,back,changed,active}:CatalogProps){
   useBack(active&&(a.busy||mode==="import"),()=>{if(!a.busy)M("menu")});
   const canAdd=preview.filter(x=>!x.skip&&x.data&&!x.error).length;
   if(mode==="menu")return <Screen title="Giao dịch CSV" back={()=>{if(!a.busy)back()}} working={a.busy}><Caption>Tệp chứa số tiền và ghi chú. Chỉ gửi đến nơi bạn tin cậy.</Caption>
-    <View><Line title="Xuất giao dịch" meta="Chia sẻ tệp CSV từ sổ hiện tại" icon="upload" go={a.busy?undefined:exportCsv}/>
+    <View><Line title="Xuất giao dịch" meta={Platform.OS==="web"?"Tải tệp CSV từ sổ hiện tại":"Chia sẻ tệp CSV từ sổ hiện tại"} icon="upload" go={a.busy?undefined:exportCsv}/>
       <Line title="Nhập lại tệp Nummivio" meta="Chỉ nhận tệp CSV xuất từ tài khoản này" icon="download" go={a.busy?undefined:()=>{a.clear();M("import")}}/></View>
     <Notice error={a.error}/></Screen>;
   return <Screen title="Nhập lại tệp Nummivio" back={()=>{if(!a.busy)M("menu")}} working={a.busy}>

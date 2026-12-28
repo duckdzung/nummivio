@@ -1,38 +1,46 @@
-# Backend CI/CD
+# Production CI/CD
 
 ## What the workflow does
 
-`.github/workflows/ci.yml` runs the backend contract gate on pushes and pull requests:
+`.github/workflows/ci.yml` runs the backend contract gate and the mobile/web verification on pushes and pull requests:
 
 ```sh
 npm ci
 mvn -B verify -Dnummivio.mobileContract=true
+cd mobile && npm run verify
 ```
 
-Pull requests that change backend delivery inputs also build the Docker image from the JAR that passed Maven verification; this validates packaging without publishing an artifact or deploying. For eligible changes pushed to `main`, the workflow stores the image plus deployment source bundle as a short-lived Actions artifact. It does not publish an image to a registry.
+Pull requests that change backend delivery inputs build a container from the JAR that passed Maven verification. This checks packaging without publishing or deploying. On `main`, the workflow creates a short-lived release bundle for the changed production components.
 
-The production job runs only for `main` when the repository variable `PRODUCTION_DEPLOY_ENABLED` is exactly `true`. A manual `workflow_dispatch` also requires the `deploy_backend` input to be checked. The job uses the `production` environment, deploys only the backend service over pinned SSH, and checks container readiness plus the public HTTPS health endpoint.
+The same-origin web release is an Expo static export. Caddy serves it at `/` from `web/current` and continues to proxy `/api/v1/*` and `/healthz`; the browser and API therefore share an origin and do not need CORS. A web deploy rebuilds the production bundle from the current `production` environment settings, switches the static release atomically, validates Caddy, and checks the public root and API health. Its source bundle updates only Compose/Caddy and the production preflight script; it does not replace backend source, restart the backend, or touch PostgreSQL. If the same release changes `backend/` or the backend/PostgreSQL Compose settings, the web job requires the backend deploy gate too, to avoid publishing a client against an older API.
 
-Before replacing the backend container, the remote script:
+Backend and web deployment have separate **repository Actions variables**:
 
-1. Verifies the production environment file and secret files exist.
-2. Runs `scripts/production-preflight.py`.
-3. Requires the existing PostgreSQL container to be healthy.
-4. Creates an encrypted PostgreSQL backup and verifies its SHA-256 checksum.
-5. Loads the tested image and updates only the Compose `backend` service.
+- `PRODUCTION_DEPLOY_ENABLED=true` allows backend deploys.
+- `PRODUCTION_WEB_DEPLOY_ENABLED=true` allows web deploys.
 
-The job does not start, replace, or restore PostgreSQL. It does not automatically roll back application code after a failed readiness check because Flyway migrations may not be backward-compatible. Review migration compatibility and retain a tested restore plan before enabling production deployments.
+Unset variables keep their respective deployment disabled. A push to `main` deploys a changed component only when its gate is enabled. Manual dispatch also requires checking `deploy_backend` and/or `deploy_web`.
+
+Before replacing the backend container, `scripts/deploy-production-remote.sh` verifies production files, runs `scripts/production-preflight.py`, requires healthy PostgreSQL, creates an encrypted backup and verifies its SHA-256 checksum, then updates only the Compose `backend` service. When both components deploy, backend readiness is checked before the web is switched.
+
+The workflow never starts, replaces, or restores PostgreSQL. It does not automatically roll back backend code after a failed readiness check because Flyway migrations may not be backward-compatible. Web failures restore the prior Caddy configuration and `web/current` link, but do not roll back an already-updated backend. Review migration compatibility and retain a tested restore plan before enabling production deployments.
 
 ## GitHub configuration
 
-Set `PRODUCTION_DEPLOY_ENABLED=true` as a **repository Actions variable** only after production go/no-go checks, an off-server backup, and a restore test have passed. If it is unset or false, production deploys remain disabled while CI and image packaging continue.
+Configure the existing `production` environment with a required reviewer and restrict it to `main`. Add these **repository Actions variables** only after the relevant go/no-go checks, off-server backup, and restore test have passed:
 
-Configure the existing `production` environment with a required reviewer and restrict it to `main`. Add these environment variables:
+- `PRODUCTION_DEPLOY_ENABLED=true` — allows backend deployment.
+- `PRODUCTION_WEB_DEPLOY_ENABLED=true` — allows web deployment.
+
+If either variable is unset or false, that component remains gated. The web build also reads these `production` environment variables:
 
 - `PRODUCTION_SSH_USER` — dedicated deployment account; do not use root.
 - `PRODUCTION_DEPLOY_PATH` — existing absolute directory on the VM, such as `/opt/nummivio`.
 - `PRODUCTION_SSH_HOST` — optional; defaults to `nummivio-api.eastasia.cloudapp.azure.com`.
 - `PRODUCTION_HEALTH_URL` — optional; defaults to `https://nummivio-api.eastasia.cloudapp.azure.com/healthz`.
+- `EXPO_PUBLIC_API_URL` — HTTPS API origin; it must share an origin with `PRODUCTION_HEALTH_URL` for the same-origin web app.
+- `EXPO_PUBLIC_REGISTRATION_MODE` — defaults to `invite`.
+- `EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED` — defaults to `false`.
 
 Add these environment secrets:
 
@@ -47,10 +55,11 @@ Do not paste private keys or production secrets into chat or commit them. Verify
 - The deployment account can run Docker and write the configured deployment directory. Docker-group access is effectively root-equivalent; restrict the account and its SSH key.
 - The deployment directory already contains `.env.production` and `secrets/{db_password,jwt_secret,invite_code,smtp_password}`. Provision them on the VM with the production setup scripts; the CI bundle never contains them.
 - PostgreSQL is already running and healthy before a backend release. The workflow refuses to start production services if it is not.
+- Caddy serves the static export from the read-only `./web` bind mount. The release script creates `web/releases/<commit>-<run-id>-<attempt>` and atomically updates the `web/current` symlink.
 - The VM can reach the production API through HTTPS after deployment. Its SSH firewall rule must admit the chosen runner securely; do not expose port 22 to the whole Internet. Use a reviewed GitHub Actions IP allowlist or a controlled runner/network design.
 - Keep the age private key off the VM. Each deploy creates a local encrypted backup on the VM; off-server replication and isolated restore testing remain separate operational requirements.
 
-The first production deployment is intentionally gated. After configuring the environment, validate the backup/restore and network prerequisites, then enable `PRODUCTION_DEPLOY_ENABLED`. To deploy the current `main` revision manually, run the `CI` workflow on `main` with `deploy_backend` enabled; the same production gate and environment approval still apply.
+The first production deployment is intentionally gated. After configuring the environment, validate the backup/restore and network prerequisites, then enable only the relevant repository gate. To deploy the current `main` revision manually, run the `CI` workflow on `main` and select `deploy_backend` and/or `deploy_web`; the matching gate and production environment approval still apply.
 
 ## Manual rollback
 
@@ -63,3 +72,14 @@ BACKEND_IMAGE=nummivio-backend:<previous-good-commit-sha> \
 ```
 
 Do not restore a production database automatically. Use the documented isolated restore procedure if a schema migration requires data recovery.
+
+For a web-only rollback, point `web/current` to a retained good release and recreate only Caddy:
+
+```sh
+ln -s releases/<known-good-commit>-<run-id>-<attempt> web/current.rollback
+mv -Tf web/current.rollback web/current
+docker compose --env-file .env.production -f compose.production.yaml \
+  up -d --no-deps --force-recreate caddy
+```
+
+Keep the previous static releases until the new site has passed the browser checks. A web rollback does not change backend code or database state.

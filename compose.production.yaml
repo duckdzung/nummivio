@@ -69,6 +69,7 @@ services:
     ports: ["80:80", "443:443", "443:443/udp"]
     volumes:
       - ./infra/production/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv:ro
       - caddy_data:/data
       - caddy_config:/config
     networks: [proxy]

@@ -59,7 +59,11 @@ public class JdbcRecovery implements PasswordRecovery {
                 + " where password_resets.issued_at < now()-interval '60 seconds'",
             ids.get(0),
             JdbcAccounts.digest(code));
-    if (changed == 1) events.publishEvent(new ResetMail.Delivery(email, from, code));
+    if (changed == 1) events.publishEvent(new OutgoingMail.Message(
+        email, from, "Nummivio: đặt lại mật khẩu",
+        "Sao chép mã sau vào Nummivio trong 15 phút:\n\n"
+            + code
+            + "\n\nNếu không yêu cầu đặt lại mật khẩu, bạn có thể bỏ qua email này."));
   }
 
   public void reset(String code, String password) {

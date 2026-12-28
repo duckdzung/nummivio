@@ -18,16 +18,19 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 | Demo, ledger search, arithmetic, budgets, reports | mobile · `npm run test:demo` | mobile · invalid entries leave balances intact, transfers stay out of totals, demo reset discards changes |
 | API origins, session storage, update manifests | mobile · `npm run test:release` | mobile · reject unsafe URLs and malformed metadata, isolate sessions by origin |
 | Error copy, drafts, undo, balance preview, session expiry | mobile · `npm run test:ui` | mobile · server text never reaches the user, a draft returns only to its owner, undo is offered only when the entry can be posted again |
-| Screens, navigation, assets | mobile · `npm run typecheck` then `npm run verify` | mobile · compile and bundle both platforms. Exercise affected interactions on a device as below |
+| Web platform files, Escape and Back, keyboard amounts, layout widths | mobile · `npm run test:web` | mobile · platform file pairs share an extension, Escape and Back close the top layer first. Exercise the browser as below |
+| Screens, navigation, assets | mobile · `npm run typecheck` then `npm run verify` | mobile · compile and bundle Android, iOS and web. Exercise affected interactions on a device as below |
 | Money and category rules | backend · `mvn -B -Dtest=EntryTest,CategoryTreeTest test` | backend · validate entries and category hierarchy |
 | Authentication, ledger, retries, backup | backend · `mvn -B -Dtest=ApiIntegrationTest test` | backend · enforce owner isolation, atomic restore and one entry per retry key |
+| Request limits, account quotas, session cap | backend · `mvn -B -Dtest=AbuseLimitsIntegrationTest,ReleaseSecurityTest test` | backend · guessing stops per account while the owner can still sign in, limits and quotas leave other accounts unaffected |
+| Sign-up, email codes | backend · `mvn -B -Dtest=EmailVerificationIntegrationTest test`; mobile · `npm run test:ui` | both · no account before the code, five attempts, same answer for registered emails |
 | Flyway, budgets, reports, recurring entries | backend · `mvn -B -Dtest=FeatureIntegrationTest test` | backend · preserve migrated budgets, count shared categories once and generate each occurrence once |
 | REST contract or mobile API client | backend · `mvn -B -Dtest=LiveContractIntegrationTest -Dnummivio.mobileContract=true test` | backend · reject anonymous requests and wrong invites, exercise registration, transfers, balances and account isolation |
 | Native configuration or packaging | mobile · follow [native checks](../../../.github/workflows/native-checks.yml) on the matching host | android and ios · release branch pushes or manual dispatch. Check the APK or unsigned simulator build and run the affected native flow |
 
 ## CI gates
 
-- In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the three Node suites and Expo exports to `dist/android` and `dist/ios`. Inspect the test totals and both export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
+- In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the four Node suites and Expo exports to `dist/android`, `dist/ios` and `dist/web`. Inspect the test totals and all three export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
 - In `backend`, run `mvn -B verify -Dnummivio.mobileContract=true`. Check `target/surefire-reports` for failures and skips and `target/backend.jar` for packaging. The property enables the live contract class. Confirm its two tests ran. It starts Spring on a random port with disposable PostgreSQL and fixture secrets in `target/prod-test-secrets`. It invokes `mobile/tests/live-contract-smoke.cjs` with the actual API client and in-memory SecureStore. Use the Maven entry point so the fixture owns its server and database. Docker and external accounts are unnecessary.
 - For production container packaging, after the backend Maven gate, run `docker build --pull -f Dockerfile.release -t nummivio-backend:local target` from `backend/`. This packages the tested `target/backend.jar`; it does not deploy or require production credentials.
 
@@ -47,6 +50,10 @@ echo "$evidence"
 The flow opens the sample ledger, searches for a missing term, checks the empty state, closes search and confirms exit to sign-in. Review the ledger and empty-search screenshots for clipping, contrast and keyboard overlap. Check the exit status separately. For changed behavior, exercise the specific controls too. For example, add a synthetic expense, confirm the balance drops by that amount, reset sample data and confirm the original balance returns. Repeat relevant states with large text, dark mode and a small screen. Check native Back and gestures where applicable.
 
 For interactive development use `npm start` in `mobile` with a compatible Expo client. Use the [README](../../../README.md) for local live-mode setup in a dedicated development environment. Use fictional data and fixtures only.
+
+## Web
+
+Run `npm run web` in `mobile` and open `http://localhost:8081` with `EXPO_PUBLIC_API_URL` unset. Check a phone width, about 1000 px and about 1360 px, since the layout changes at 900 and 1120 px. Use the demo for ledger flows: add an entry with the keyboard, edit, delete, undo, and close layers with Escape and Back. For sign-in, reload, export, import and restore, run a disposable backend on port 8080, or point `NUMMIVIO_API_PROXY` at one. Create its database with UTF-8 encoding, because migration V5 fails on SQL_ASCII. Creating the first wallet opens a new entry. Restoring a backup assigns new IDs, so a CSV exported earlier no longer matches.
 
 ## Failure and evidence
 

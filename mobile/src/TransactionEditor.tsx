@@ -1,9 +1,12 @@
 import {SelectionSheet} from "./Selection";
 import {MotionPresence,useIsPresent} from "./motion";
 import React,{useEffect,useMemo,useRef,useState} from "react";
-import {BackHandler,Keyboard,KeyboardAvoidingView,Platform,Pressable,ScrollView,TextInput,ActivityIndicator,useWindowDimensions,View} from "react-native";
+import {Keyboard,KeyboardAvoidingView,Platform,ScrollView,TextInput,ActivityIndicator,useWindowDimensions,View} from "react-native";
+import {Pressable} from "./Pressable";
+import {BackHandler} from "./back";
 import {AppText as Text,AppInput} from "./Typography";
-import * as Crypto from "expo-crypto";
+import {randomUUID} from "./uuid";
+import {useWebKeys} from "./webKeys";
 import type {ApiClient} from "./api";
 import {errorMessage} from "./errors";
 import type {EntryDraft} from "./draft";
@@ -21,7 +24,7 @@ export type EditResult={message:string;review?:Tx};
 type Need="calc"|"amount"|"source"|"category"|"target"|"date"|"history"|"";
 export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSaved,onCatalogChange}:{api:ApiClient;books:Books;route:DraftRoute;resume?:EntryDraft;onDraft?:(draft:EntryDraft|null)=>void;onClose:()=>void;onSaved:(r:EditResult)=>void;onCatalogChange:()=>void}){
   const c=useTheme(), dimensions=useWindowDimensions(),present=useIsPresent();
-  const [availableHeight,AH]=useState(dimensions.height);
+  const [availableHeight,AH]=useState(dimensions.height),[availableWidth,AW]=useState(dimensions.width);
   const compact=availableHeight<780||dimensions.fontScale>1.15;
   const stacked=dimensions.width/dimensions.fontScale<300||dimensions.fontScale>=1.3;
   const old=route.tx;
@@ -31,12 +34,12 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
   const index=useMemo(()=>makeIndex(data),[data]), active=data.wallets.filter(w=>!w.archived);
   const [initial]=useState(()=>({kind:old?.type||route.kind||"EXPENSE",digits:old?String(Math.abs(old.amount)):"",neg:!!old&&old.amount<0,source:old?.walletId||route.walletId||data.transactions.find(t=>t.type===(route.kind||"EXPENSE")&&active.some(w=>w.id===t.walletId))?.walletId||active[0]?.id||"",target:old?.toWalletId||"",category:old?.categoryId||"",date:old?.date||route.date||isoLocal(),note:old?.note||"",tagIds:old?.tagIds||[]}));
   const [kind,K]=useState((resume||initial).kind),[digits,D]=useState((resume||initial).digits),[neg,N]=useState((resume||initial).neg),[source,W]=useState((resume||initial).source),[target,T]=useState((resume||initial).target),[category,C]=useState((resume||initial).category),[date,A]=useState((resume||initial).date),[note,F]=useState((resume||initial).note);
-  const noteColumns=Math.max(14,Math.floor((Math.min(dimensions.width,contentWidth)-96)/(8*dimensions.fontScale)));
+  const noteColumns=Math.max(14,Math.floor((Math.min(availableWidth,contentWidth)-96)/(8*dimensions.fontScale)));
   const noteLines=note.split("\n").reduce((sum,line)=>sum+Math.max(1,Math.ceil(line.length/noteColumns)),0);
   const noteHeight=Math.min(132,Math.max(48,26+noteLines*22*dimensions.fontScale));
   const [panel,P]=useState<Panel>(null),[newWalletFor,NW]=useState<"source"|"target">("source");
   const [busy,B]=useState(false),lock=useRef(false),[error,E]=useState(""),[editingNote,EN]=useState(false),[keypad,KP]=useState(!old&&!resume),[attempted,AT]=useState(false),[siblings,SB]=useState(!!old||!!resume);
-  const [requestId]=useState(()=>resume?.requestId||Crypto.randomUUID()),selectAll=useRef(!!old&&!resume),[clockDate]=useState(()=>isoLocal());
+  const [requestId]=useState(()=>resume?.requestId||randomUUID()),selectAll=useRef(!!old&&!resume),[clockDate]=useState(()=>isoLocal());
   const noteInput=useRef<TextInput>(null), bodyScroll=useRef<ScrollView>(null),calc=useMoneyCalculator(digits,D,selectAll);
   const autoLayout=useRef(false),pendingOpen=useRef(false),ime=useRef(false),[imeVisible,IM]=useState(false),[focused,FN]=useState(false);
   const waitTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
@@ -97,6 +100,7 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
     if(need==="calc"||need==="amount"){if(!expanded)togglePad();}
     else if(need==="source"||need==="category"||need==="target")show(need);
   }
+  useWebKeys(present&&!panel&&!busy,e=>{if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();e.stopPropagation();submit();}});
   async function save(){
     if(lock.current)return;lock.current=true;B(true);E("");doneNote();
     try{
@@ -131,7 +135,7 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
   const saveAction=<Pressable accessibilityRole="button" accessibilityLabel={saveLabel} accessibilityHint={missing||undefined} accessibilityState={{disabled:busy,busy}} disabled={busy} onPress={submit} style={({pressed})=>({width:48,minHeight:48,alignItems:"center",justifyContent:"center",opacity:pressed?.65:1})}><View style={{width:38,height:38,borderRadius:radius.full,backgroundColor:ready&&!busy?c.ink:c.surface,alignItems:"center",justifyContent:"center"}}>{busy?<ActivityIndicator size="small" color={c.muted}/>:<Icon name="check" size={23} color={ready?c.bg:c.muted}/>}</View></Pressable>;
   const title=old?"Sửa giao dịch":kind==="ADJUSTMENT"?"Điều chỉnh số dư":"Ghi khoản";
   const large=!!old||kind==="ADJUSTMENT"||stacked;
-  return <KeyboardAvoidingView style={{flex:1,backgroundColor:c.bg}} onLayout={e=>AH(e.nativeEvent.layout.height)} behavior={Platform.OS==="ios"?"padding":undefined}>
+  return <KeyboardAvoidingView style={{flex:1,backgroundColor:c.bg}} onLayout={e=>{AH(e.nativeEvent.layout.height);AW(e.nativeEvent.layout.width);}} behavior={Platform.OS==="ios"?"padding":undefined}>
     <View style={{paddingHorizontal:8,backgroundColor:c.bg,flexDirection:"row",alignItems:"center",gap:space.xs}}><IconButton label="Đóng ghi khoản" name="close" onPress={close} disabled={busy}/><View style={{flex:1,minWidth:0}}>{large?<Words header size={font.title} weight="600">{title}</Words>:<>{/* The segmented control takes the title's place; screen readers still get a heading. */}<Text accessibilityRole="header" style={{position:"absolute",width:1,height:1,overflow:"hidden",color:"transparent"}}>{title}</Text>{kindControl}</>}</View>{saveAction}</View>
     {large&&<View style={{paddingHorizontal:16,paddingBottom:4}}>{kindControl}</View>}
     <ScrollView pointerEvents={busy?"none":"auto"} ref={bodyScroll} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={{flex:1}} contentContainerStyle={{paddingHorizontal:20,paddingTop:compact?4:10,paddingBottom:8,gap:compact?3:10}}>

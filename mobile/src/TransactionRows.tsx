@@ -1,5 +1,6 @@
 import React from "react";
-import {View,Pressable,StyleSheet,useWindowDimensions} from "react-native";
+import {View,StyleSheet,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import {Words} from "./LedgerUI";
 import {useTheme,font,space} from "./theme";

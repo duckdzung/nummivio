@@ -1,10 +1,10 @@
 # Nummivio
 
-Nummivio tracks personal expenses in VND on Android and iOS. Read the [local testing skill](.agents/skills/local-testing/SKILL.md) before choosing checks. See [architecture](docs/architecture.md), [API contract](docs/api-contract.md) and [backup schema](docs/backup.md) for behavior across components.
+Nummivio tracks personal expenses in VND on Android, iOS and the web. Read the [local testing skill](.agents/skills/local-testing/SKILL.md) before choosing checks. See [architecture](docs/architecture.md), [API contract](docs/api-contract.md) and [backup schema](docs/backup.md) for behavior across components.
 
 ## Repository map
 
-- `mobile/App.tsx` starts the Expo app. Screens live in `mobile/src/screens`. The client in `mobile/src/api.ts` routes demo requests to `demo.ts` in memory and live requests to Spring. Keep demo data isolated from network and SecureStore.
+- `mobile/App.tsx` starts the Expo app. Screens live in `mobile/src/screens`. The client in `mobile/src/api.ts` routes demo requests to `demo.ts` in memory and live requests to Spring. Keep demo data isolated from network and SecureStore. Browser versions of platform code use the `.web` suffix, for example `sessionStore.web.ts`.
 - `backend/src/main/java/com/nummivio` contains Spring Boot HTTP adapters in `delivery`, domain rules, application services, feature modules and JDBC adapters. PostgreSQL migrations live in `backend/src/main/resources/db/migration`. Derive ownership from the authenticated identity.
 - `mobile/tests` and `backend/src/test` hold the checks. GitHub Actions runs separate backend and mobile jobs in `.github/workflows/ci.yml`. Native builds use `native-checks.yml`.
 

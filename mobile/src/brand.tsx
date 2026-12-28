@@ -1,5 +1,5 @@
 import React from "react";
-import { View,  ActivityIndicator, ViewStyle, useWindowDimensions } from "react-native";
+import { View,  ActivityIndicator, Platform, ViewStyle, useWindowDimensions } from "react-native";
 import {AppText as Text} from "./Typography";
 import Svg, { Path, Circle, G } from "react-native-svg";
 import softIcons from "../assets/brand/soft-icons.json";
@@ -7,6 +7,8 @@ import illustrations from "../assets/brand/illustrations.json";
 import identity from "../assets/brand/identity.json";
 import {useTheme,font,space} from "./theme";
 
+/** Drawings never carry meaning of their own. On web, unknown props would reach the DOM. */
+const decorative=Platform.OS==="web"?{"aria-hidden":true} as object:{accessible:false,accessibilityElementsHidden:true,importantForAccessibility:"no-hide-descendants"} as const;
 export type IconName = keyof typeof softIcons;
 const iconSpecs: Record<IconName,string> = softIcons;
 export type IllustrationName = keyof typeof illustrations;
@@ -16,7 +18,7 @@ const word = identity.word as [number,string][];
 const wordWidth = Number(identity.wordmarkViewBox.split(" ")[2]);
 export function BrandMark({ size = 40, color, dot }: { size?:number; color?:string; dot?:string }) {
   const c = useTheme();
-  return <Svg width={size} height={size} viewBox={identity.markViewBox} accessible={false}>
+  return <Svg width={size} height={size} viewBox={identity.markViewBox} {...decorative}>
     <Path d={identity.mark} fill={color || c.ink}/>
     <Circle cx={identity.dot[0]} cy={identity.dot[1]} r={identity.dot[2]} fill={dot || c.dot}/>
   </Svg>;
@@ -25,7 +27,7 @@ export function Wordmark({size=29,mark=false,label="Nummivio",header=false}: {si
   const c=useTheme();
   return <View accessibilityLabel={label} accessibilityRole={header?"header":undefined} accessible style={{flexDirection:"row",alignItems:"center",gap:space.xs,flexShrink:1}}>
     {mark&&<BrandMark size={size+6}/>}
-    <Svg width={wordWidth*size/36} height={size} viewBox={identity.wordmarkViewBox} accessible={false}>
+    <Svg width={wordWidth*size/36} height={size} viewBox={identity.wordmarkViewBox} {...decorative}>
       {word.map(([x,d],i)=><G key={i} x={x}><Path d={d} fill={c.ink} fillRule="evenodd"/></G>)}
     </Svg>
   </View>;
@@ -38,13 +40,13 @@ export function Wordmark({size=29,mark=false,label="Nummivio",header=false}: {si
 export function Icon({name,size=24,color}:{name:IconName;size?:number;color?:string}) {
   const c=useTheme();
   const d=iconSpecs[name]||iconSpecs.other;
-  return <Svg accessible={false} width={size} height={size} viewBox="0 0 24 24">
+  return <Svg {...decorative} width={size} height={size} viewBox="0 0 24 24">
     <Path d={d} fill="none" stroke={color||c.ink} strokeWidth={1.65} strokeLinecap="round" strokeLinejoin="round"/>
   </Svg>;
 }
 export function Illustration({name,width=200}:{name:IllustrationName;width?:number}) {
   const c=useTheme();
-  return <Svg accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" width={width} height={width*160/256} viewBox="0 0 256 160">
+  return <Svg {...decorative} width={width} height={width*160/256} viewBox="0 0 256 160">
     {(illustrations[name] as unknown as SceneLayer[]).map(([d,fill,stroke,w,transform],i)=>
       <Path key={i} d={d} fill={c.palette[fill]} stroke={c.palette[stroke]} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" transform={transform}/>)}
   </Svg>;
@@ -70,7 +72,7 @@ export function BrandMotif({name,opacity=.58,style}:{name:BrandMotifName;opacity
   const c=useTheme();
   return <View pointerEvents="none" accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
     style={[{position:"absolute",left:0,right:0,top:0,bottom:0,overflow:"hidden"},style,{opacity:Math.min(1,Math.max(0,opacity))}]}>
-    <Svg accessible={false} width="100%" height="100%" viewBox="0 0 360 320" preserveAspectRatio={name==="contours"?"xMaxYMid slice":"xMaxYMax slice"}>
+    <Svg {...decorative} width="100%" height="100%" viewBox="0 0 360 320" preserveAspectRatio={name==="contours"?"xMaxYMid slice":"xMaxYMax slice"}>
       {name==="contours"&&contours.map((d,i)=><Path key={i} d={d} stroke={c.palette.line} fill="none" strokeWidth={1.2}/>)}
       {name==="rings"&&<>
         {ringRadii.map(r=><Circle key={r} cx={358} cy={316} r={r} stroke={c.palette.line} fill="none" strokeWidth={1.1} opacity={.83}/>)}

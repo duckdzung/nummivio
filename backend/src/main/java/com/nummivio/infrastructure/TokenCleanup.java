@@ -16,5 +16,6 @@ public class TokenCleanup {
   public void purgeExpired() {
     db.update("delete from refresh_tokens where expires_at <= now()");
     db.update("delete from password_resets where expires_at <= now()");
+    db.update("delete from pending_registrations where expires_at <= now()");
   }
 }

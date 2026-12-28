@@ -9,7 +9,7 @@ const {errorMessage,passwordProblem,emailProblem}=load("errors"),{DraftVault}=lo
 
 test("every known server message becomes Vietnamese copy",()=>{
  const server=["Invalid credentials","Invalid input","Conflicting or invalid record","Record not found","Not found","Category not found","Tag not found","Request failed","Authentication required",
-  "Invalid or expired reset code","Email recovery is not configured","Update is not ready","Invalid amount","Invalid date","Invalid identifier","Invalid month","Invalid wallet","Invalid wallet, category or tag",
+  "Invalid or expired reset code","Invalid or expired verification code","Email recovery is not configured","Update is not ready","Invalid amount","Invalid date","Invalid identifier","Invalid month","Invalid wallet","Invalid wallet, category or tag",
   "Select an active leaf category of the same type","Category type cannot change","Update or pause the recurring rule first","Cannot change the posted/planned state of an archived wallet",
   "Forbidden","Too many requests","Unexpected error","Network request failed","Some future server text",""];
  for(const context of [undefined,"login","register","forgot","reset"])for(const text of server){
@@ -20,7 +20,7 @@ test("every known server message becomes Vietnamese copy",()=>{
 test("sign-in errors name the actual problem and Vietnamese messages pass through",()=>{
  assert.equal(errorMessage(Error("Invalid credentials"),"login"),"Email hoặc mật khẩu không đúng.");
  assert.match(errorMessage(Error("Conflicting or invalid record"),"register"),/đã được đăng ký/);
- assert.match(errorMessage(Error("Invalid or expired reset code"),"reset"),/Mã không đúng/);
+ assert.match(errorMessage(Error("Invalid or expired reset code"),"reset"),/Mã không đúng/);assert.match(errorMessage(Error("Invalid or expired verification code")),/Mã không đúng/);
  const invite="Đăng ký chưa được cấp phép hoặc mã mời không hợp lệ.";
  assert.equal(errorMessage(Error(invite),"register"),invite);
  for(const odd of [undefined,null,{},42])assert.match(errorMessage(odd),/Chưa thực hiện được/);
@@ -70,7 +70,7 @@ test("time zones read as places and keep whatever is already saved",()=>{
 const session={accessToken:"a",refreshToken:"r",user:{id:"u1",email:"an@example.test",displayName:"An"}};
 function client(network){
  const store={getItemAsync:async()=>null,setItemAsync:async()=>{},deleteItemAsync:async()=>{}};
- const {ApiClient}=load("api",{"expo-secure-store":store,"./demo":load("demo"),"./releaseConfig":load("releaseConfig")},network);
+ const {ApiClient}=load("api",{"./sessionStore":store,"./demo":load("demo"),"./releaseConfig":load("releaseConfig")},network);
  const api=new ApiClient(),events=[];api.onAuth=(s,reason)=>events.push([s&&s.user.id,reason]);return {api,events};
 }
 const reply=(status,body)=>({status,ok:status<300,text:async()=>body===undefined?"":JSON.stringify(body)});
@@ -88,4 +88,17 @@ test("only a session the server ended reports expiry",async()=>{
   events.length=0;mode="ok";await api.auth("login",{});mode=failure;
   await assert.rejects(()=>api.get("/wallets"));assert.equal(api.session,null);assert.deepEqual(events.at(-1),[null,"expired"],failure);
  }
+});
+test("a sign-up waiting for an emailed code signs in only after the code",async()=>{
+ process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";const sent=[];
+ const {api,events}=client(async(url,request)=>{
+  sent.push([url.split("/auth/")[1],JSON.parse(request.body)]);
+  if(url.endsWith("/auth/register"))return reply(202,{verificationId:"v1"});
+  return JSON.parse(request.body).code==="123456"?reply(200,session):reply(400,{message:"Invalid or expired verification code"});
+ });
+ assert.equal(await api.auth("register",{email:"an@example.test"}),"v1");assert.equal(api.session,null);assert.deepEqual(events,[]);
+ await assert.rejects(()=>api.auth("verify-email",{verificationId:"v1",code:"000000"}));assert.equal(api.session,null);
+ assert.equal(await api.auth("verify-email",{verificationId:"v1",code:"123456"}),null);assert.deepEqual(events,[["u1",undefined]]);
+ assert.deepEqual(sent.at(-1),["verify-email",{verificationId:"v1",code:"123456"}]);
+ const other=client(async()=>reply(202,{verificationId:"v2"}));await assert.rejects(()=>other.api.auth("login",{}),/không hợp lệ/);assert.equal(other.api.session,null);
 });

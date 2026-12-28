@@ -1,5 +1,7 @@
 package com.nummivio.delivery;
 
+import com.nummivio.infrastructure.PasswordWork;
+import com.nummivio.infrastructure.RateLimits;
 import java.util.Map;
 import org.springframework.dao.*;
 import org.springframework.http.*;
@@ -37,6 +39,22 @@ public class Errors {
   @ExceptionHandler(DataIntegrityViolationException.class)
   ResponseEntity<?> constraint() {
     return error(HttpStatus.CONFLICT, "Conflicting or invalid record");
+  }
+
+  @ExceptionHandler(RateLimits.Exceeded.class)
+  ResponseEntity<?> limited(RateLimits.Exceeded e) {
+    return retry(HttpStatus.TOO_MANY_REQUESTS, e.retryAfter, RateLimits.MESSAGE);
+  }
+
+  @ExceptionHandler(PasswordWork.Busy.class)
+  ResponseEntity<?> busy() {
+    return retry(HttpStatus.SERVICE_UNAVAILABLE, 5, "Máy chủ đang bận. Vui lòng thử lại sau ít giây.");
+  }
+
+  private static ResponseEntity<?> retry(HttpStatus status, long seconds, String message) {
+    return ResponseEntity.status(status)
+        .header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
+        .body(Map.of("code", status.name(), "message", message));
   }
 
   @ExceptionHandler(EmptyResultDataAccessException.class)

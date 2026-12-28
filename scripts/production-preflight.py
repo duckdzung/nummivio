@@ -25,10 +25,10 @@ for name in ("db_password", "jwt_secret", "invite_code"):
     if not candidate.is_file() or len(candidate.read_bytes().strip()) < 32:
         errors.append(f"Initialize {name}; do not put secrets into Git.")
 smtp = root / "secrets/smtp_password"
-if not smtp.is_file(): errors.append("Initialize smtp_password (may be empty when recovery is disabled).")
-if values.get("APP_PASSWORD_RESET_ENABLED") == "true":
+if not smtp.is_file(): errors.append("Initialize smtp_password (may be empty when registration is not open and recovery is disabled).")
+if mode == "open" or values.get("APP_PASSWORD_RESET_ENABLED") == "true":
     if not all(values.get(k) for k in ("APP_MAIL_FROM", "SPRING_MAIL_HOST", "SPRING_MAIL_USERNAME")) or not smtp.is_file() or not smtp.read_bytes().strip():
-        errors.append("SMTP is enabled but configuration/secret is incomplete.")
+        errors.append("Open registration and password recovery need APP_MAIL_FROM, SPRING_MAIL_HOST, SPRING_MAIL_USERNAME and secrets/smtp_password.")
 recipient=values.get("AGE_RECIPIENT","")
 if not recipient.startswith("age1") or not shutil.which("age"):
     errors.append("Install age and configure AGE_RECIPIENT before keeping real data.")

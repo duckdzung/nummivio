@@ -37,6 +37,12 @@ export const useReducedMotion=()=>useContext(Reduced);
 /** Whether the enclosing layer is on screen, even if the app lock covers it. */
 export const useIsMountedLayer=()=>useContext(Present);
 export const useIsPresent=()=>{const present=useContext(Present),covered=useContext(Covered);return present&&!covered};
+/** On web, content that cannot be used must not take keyboard focus either. */
+function useInert(inert:boolean){
+ const ref=useRef<View>(null);
+ useLayoutEffect(()=>{if(Platform.OS==="web"&&ref.current)(ref.current as unknown as HTMLElement).inert=inert},[inert]);
+ return ref;
+}
 export function MotionSurface({children,kind,style,ready=true,present=true,onExited,direction=1,initial=true,interactive=true}:{children:React.ReactNode;kind:MotionKind;style?:StyleProp<ViewStyle>;ready?:boolean;present?:boolean;onExited?:()=>void;direction?:number;initial?:boolean;interactive?:boolean}){
  const reduce=useReducedMotion(),ancestor=useIsMountedLayer(),token=motionTokens[kind],target=present?1:0;
  const [value]=useState(()=>new Animated.Value(initial&&!reduce?0:target));
@@ -58,8 +64,8 @@ export function MotionSurface({children,kind,style,ready=true,present=true,onExi
   const transform:any[]=[];if(token.x)transform.push({translateX:lerp(token.x*direction,0)});if(token.y)transform.push({translateY:lerp(token.y,0)});if(token.scale!==1)transform.push({scale:lerp(token.scale,1)});
   return {opacity:token.opacity===1?1:lerp(token.opacity,1),transform:transform.length?transform:undefined};
  },[value,token,direction]);
- const active=present&&interactive&&ancestor;
- return <Animated.View pointerEvents={active?"auto":"none"} accessibilityElementsHidden={!active} importantForAccessibility={active?"auto":"no-hide-descendants"} aria-hidden={!active} style={[style,motion]}><Present.Provider value={active}>{children}</Present.Provider></Animated.View>
+ const active=present&&interactive&&ancestor,host=useInert(!active);
+ return <Animated.View ref={host} pointerEvents={active?"auto":"none"} accessibilityElementsHidden={!active} importantForAccessibility={active?"auto":"no-hide-descendants"} aria-hidden={!active} style={[style,motion]}><Present.Provider value={active}>{children}</Present.Provider></Animated.View>
 }
 export function MotionPresence({children,kind,style,instant=false,interactive=true,onExited}:{children:React.ReactNode;kind:MotionKind;style?:StyleProp<ViewStyle>;instant?:boolean;interactive?:boolean;onExited?:()=>void}){
  const show=children!==null&&children!==undefined&&children!==false;
@@ -97,9 +103,9 @@ function TabPanel({current,previous,active,onSettled,children}:{current:boolean;
  return <View pointerEvents={active?"auto":"none"} aria-hidden={!active} accessibilityElementsHidden={!active} importantForAccessibility={active?"auto":"no-hide-descendants"} style={[StyleSheet.absoluteFillObject,{display:current||previous?"flex":"none",zIndex:current?2:1}]}><Animated.View style={{flex:1,opacity:current?progress:1,transform:[{translateY:current?progress.interpolate({inputRange:[0,1],outputRange:[8,0]}):0}]}}>{children}</Animated.View></View>
 }
 export function TabPager({pages,selected,visible,background}:{pages:readonly {key:string;body:React.ReactNode}[];selected:string;visible:boolean;background:string}){
- const reduce=useReducedMotion(),last=useRef(selected),[previous,P]=useState<string|null>(null);
+ const reduce=useReducedMotion(),last=useRef(selected),[previous,P]=useState<string|null>(null),host=useInert(!visible);
  if(last.current!==selected){const old=last.current;last.current=selected;P(reduce?null:old)}
- return <View pointerEvents={visible?"auto":"none"} aria-hidden={!visible} accessibilityElementsHidden={!visible} importantForAccessibility={visible?"auto":"no-hide-descendants"} style={[StyleSheet.absoluteFillObject,{backgroundColor:background,overflow:"hidden"}]}>{pages.map(p=><TabPanel key={p.key} current={selected===p.key} previous={previous===p.key} active={visible&&selected===p.key} onSettled={()=>P(x=>x===previous?null:x)}>{p.body}</TabPanel>)}</View>
+ return <View ref={host} pointerEvents={visible?"auto":"none"} aria-hidden={!visible} accessibilityElementsHidden={!visible} importantForAccessibility={visible?"auto":"no-hide-descendants"} style={[StyleSheet.absoluteFillObject,{backgroundColor:background,overflow:"hidden"}]}>{pages.map(p=><TabPanel key={p.key} current={selected===p.key} previous={previous===p.key} active={visible&&selected===p.key} onSettled={()=>P(x=>x===previous?null:x)}>{p.body}</TabPanel>)}</View>
 }
 
 // RouteSwitcher reconstructed from module 720. A single exiting route is kept

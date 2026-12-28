@@ -11,6 +11,17 @@
 	}
 }
 
+(backend) {
+	reverse_proxy backend:8080 {
+		# Always overwrite the client IP; external clients cannot directly reach backend.
+		header_up X-Real-IP {remote_host}
+		header_up -Forwarded
+		health_uri /actuator/health/readiness
+		health_interval 20s
+		health_timeout 5s
+	}
+}
+
 {$API_DOMAIN} {
 	header {
 		Strict-Transport-Security "max-age=31536000"
@@ -22,18 +33,24 @@
 		rewrite * /actuator/health/readiness
 		reverse_proxy backend:8080
 	}
-	handle /api/v1/* {
+	# Limits stay close to what each route needs; only a restore uploads a whole ledger.
+	handle /api/v1/auth/* {
+		request_body {
+			max_size 32KB
+		}
+		import backend
+	}
+	handle /api/v1/backup/restore {
 		request_body {
 			max_size 20MB
 		}
-		reverse_proxy backend:8080 {
-			# Always overwrite the client IP; external clients cannot directly reach backend.
-			header_up X-Real-IP {remote_host}
-			header_up -Forwarded
-			health_uri /actuator/health/readiness
-			health_interval 20s
-			health_timeout 5s
+		import backend
+	}
+	handle /api/v1/* {
+		request_body {
+			max_size 256KB
 		}
+		import backend
 	}
 	handle {
 		respond 404

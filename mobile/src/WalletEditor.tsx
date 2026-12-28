@@ -1,7 +1,8 @@
 import {errorMessage} from "./errors";
 import {SelectField} from "./Selection";
 import React,{useRef,useState} from "react";
-import {Pressable,View,useWindowDimensions} from "react-native";
+import {View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import type {ApiClient} from "./api";
 import {Sheet,BottomSheet,Words,ActionRow,Confirm} from "./LedgerUI";

@@ -6,6 +6,11 @@ export const registrationMode:RegistrationMode = productionRelease
       process.env.EXPO_PUBLIC_REGISTRATION_MODE === "closed" ? "closed" : "invite") : "open";
 export const passwordRecoveryEnabled = !productionRelease || process.env.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED === "true";
 
+/** A browser in development calls its own origin; metro.config.js forwards the API. */
+export function devWebOrigin():string|undefined {
+  return !productionRelease&&typeof document!=="undefined"?window.location.origin:undefined;
+}
+
 export function normalizeApiBase(value:string|undefined,production:boolean):string|null {
   if (!value?.trim()) return production ? null : "http://localhost:8080/api/v1";
   try {

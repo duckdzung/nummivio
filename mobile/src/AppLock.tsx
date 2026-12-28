@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
-import { AppState, Pressable,  View } from "react-native";
+import {AppState,View} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import * as Local from "expo-local-authentication";
 import * as Store from "expo-secure-store";

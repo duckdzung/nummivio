@@ -1,5 +1,6 @@
 import React,{useRef,useState} from "react";
-import {Keyboard,Pressable,View,useWindowDimensions} from "react-native";
+import {Keyboard,View,useWindowDimensions} from "react-native";
+import {Pressable} from "./Pressable";
 import type {ApiClient} from "./api";
 import {errorMessage} from "./errors";
 import {Field,Btn} from "./components";

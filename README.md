@@ -1,6 +1,6 @@
 # nummivio
 
-**Money, made clear.** A minimal personal expense tracker with the Clarity 02 ivory, ink and pistachio visual system for Android and iOS, with a separate Java backend.
+**Money, made clear.** A minimal personal expense tracker with the Clarity 02 ivory, ink and pistachio visual system for Android, iOS and web browsers, with a separate Java backend.
 
 ```
 mobile/    Expo + React Native + TypeScript
@@ -32,6 +32,26 @@ On the sign-in screen, choose the offline demo entry. It creates a separate sess
    ```
    Use Android emulator `http://10.0.2.2:8080`, iOS simulator `http://localhost:8080`, or your development machine's LAN IP for a physical phone. The phone must be able to reach the backend. Use HTTPS in production; follow native development network policy. `EXPO_PUBLIC_API_URL` is just the API origin, not a secret.
 5. Register an account, create a wallet, and enter a transaction. Password recovery is available when the optional SMTP environment variables in `.env.example` are configured; it is disabled by default. Use Expo Go for compatible preview or development builds as required by native dependencies (iOS Face ID requires a development build).
+
+### Run in a browser
+
+The web version is the same Expo app and fits phone and desktop windows. With the backend on port 8080:
+
+```sh
+cd mobile
+npm ci
+npm run web
+```
+
+Open `http://localhost:8081`. Leave `EXPO_PUBLIC_API_URL` unset: the backend sends no CORS headers, so the browser calls the Expo server, which forwards `/api/v1` to `http://localhost:8080`. Set `NUMMIVIO_API_PROXY` to forward elsewhere. The demo needs no backend.
+
+For production, build with `EXPO_PUBLIC_API_URL` set to the HTTPS origin that will serve the page, then serve the exported files and `/api/v1` from that one origin:
+
+```sh
+EXPO_PUBLIC_RELEASE_CHANNEL=production EXPO_PUBLIC_API_URL=https://<API_DOMAIN> npx expo export --platform web --output-dir dist/web
+```
+
+The Caddy files in `infra/production` do not serve the web files yet; they answer 404 outside the API.
 
 ## Private release (no app store)
 

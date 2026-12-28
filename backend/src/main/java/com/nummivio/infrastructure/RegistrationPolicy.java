@@ -32,6 +32,10 @@ public final class RegistrationPolicy {
         .map(x -> x.trim().toLowerCase(Locale.ROOT)).filter(x -> !x.isEmpty()).collect(Collectors.toUnmodifiableSet());
   }
 
+  boolean open() {
+    return mode.equals("open");
+  }
+
   public void check(String email, String supplied) {
     boolean allowed = !mode.equals("closed")
         && (emails.isEmpty() || emails.contains(email.trim().toLowerCase(Locale.ROOT)))

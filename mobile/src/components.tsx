@@ -1,8 +1,6 @@
 import React from "react";
-import {
-  TextInput,Pressable,View,ScrollView,KeyboardAvoidingView,
-  Platform,TextInputProps,
-} from "react-native";
+import {TextInput,View,ScrollView,KeyboardAvoidingView,Platform,TextInputProps} from "react-native";
+import {Pressable} from "./Pressable";
 import {AppText as Text,AppInput} from "./Typography";
 import {useTheme,font,space,radius} from "./theme";
 import { Icon, IconName } from "./brand";

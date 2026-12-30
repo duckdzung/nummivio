@@ -26,8 +26,6 @@
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
-		X-Frame-Options "DENY"
-		Referrer-Policy "no-referrer"
 		Cache-Control "no-store"
 		-Server
 	}
@@ -55,8 +53,6 @@
 		import backend
 	}
 	handle {
-		root * /srv/current
-		try_files {path} /index.html
-		file_server
+		respond 404
 	}
 }

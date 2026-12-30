@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       deploy_backend:
-        description: "Deploy the verified backend to production"
+        description: "Deploy the verified backend to the Azure VM"
         required: true
         default: false
         type: boolean
       deploy_web:
-        description: "Deploy the verified same-origin web app to production"
+        description: "Deploy the verified web export to the Azure VM"
         required: true
         default: false
         type: boolean
@@ -20,9 +20,9 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     outputs:
-      backend_changed: ${{ steps.backend_change.outputs.backend_changed }}
-      backend_deploy_required: ${{ steps.backend_change.outputs.backend_deploy_required }}
-      web_changed: ${{ steps.backend_change.outputs.web_changed }}
+      deploy_requested: ${{ steps.release.outputs.requested }}
+      jar_sha256: ${{ steps.jar.outputs.sha256 }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     defaults:
       run:
         working-directory: backend
@@ -31,102 +31,22 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - id: backend_change
-        name: Detect backend changes for production delivery
-        shell: bash
+      - id: release
+        name: Detect backend releases on main
+        if: github.ref == 'refs/heads/main'
         env:
           BEFORE_SHA: ${{ github.event.before }}
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
-          MANUAL_DEPLOY: ${{ github.event.inputs.deploy_backend || 'false' }}
-          MANUAL_DEPLOY_WEB: ${{ github.event.inputs.deploy_web || 'false' }}
-          API_DOMAIN: ci.nummivio.invalid
-          ACME_EMAIL: ci@example.invalid
+          MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_backend }}
         run: |
           set -euo pipefail
-          echo "backend_changed=false" >> "$GITHUB_OUTPUT"
-          echo "backend_deploy_required=false" >> "$GITHUB_OUTPUT"
-          echo "web_changed=false" >> "$GITHUB_OUTPUT"
-          base_sha=""
-          head_sha="$GITHUB_SHA"
-          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
-            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-              exit 0
+          if [[ "$MANUAL_DEPLOY" == 'true' ]]; then
+            echo 'requested=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null ||
+              ! git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
+                ':(top)backend/' ':(top)scripts/deploy-backend-systemd.sh' ':(top).github/workflows/ci.yml'; then
+              echo 'requested=true' >> "$GITHUB_OUTPUT"
             fi
-            if [[ "$MANUAL_DEPLOY" == "true" ]]; then
-              echo "backend_changed=true" >> "$GITHUB_OUTPUT"
-              echo "backend_deploy_required=true" >> "$GITHUB_OUTPUT"
-            fi
-            if [[ "$MANUAL_DEPLOY_WEB" == "true" ]]; then
-              echo "web_changed=true" >> "$GITHUB_OUTPUT"
-            fi
-            exit 0
-          fi
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
-            [[ "$PR_BASE_SHA" =~ ^[0-9a-f]{40}$ && "$PR_HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]
-            base_sha="$PR_BASE_SHA"
-            head_sha="$PR_HEAD_SHA"
-            changed_files="$(git diff --name-only "$base_sha...$head_sha")"
-          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
-            if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-              exit 0
-            fi
-            if [[ "$BEFORE_SHA" =~ ^0{40}$ ]]; then
-              changed_files="$(git ls-tree -r --name-only "$GITHUB_SHA")"
-            elif git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null; then
-              base_sha="$BEFORE_SHA"
-              changed_files="$(git diff --name-only "$base_sha" "$head_sha")"
-            else
-              changed_files="$(git diff-tree --no-commit-id --name-only -r "$GITHUB_SHA")"
-            fi
-          else
-            exit 0
-          fi
-          if printf '%s\n' "$changed_files" | grep -Eq '^(backend/|compose\.production\.yaml$|infra/production/|scripts/(backup-production\.sh|deploy-backend-remote\.sh|deploy-production-remote\.sh|production-preflight\.py)$)'; then
-            echo "backend_changed=true" >> "$GITHUB_OUTPUT"
-          fi
-          if printf '%s\n' "$changed_files" | grep -Eq '^(backend/|scripts/(backup-production\.sh|deploy-backend-remote\.sh|production-preflight\.py)$)'; then
-            echo "backend_deploy_required=true" >> "$GITHUB_OUTPUT"
-          fi
-          if printf '%s\n' "$changed_files" | grep -Fxq 'compose.production.yaml'; then
-            if [[ ! "$base_sha" =~ ^[0-9a-f]{40}$ ]] || ! git cat-file -e "${base_sha}:compose.production.yaml" 2>/dev/null; then
-              echo "backend_deploy_required=true" >> "$GITHUB_OUTPUT"
-            else
-              old_compose="$RUNNER_TEMP/compose-production-base.yaml"
-              new_compose="$RUNNER_TEMP/compose-production-head.yaml"
-              old_config="$RUNNER_TEMP/compose-production-base.json"
-              new_config="$RUNNER_TEMP/compose-production-head.json"
-              git show "${base_sha}:compose.production.yaml" > "$old_compose"
-              git show "${head_sha}:compose.production.yaml" > "$new_compose"
-              docker compose --env-file /dev/null --project-directory "$GITHUB_WORKSPACE" -f "$old_compose" config --format json > "$old_config"
-              docker compose --env-file /dev/null --project-directory "$GITHUB_WORKSPACE" -f "$new_compose" config --format json > "$new_config"
-              backend_runtime_changed="$(python3 - "$old_config" "$new_config" <<'PY'
-          import json
-          import sys
-
-          def backend_projection(path):
-              with open(path, encoding="utf-8") as stream:
-                  config = json.load(stream)
-              config["services"] = {
-                  name: service for name, service in config.get("services", {}).items()
-                  if name != "caddy"
-              }
-              config["volumes"] = {
-                  name: volume for name, volume in config.get("volumes", {}).items()
-                  if name not in {"caddy_data", "caddy_config"}
-              }
-              return config
-
-          print("true" if backend_projection(sys.argv[1]) != backend_projection(sys.argv[2]) else "false")
-          PY
-              )"
-              if [[ "$backend_runtime_changed" == "true" ]]; then
-                echo "backend_deploy_required=true" >> "$GITHUB_OUTPUT"
-              fi
-            fi
-          fi
-          if printf '%s\n' "$changed_files" | grep -Eq '^(mobile/|compose\.production\.yaml$|infra/production/|scripts/deploy-production-remote\.sh$)'; then
-            echo "web_changed=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/setup-java@v4
         with:
@@ -140,248 +60,256 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
         working-directory: mobile
-      - name: Validate production Caddy configuration
-        env:
-          API_DOMAIN: nummivio-api.eastasia.cloudapp.azure.com
-          ACME_EMAIL: ci@example.invalid
-        run: |
-          docker run --rm \
-            --volume "$GITHUB_WORKSPACE/infra/production/Caddyfile:/etc/caddy/Caddyfile:ro" \
-            --env API_DOMAIN --env ACME_EMAIL \
-            caddy:2.11.9-alpine \
-            caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
       - run: mvn -B verify -Dnummivio.mobileContract=true
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - id: jar
+        name: Record tested JAR checksum
+        if: github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          checksum="$(sha256sum target/backend.jar)"
+          echo "sha256=${checksum%% *}" >> "$GITHUB_OUTPUT"
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.ref == 'refs/heads/main'
         with:
-          name: nummivio-backend-tested
+          name: nummivio-backend-tested-${{ github.run_attempt }}
           path: backend/target/backend.jar
           if-no-files-found: error
           retention-days: 7
-      - name: Build container from tested backend JAR
-        if: steps.backend_change.outputs.backend_changed == 'true'
-        run: |
-          set -euo pipefail
-          image="nummivio-backend:${GITHUB_SHA}"
-          docker build --pull --file Dockerfile.release --tag "$image" target
-          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
-            exit 0
-          fi
-          bundle="$RUNNER_TEMP/nummivio-production-release"
-          mkdir -p "$bundle"
-          docker save "$image" | gzip -1 > "$bundle/backend-image.tar.gz"
-          git -C "$GITHUB_WORKSPACE" archive --format=tar "$GITHUB_SHA" \
-            backend compose.production.yaml infra/production \
-            scripts/backup-production.sh scripts/production-preflight.py \
-            scripts/deploy-production-remote.sh \
-            | gzip -1 > "$bundle/backend-source.tar.gz"
-      - name: Package production configuration for web deployment
-        if: steps.backend_change.outputs.web_changed == 'true' && github.ref == 'refs/heads/main'
-        run: |
-          set -euo pipefail
-          bundle="$RUNNER_TEMP/nummivio-production-release"
-          mkdir -p "$bundle"
-          git -C "$GITHUB_WORKSPACE" archive --format=tar "$GITHUB_SHA" \
-            compose.production.yaml infra/production \
-            scripts/production-preflight.py \
-            scripts/deploy-production-remote.sh \
-            | gzip -1 > "$bundle/web-source.tar.gz"
-      - uses: actions/upload-artifact@v4
-        if: (steps.backend_change.outputs.backend_changed == 'true' || steps.backend_change.outputs.web_changed == 'true') && github.ref == 'refs/heads/main'
-        with:
-          name: nummivio-production-release-${{ github.sha }}
-          path: ${{ runner.temp }}/nummivio-production-release/
-          if-no-files-found: error
-          retention-days: 2
-  deploy-production:
+  deploy-backend:
     needs: [backend, mobile]
     concurrency:
-      group: nummivio-production
-      cancel-in-progress: false
+      group: nummivio-backend-production
+      queue: max
     if: >-
       github.ref == 'refs/heads/main' &&
-      (
-        (needs.backend.outputs.backend_deploy_required == 'true' &&
-         vars.PRODUCTION_DEPLOY_ENABLED == 'true' &&
-         (github.event_name == 'push' || inputs.deploy_backend)) ||
-        (needs.backend.outputs.web_changed == 'true' &&
-         vars.PRODUCTION_WEB_DEPLOY_ENABLED == 'true' &&
-         (github.event_name == 'push' || inputs.deploy_web))
-      )
+      needs.backend.outputs.deploy_requested == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    environment: production
+    timeout-minutes: 20
+    environment: backend-production
     permissions:
+      actions: read
       contents: read
-    env:
-      DEPLOY_BACKEND: ${{ needs.backend.outputs.backend_deploy_required == 'true' && vars.PRODUCTION_DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || inputs.deploy_backend) }}
-      DEPLOY_WEB: ${{ needs.backend.outputs.web_changed == 'true' && vars.PRODUCTION_WEB_DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || inputs.deploy_web) }}
+      id-token: write
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      - name: Verify release revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          if ! git diff --quiet "$GITHUB_SHA" "$main_sha" -- \
+            backend/ scripts/deploy-backend-systemd.sh .github/workflows/ci.yml; then
+            echo "Backend release inputs changed on main or the latest revision is unavailable." >&2
+            exit 1
+          fi
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
         with:
-          name: nummivio-production-release-${{ github.sha }}
-          path: ${{ runner.temp }}/nummivio-production-release
-      - name: Require backend rollout when backend runtime inputs changed
-        if: env.DEPLOY_WEB == 'true' && needs.backend.outputs.backend_deploy_required == 'true' && env.DEPLOY_BACKEND != 'true'
-        run: |
-          echo "This web release also changes backend runtime inputs; enable the backend deploy gate and dispatch input first." >&2
-          exit 1
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        if: env.DEPLOY_WEB == 'true'
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: mobile/package-lock.json
-      - name: Install web build dependencies
-        if: env.DEPLOY_WEB == 'true'
-        working-directory: mobile
-        run: npm ci
-      - name: Build same-origin production web bundle
-        if: env.DEPLOY_WEB == 'true'
-        working-directory: mobile
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy tested GitHub artifact to systemd
         env:
-          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com' }}
-          EXPO_PUBLIC_RELEASE_CHANNEL: production
-          EXPO_PUBLIC_REGISTRATION_MODE: ${{ vars.EXPO_PUBLIC_REGISTRATION_MODE || 'invite' }}
-          EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
-          PRODUCTION_HEALTH_URL: ${{ vars.PRODUCTION_HEALTH_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com/healthz' }}
+          ARTIFACT_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.backend.outputs.artifact_id }}
+          VM_ID: ${{ vars.BACKEND_AZURE_VM_ID }}
+          JAR_SHA256: ${{ needs.backend.outputs.jar_sha256 }}
         run: |
           set -euo pipefail
-          node scripts/prepare-production.mjs
-          node - <<'NODE'
-          const api = new URL(process.env.EXPO_PUBLIC_API_URL);
-          const health = new URL(process.env.PRODUCTION_HEALTH_URL);
-          if (api.protocol !== "https:" || api.origin !== health.origin) {
-            console.error("Production web and API must use the same HTTPS origin.");
-            process.exit(1);
-          }
-          NODE
-          output="$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}"
-          npx expo export --platform web --clear --output-dir "$output"
-          test -s "$output/index.html"
-          tar -C "$output" -czf "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.tar.gz" .
-          sha256sum "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.tar.gz" \
-            | awk '{ print $1 }' > "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.sha256"
-      - name: Validate production SSH configuration
-        shell: bash
-        env:
-          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST || 'nummivio-api.eastasia.cloudapp.azure.com' }}
-          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
-          DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH }}
-          SSH_PRIVATE_KEY: ${{ secrets.PRODUCTION_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.PRODUCTION_SSH_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          : "${SSH_HOST:?Set production variable PRODUCTION_SSH_HOST}"
-          : "${SSH_USER:?Set production variable PRODUCTION_SSH_USER}"
-          : "${DEPLOY_PATH:?Set production variable PRODUCTION_DEPLOY_PATH}"
-          : "${SSH_PRIVATE_KEY:?Set production secret PRODUCTION_SSH_PRIVATE_KEY}"
-          : "${SSH_KNOWN_HOSTS:?Set production secret PRODUCTION_SSH_KNOWN_HOSTS}"
-          [[ "$SSH_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
-          [[ "$SSH_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
-          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]]
-          [[ "$DEPLOY_PATH" != "/" ]]
-          [[ "$DEPLOY_PATH" != *//* && "$DEPLOY_PATH" != */ ]]
-          case "$DEPLOY_PATH" in
-            *"/../"*|*/..|*"/./"*|*/.)
-              echo "Deployment path must not contain dot-directory segments." >&2
-              exit 1
-              ;;
-          esac
-          ssh_dir="$RUNNER_TEMP/nummivio-ssh"
-          install -m 700 -d "$ssh_dir"
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id"
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          chmod 600 "$ssh_dir/id" "$ssh_dir/known_hosts"
-          ssh-keygen -F "$SSH_HOST" -f "$ssh_dir/known_hosts" >/dev/null
-          if [[ "$DEPLOY_BACKEND" == "true" ]]; then
-            test -s "$RUNNER_TEMP/nummivio-production-release/backend-source.tar.gz"
-            test -s "$RUNNER_TEMP/nummivio-production-release/backend-image.tar.gz"
+          if ! [[ "$VM_ID" =~ ^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([A-Za-z0-9._()-]+)/providers/Microsoft\.Compute/virtualMachines/([A-Za-z0-9._-]+)$ ]]; then
+            echo "Set BACKEND_AZURE_VM_ID to the full production VM resource ID." >&2
+            exit 1
           fi
-          if [[ "$DEPLOY_WEB" == "true" ]]; then
-            test -s "$RUNNER_TEMP/nummivio-production-release/web-source.tar.gz"
-            test -s "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.tar.gz"
-            test -s "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.sha256"
+          subscription="${BASH_REMATCH[1]}"
+          resource_group="${BASH_REMATCH[2]}"
+          vm_name="${BASH_REMATCH[3]}"
+          if ! [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$JAR_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "The backend job did not publish a verified JAR." >&2
+            exit 1
           fi
-      - name: Transfer bundle and deploy with Docker Compose
-        shell: bash
-        env:
-          SSH_HOST: ${{ vars.PRODUCTION_SSH_HOST || 'nummivio-api.eastasia.cloudapp.azure.com' }}
-          SSH_USER: ${{ vars.PRODUCTION_SSH_USER }}
-          DEPLOY_PATH: ${{ vars.PRODUCTION_DEPLOY_PATH }}
-        run: |
-          set -euo pipefail
-          ssh_dir="$RUNNER_TEMP/nummivio-ssh"
-          target="${SSH_USER}@${SSH_HOST}"
-          ssh_options=(
-            -i "$ssh_dir/id"
-            -o BatchMode=yes
-            -o IdentitiesOnly=yes
-            -o StrictHostKeyChecking=yes
-            -o "UserKnownHostsFile=$ssh_dir/known_hosts"
-          )
-          source_bundle="$RUNNER_TEMP/nummivio-production-release/web-source.tar.gz"
-          if [[ "$DEPLOY_BACKEND" == "true" ]]; then
-            source_bundle="$RUNNER_TEMP/nummivio-production-release/backend-source.tar.gz"
+
+          location="$(az vm show --ids "$VM_ID" --query location --output tsv)"
+          command_name=nummivio-backend-deploy
+          release="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          az vm run-command create --subscription "$subscription" --resource-group "$resource_group" \
+            --vm-name "$vm_name" --name "$command_name" --location "$location" \
+            --script "$(cat scripts/deploy-backend-systemd.sh)" --async-execution false --timeout-in-seconds 600 \
+            --parameters "REPOSITORY=$GITHUB_REPOSITORY" "ARTIFACT_ID=$ARTIFACT_ID" \
+              "JAR_SHA256=$JAR_SHA256" "RELEASE=$release" \
+            --protected-parameters "ARTIFACT_TOKEN=$ARTIFACT_TOKEN" --only-show-errors --output none
+
+          result="$(az vm run-command show --subscription "$subscription" --resource-group "$resource_group" \
+            --vm-name "$vm_name" --name "$command_name" --instance-view --query instanceView --output json)"
+          if ! jq -e --arg marker "Backend ready: $release" \
+            '.executionState == "Succeeded" and .exitCode == 0 and ((.output // "") | split("\n") | index($marker) != null)' \
+            >/dev/null <<< "$result"; then
+            jq -r '.output, .error' <<< "$result" >&2
+            echo "Azure did not confirm readiness for this deployment." >&2
+            exit 1
           fi
-          scp "${ssh_options[@]}" \
-            "$source_bundle" \
-            "$target:/tmp/nummivio-source-${GITHUB_SHA}.tar.gz"
-          if [[ "$DEPLOY_BACKEND" == "true" ]]; then
-            scp "${ssh_options[@]}" \
-              "$RUNNER_TEMP/nummivio-production-release/backend-image.tar.gz" \
-              "$target:/tmp/nummivio-backend-${GITHUB_SHA}.tar.gz"
-          fi
-          if [[ "$DEPLOY_WEB" == "true" ]]; then
-            scp "${ssh_options[@]}" \
-              "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.tar.gz" \
-              "$target:/tmp/nummivio-web-${GITHUB_SHA}.tar.gz"
-            scp "${ssh_options[@]}" \
-              "$RUNNER_TEMP/nummivio-web-${GITHUB_SHA}.sha256" \
-              "$target:/tmp/nummivio-web-${GITHUB_SHA}.sha256"
-          fi
-          ssh "${ssh_options[@]}" "$target" bash -s -- \
-            "$DEPLOY_PATH" "$GITHUB_SHA" "$DEPLOY_BACKEND" "$DEPLOY_WEB" "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            < scripts/deploy-production-remote.sh
+          echo "Backend ready: $release"
       - name: Verify public production readiness
-        shell: bash
-        env:
-          HEALTH_URL: ${{ vars.PRODUCTION_HEALTH_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com/healthz' }}
-          EXPO_PUBLIC_API_URL: ${{ vars.EXPO_PUBLIC_API_URL || 'https://nummivio-api.eastasia.cloudapp.azure.com' }}
         run: |
           set -euo pipefail
-          [[ "$HEALTH_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/healthz$ ]]
           for _ in {1..12}; do
-            if curl --fail --silent --show-error --max-time 20 "$HEALTH_URL" 2>/dev/null \
+            if curl --fail --silent --show-error --max-time 5 \
+              https://nummivio-api.eastasia.cloudapp.azure.com/healthz 2>/dev/null \
               | jq -e '.status == "UP"' >/dev/null; then
-              break
+              echo "Production readiness endpoint reports UP."
+              exit 0
             fi
             sleep 5
           done
-          curl --fail --silent --show-error --max-time 20 "$HEALTH_URL" \
-            | jq -e '.status == "UP"' >/dev/null
-          echo "Production readiness endpoint reports UP."
-          if [[ "$DEPLOY_WEB" == "true" ]]; then
-            api_origin="$(node -e 'process.stdout.write(new URL(process.env.EXPO_PUBLIC_API_URL).origin)')"
-            health_origin="${HEALTH_URL%/healthz}"
-            [[ "$api_origin" == "$health_origin" ]]
-            curl --fail --silent --show-error --max-time 20 "$api_origin/" \
-              --output "$RUNNER_TEMP/nummivio-web-index.html"
-            grep -Eiq '<!doctype html|<html' "$RUNNER_TEMP/nummivio-web-index.html"
-            echo "Production web root serves the exported app."
-          fi
+          echo "Production readiness check failed after deployment." >&2
+          exit 1
   mobile:
     runs-on: ubuntu-latest
+    outputs:
+      deploy_requested: ${{ steps.release.outputs.requested }}
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     defaults:
       run:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        name: Detect web releases on main
+        if: github.ref == 'refs/heads/main'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_web }}
+        run: |
+          set -euo pipefail
+          if [[ "$MANUAL_DEPLOY" == 'true' ]]; then
+            echo 'requested=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null ||
+              ! git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
+                ':(top)mobile/' ':(top)scripts/deploy-web-caddy.sh' ':(top).github/workflows/ci.yml'; then
+              echo 'requested=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci
       - run: npm run verify
+      - id: bundle
+        name: Build and package the production web export
+        if: steps.release.outputs.requested == 'true'
+        env:
+          EXPO_PUBLIC_API_URL: https://nummivio-api.eastasia.cloudapp.azure.com
+          EXPO_PUBLIC_RELEASE_CHANNEL: production
+          EXPO_PUBLIC_REGISTRATION_MODE: closed
+          EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: 'false'
+        run: |
+          set -euo pipefail
+          npx expo export --platform web --clear --output-dir dist/web-production
+          test -s dist/web-production/index.html
+          tar -czf dist/nummivio-web.tar.gz -C dist/web-production .
+          checksum="$(sha256sum dist/nummivio-web.tar.gz)"
+          echo "sha256=${checksum%% *}" >> "$GITHUB_OUTPUT"
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.release.outputs.requested == 'true'
+        with:
+          name: nummivio-web-tested-${{ github.run_attempt }}
+          path: mobile/dist/nummivio-web.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+  deploy-web:
+    needs: [backend, mobile, deploy-backend]
+    concurrency:
+      group: nummivio-backend-production
+      queue: max
+    if: >-
+      !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      needs.backend.result == 'success' &&
+      needs.mobile.result == 'success' &&
+      needs.mobile.outputs.deploy_requested == 'true' &&
+      (needs.deploy-backend.result == 'success' || needs.backend.outputs.deploy_requested != 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: backend-production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify web release revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          git diff --quiet "$GITHUB_SHA" "$main_sha" -- mobile/ scripts/deploy-web-caddy.sh .github/workflows/ci.yml
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy tested web artifact to Caddy
+        env:
+          ARTIFACT_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.mobile.outputs.artifact_id }}
+          BUNDLE_SHA256: ${{ needs.mobile.outputs.bundle_sha256 }}
+          VM_ID: ${{ vars.BACKEND_AZURE_VM_ID }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VM_ID" =~ ^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([A-Za-z0-9._()-]+)/providers/Microsoft\.Compute/virtualMachines/([A-Za-z0-9._-]+)$ ]]; then
+            echo "Set BACKEND_AZURE_VM_ID to the full production VM resource ID." >&2
+            exit 1
+          fi
+          subscription="${BASH_REMATCH[1]}"
+          resource_group="${BASH_REMATCH[2]}"
+          vm_name="${BASH_REMATCH[3]}"
+          if ! [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "The mobile job did not publish a verified web export." >&2
+            exit 1
+          fi
+          location="$(az vm show --ids "$VM_ID" --query location --output tsv)"
+          command_name=nummivio-web-deploy
+          release="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          target=(--subscription "$subscription" --resource-group "$resource_group"
+            --vm-name "$vm_name" --name "$command_name")
+          az vm run-command create "${target[@]}" --location "$location" \
+            --script "$(cat scripts/deploy-web-caddy.sh)" --async-execution false --timeout-in-seconds 600 \
+            --parameters "REPOSITORY=$GITHUB_REPOSITORY" "ARTIFACT_ID=$ARTIFACT_ID" \
+              "BUNDLE_SHA256=$BUNDLE_SHA256" "RELEASE=$release" \
+            --protected-parameters "ARTIFACT_TOKEN=$ARTIFACT_TOKEN" --only-show-errors --output none
+          result="$(az vm run-command show "${target[@]}" --instance-view --query instanceView --output json)"
+          if ! jq -e --arg marker "Web ready: $release" \
+            '.executionState == "Succeeded" and .exitCode == 0 and ((.output // "") | split("\n") | index($marker) != null)' \
+            >/dev/null <<< "$result"; then
+            jq -r '.output, .error' <<< "$result" >&2
+            echo "Azure did not confirm readiness for this web deployment." >&2
+            exit 1
+          fi
+          printf 'Web ready: %s\n' "$release"
+      - name: Verify public production web and API
+        run: |
+          set -euo pipefail
+          origin=https://nummivio-api.eastasia.cloudapp.azure.com
+          for _ in {1..12}; do
+            if [[ "$(curl -q -fsS --max-time 5 "$origin/nummivio-release.txt")" == "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]] &&
+              curl -q -fsS --max-time 5 "$origin/healthz" | jq -e '.status == "UP"' >/dev/null &&
+              [[ "$(curl -q -sS --max-time 5 -o /dev/null -w '%{http_code}' "$origin/api/v1/transactions")" == 401 ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The deployed web release or the public API check failed." >&2
+          exit 1

@@ -32,15 +32,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 
 - In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the four Node suites and Expo exports to `dist/android`, `dist/ios` and `dist/web`. Inspect the test totals and all three export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
 - In `backend`, run `mvn -B verify -Dnummivio.mobileContract=true`. Check `target/surefire-reports` for failures and skips and `target/backend.jar` for packaging. The property enables the live contract class. Confirm its two tests ran. It starts Spring on a random port with disposable PostgreSQL and fixture secrets in `target/prod-test-secrets`. It invokes `mobile/tests/live-contract-smoke.cjs` with the actual API client and in-memory SecureStore. Use the Maven entry point so the fixture owns its server and database. Docker and external accounts are unnecessary.
-- For production container packaging, after the backend Maven gate, run `docker build --pull -f Dockerfile.release -t nummivio-backend:local target` from `backend/`. This packages the tested `target/backend.jar`; it does not deploy or require production credentials.
-- For production routing changes, validate `infra/production/Caddyfile` with the pinned Caddy image and validate `compose.production.yaml` using only dummy host/email values. Neither command deploys or reads production secrets:
-  ```sh
-  docker run --rm -e API_DOMAIN=nummivio-api.eastasia.cloudapp.azure.com -e ACME_EMAIL=ci@example.invalid \
-    -v "$PWD/infra/production/Caddyfile:/etc/caddy/Caddyfile:ro" \
-    caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-  API_DOMAIN=nummivio-api.eastasia.cloudapp.azure.com ACME_EMAIL=ci@example.invalid \
-    docker compose -f compose.production.yaml config --quiet
-  ```
+- For backend delivery changes, run `actionlint .github/workflows/ci.yml` and `bash -n scripts/deploy-backend-systemd.sh` from the repository root. Exercise deploy changes on an isolated Linux fixture or staging VM. An unavailable artifact or bad JAR checksum must leave the installed JAR and service intact. Check that a valid artifact installs with the existing permissions and passes readiness after restart.
 
 ## Native demo
 
@@ -63,7 +55,7 @@ For interactive development use `npm start` in `mobile` with a compatible Expo c
 
 Run `npm run web` in `mobile` and open `http://localhost:8081` with `EXPO_PUBLIC_API_URL` unset. Check a phone width, about 1000 px and about 1360 px, since the layout changes at 900 and 1120 px. Use the demo for ledger flows: add an entry with the keyboard, edit, delete, undo, and close layers with Escape and Back. For sign-in, reload, export, import and restore, run a disposable backend on port 8080, or point `NUMMIVIO_API_PROXY` at one. Create its database with UTF-8 encoding, because migration V5 fails on SQL_ASCII. Creating the first wallet opens a new entry. Restoring a backup assigns new IDs, so a CSV exported earlier no longer matches.
 
-Production web export is built only by the gated CI deploy job. It sets `EXPO_PUBLIC_RELEASE_CHANNEL=production`, keeps registration invite-only and recovery disabled by default, and requires `EXPO_PUBLIC_API_URL` and `PRODUCTION_HEALTH_URL` to share an HTTPS origin. Export with Metro's `--clear` option so a previous development bundle cannot retain stale public configuration. Caddy serves the export at `/` and proxies API routes on that same origin; do not use the Metro development proxy for a production bundle.
+For [production web delivery](../../../docs/web-cicd.md), run a clean Expo web export with `npx expo export --platform web --clear --output-dir dist/web-production` after the mobile gate. Supply the production release settings from `ci.yml` for packaging verification, or use a disposable API origin for browser interactions. Test `scripts/deploy-web-caddy.sh` in isolation: invalid archives preserve the live site, first install updates Caddy, later releases switch only the web target, and a failed readiness check restores the previous site.
 
 ## Failure and evidence
 

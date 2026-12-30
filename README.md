@@ -57,7 +57,7 @@ The Caddy files in `infra/production` do not serve the web files yet; they answe
 
 See [GO-LIVE](docs/GO-LIVE.md). The manual Android demo workflow produces a test-key APK with no production backend. The separate Android production workflow requires HTTPS and a production keystore. The iOS workflow supports an unsigned native simulator check and an Ad Hoc signed IPA for registered devices. Both return private Actions artifacts; they do not submit to stores or create tags automatically. GitHub production environment secrets and approval rules must be configured before dispatch.
 
-The production backend is defined separately in `compose.production.yaml` with a Caddy HTTPS gateway, non-public PostgreSQL/backend, file-mounted secrets and encrypted backup tooling. Do not use the development Compose file for real financial data.
+The Azure production VM runs the JAR with systemd, PostgreSQL and Caddy. `compose.production.yaml` defines an alternative container deployment with a Caddy HTTPS gateway, non-public PostgreSQL/backend, file-mounted secrets and encrypted backup tooling. Do not use the development Compose file for real financial data.
 
 ## Verify
 
@@ -66,6 +66,6 @@ The production backend is defined separately in `compose.production.yaml` with a
 (cd backend && mvn -B verify -Dnummivio.mobileContract=true)
 ```
 
-See the [local testing guide](.agents/skills/local-testing/SKILL.md) for focused checks, fixture isolation and native demo verification. Backend deployment requirements and the gated SSH/Docker Compose flow are documented in [backend CI/CD](docs/backend-cicd.md).
+See the [local testing guide](.agents/skills/local-testing/SKILL.md) for focused checks, fixture isolation and native demo verification. See [backend CI/CD](docs/backend-cicd.md) for automatic deployment from `main` to the Azure VM.
 
 Database API integration tests use embedded PostgreSQL. Docker is used for local service startup. Expo bundle export is a build check, not a substitute for testing on physical Android and iOS devices. Never commit real financial data or credentials. JSON backups are not encrypted; store and share them carefully. Budget warnings are shown inside the app; remote push infrastructure is not configured. No bank integration or actual money transfer is performed by this app.

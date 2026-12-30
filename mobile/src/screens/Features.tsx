@@ -4,7 +4,7 @@ import {SelectField,SelectionSheet} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {DayGroup} from "../TransactionRows";
 import {zoneChoices,zoneId,zoneName} from "../timezones";
-import {makeIndex,groupDays,sortTx,isoLocal,type Books} from "../ledger";
+import {makeIndex,groupDays,sortTx,type Books} from "../ledger";
 import React, { useEffect, useRef, useState } from "react";
 import {Platform,View,useWindowDimensions} from "react-native";
 import {Pressable} from "../Pressable";
@@ -353,12 +353,11 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const {from,to}=scopeRange(scope),q="?from="+from+"&to="+to;
   const r=useData(async()=>{const [tx,cats,wallets]=await Promise.all([api.get<Tx[]>("/transactions"+q),api.get<Cat[]>("/categories"),api.get<Wallet[]>("/wallets")]);return {tx,cats,wallets}},[api,q,refreshKey],q);
   const [listFailed,LF]=useState(false),failed=route.page==="transactions"?listFailed:!!r.error;useEffect(()=>{onLoadError?.(failed)},[failed,onLoadError]);
-  const {tx=[],cats=[],wallets=[]}=r.data||{},period=scope.kind==="month"?prettyMonth(scope.month):"Năm "+scope.month.slice(0,4),today=isoLocal();
+  const {tx=[],cats=[],wallets=[]}=r.data||{},period=scope.kind==="month"?prettyMonth(scope.month):"Năm "+scope.month.slice(0,4);
   const eligible=tx.filter(x=>!walletScope||x.walletId===walletScope);
-  const actual=eligible.filter(x=>x.date<=today),planned=eligible.filter(x=>x.date>today&&x.type===kind).reduce((n,x)=>n+x.amount,0);
-  const sum=(type:string)=>actual.filter(t=>t.type===type).reduce((n,t)=>n+t.amount,0);
+  const sum=(type:NormalType)=>eligible.filter(t=>t.type===type).reduce((n,t)=>n+t.amount,0);
   const income=sum("INCOME"),expense=sum("EXPENSE"),flowTotal=kind==="INCOME"?income:expense,flow=kind==="INCOME"?"thu":"chi";
-  const selected=actual.filter(t=>t.type===kind),map=new Map<string|null,number>();for(const x of selected){const id=x.categoryId??null;map.set(id,(map.get(id)||0)+x.amount)}
+  const selected=eligible.filter(t=>t.type===kind),map=new Map<string|null,number>();for(const x of selected){const id=x.categoryId??null;map.set(id,(map.get(id)||0)+x.amount)}
   const exact:Break[]=[...map].map(([categoryId,amount])=>({categoryId,amount})),roots=rootSummary(exact,cats);
   const walletName=wallets.find(w=>w.id===walletScope)?.name;
   const intoCat=(id:string|null)=>id&&hasKids(cats,id)?push({page:"parents",id}):push({page:"transactions",filter:{mode:"cat",id,exact:true,title:catBy(cats,id)?.name||"Không phân loại"}});
@@ -374,7 +373,6 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
     <Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}
     {r.data&&<><View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:space.sm}}>{income||expense?<View accessible accessibilityLabel={"Thu trừ chi"+(walletName?", "+walletName:"")+", "+fmtSigned(income-expense)} style={{flexGrow:1,flexShrink:1,gap:space.xxs}}><Words muted size={font.small}>{"Thu − chi"+(walletName?" · "+walletName:"")}</Words><Text style={{fontSize:font.body,fontWeight:"600",fontVariant:["tabular-nums"],color:income<expense?theme.danger:theme.ink}}>{fmtSigned(income-expense)}</Text></View>:walletName?<Words muted size={font.small} style={{flex:1}}>{walletName}</Words>:<View/>}<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/></View>
     {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} items={roots.map(v=>({id:v.categoryId||"none",label:catBy(cats,v.categoryId)?.name||"Không phân loại",amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars values={dates.map(d=>scope.kind==="month"?days.get(d)||0:[...days].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0))} labels={dates.map((d,i)=>scope.kind==="year"?String(i+1):[0,7,14,21,28].includes(i)?String(i+1):"")}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
-    {!!planned&&<View><Caption>Dự kiến · {money(planned)}</Caption>{groupDays(sortTx(eligible.filter(t=>t.date>today&&t.type===kind))).map(g=><DayGroup key={g.title} g={g} index={makeIndex({wallets:wallets as Books["wallets"],categories:cats,transactions:eligible})} open={inspect}/>)}</View>}
     </>}
     {picker==="wallet"&&<SelectionSheet title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
 
@@ -389,10 +387,10 @@ function ReportTransactions({api,filter,period,from,to,cats,wallets,back,edit,re
  const wallet=filter.mode==="wallet"?filter.id:walletScope||undefined,cat=filter.mode==="cat"?filter.id:undefined,exact=filter.mode==="cat"&&filter.exact;
  const date=filter.mode==="day"?filter.date:undefined,budgetKey=filter.mode==="budget"?filter.ids.slice().sort().join(","):"",coverage=filter.mode==="budget"?scopeIds(cats,filter.ids):null;
  const q="?from="+(date||from)+"&to="+(date||to)+(wallet?"&walletId="+encodeURIComponent(wallet):"")+"&type="+(filter.mode==="budget"?"EXPENSE":kind)+(cat?"&categoryId="+encodeURIComponent(cat):"");
- const r=useData(async()=>{const tx=await api.get<Tx[]>("/transactions"+q);return sortTx(tx.filter(t=>t.type===(filter.mode==="budget"?"EXPENSE":kind)&&(filter.mode==="budget"||t.date<=isoLocal())&&(coverage?!!t.categoryId&&coverage.has(t.categoryId):cat===undefined||!exact||(t.categoryId??null)===cat)))},[api,q,cat,exact,budgetKey,cats,refreshKey],q+"|"+String(cat)+"|"+budgetKey);
+ const r=useData(async()=>{const tx=await api.get<Tx[]>("/transactions"+q);return sortTx(tx.filter(t=>t.type===(filter.mode==="budget"?"EXPENSE":kind)&&(coverage?!!t.categoryId&&coverage.has(t.categoryId):cat===undefined||!exact||(t.categoryId??null)===cat)))},[api,q,cat,exact,budgetKey,cats,refreshKey],q+"|"+String(cat)+"|"+budgetKey);
  const failed=!!r.error;useEffect(()=>{onLoadError?.(failed);return()=>onLoadError?.(false)},[failed,onLoadError]);
  const index=makeIndex({wallets:wallets as Books["wallets"],categories:cats,transactions:r.data||[]});
- return <Screen title={filter.title} back={back} refresh={r.reload} refreshing={r.loading&&!!r.data}><Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{!r.data&&r.loading&&<Pending art/>}{r.data&&(r.data.length?groupDays(r.data,wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} open={x=>edit?.(x,wallet)}/>):<Empty title="Không có giao dịch trong kỳ"/>)}</Screen>
+ return <Screen title={filter.title} back={back} refresh={r.reload} refreshing={r.loading&&!!r.data}><Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{!r.data&&r.loading&&<Pending art/>}{r.data&&(r.data.length?groupDays(r.data,wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} showPlanned={filter.mode==="budget"} open={x=>edit?.(x,wallet)}/>):<Empty title="Không có giao dịch trong kỳ"/>)}</Screen>
 }
 function BudgetTxPage({api,cats,budget:b,range,back,refreshKey,edit,onRefresh,onLoadError}:{onRefresh?:()=>void;onLoadError?:(failed:boolean)=>void;api:ApiClient;cats:Cat[];budget:Budget;range:{from:string;to:string};back:()=>void;refreshKey:number;edit?:(t:Tx)=>void}){
   const w=useData(()=>api.get<Wallet[]>("/wallets"),[api,refreshKey]);

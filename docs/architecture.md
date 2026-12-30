@@ -11,7 +11,7 @@ The MVP is a mobile app for an individual user's ledger: onboarding/account; wal
 ## Money and data invariants
 1. VND integer values, no floating-point money; checked positive amounts except signed adjustments. A transfer is one record with two distinct wallets: subtract source and add destination; neither income nor expense. Ledger balance = opening balance + signed inflows/outflows. Changes must stay owner-scoped and transactional.
 2. Keep historical transactions after archiving a category or wallet. New transaction inputs must reference owner resources. Recurring generation must be unique for a rule/date and use owner timezone; repeat application retries should not double-book.
-3. Budgets are calendar-month category limits. Reports include only income/expense totals, not internal transfers or reconciliation adjustments. Goal contributions earmark progress, not additional expense or actual payments.
+3. Budgets are calendar-month category limits. Reports total income and expenses by transaction date within the selected period, including future-dated entries, and exclude transfers and reconciliation adjustments. Current wallet balances only include entries dated through today. Goal contributions earmark progress, not additional expense or actual payments.
 4. The daily graph shows actual values, not a smoothed or fabricated trend; current total balance is a distinct metric from period totals. Money signed text and labels must remain legible without relying on color.
 5. No production personal data in logs, fixtures, exported traces or sample screenshots. Secrets injected as environment variables; no service secrets in mobile JS.
 

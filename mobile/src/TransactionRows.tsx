@@ -27,9 +27,9 @@ export function EntryRow({entry:t,index:i,open,wallet}:{entry:Tx;index:Index;ope
   </Pressable>;
 }
 export type Group=ReturnType<typeof groupDays>[number];
-export function DayTitle({g}:{g:Group}){
- const c=useTheme(),name=dayName(g.title),transfersOnly=g.data.every(t=>t.type==="TRANSFER");return <View style={{flexDirection:"row",alignItems:"baseline",justifyContent:"space-between",gap:space.sm,paddingTop:12,paddingBottom:2}}><Words size={font.small} muted weight="500" style={{flex:1}}>{name?name+" · ":""}{shortDate(g.title,g.title.slice(0,4)!==isoLocal().slice(0,4))}{g.title>isoLocal()?" · Dự kiến":""}</Words>{g.data.length>1&&<Words size={font.small} muted weight="500">{g.net===0&&transfersOnly?"Chỉ chuyển ví":signed(g.net)}</Words>}</View>;
+export function DayTitle({g,showPlanned=true}:{g:Group;showPlanned?:boolean}){
+ const c=useTheme(),name=dayName(g.title),today=isoLocal(),transfersOnly=g.data.every(t=>t.type==="TRANSFER");return <View style={{flexDirection:"row",alignItems:"baseline",justifyContent:"space-between",gap:space.sm,paddingTop:12,paddingBottom:2}}><Words size={font.small} muted weight="500" style={{flex:1}}>{name?name+" · ":""}{shortDate(g.title,g.title.slice(0,4)!==today.slice(0,4))}{showPlanned&&g.title>today?" · Dự kiến":""}</Words>{g.data.length>1&&<Words size={font.small} muted weight="500">{g.net===0&&transfersOnly?"Chỉ chuyển ví":signed(g.net)}</Words>}</View>;
 }
 /** Days are separated by their heading and a hairline, so more of the ledger fits on screen. */
 export function DayFooter(){const c=useTheme();return <View style={{height:StyleSheet.hairlineWidth,backgroundColor:c.border,marginTop:4}}/>}
-export function DayGroup({g,index,wallet,open}:{g:Group;index:Index;wallet?:string;open:(tx:Tx)=>void}){return <View><DayTitle g={g}/>{g.data.map(t=><EntryRow key={t.id} entry={t} index={index} wallet={wallet} open={()=>open(t)}/>)}<DayFooter/></View>}
+export function DayGroup({g,index,wallet,showPlanned,open}:{g:Group;index:Index;wallet?:string;showPlanned?:boolean;open:(tx:Tx)=>void}){return <View><DayTitle g={g} showPlanned={showPlanned}/>{g.data.map(t=><EntryRow key={t.id} entry={t} index={index} wallet={wallet} open={()=>open(t)}/>)}<DayFooter/></View>}

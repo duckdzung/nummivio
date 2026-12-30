@@ -32,7 +32,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 
 - In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the four Node suites and Expo exports to `dist/android`, `dist/ios` and `dist/web`. Inspect the test totals and all three export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
 - In `backend`, run `mvn -B verify -Dnummivio.mobileContract=true`. Check `target/surefire-reports` for failures and skips and `target/backend.jar` for packaging. The property enables the live contract class. Confirm its two tests ran. It starts Spring on a random port with disposable PostgreSQL and fixture secrets in `target/prod-test-secrets`. It invokes `mobile/tests/live-contract-smoke.cjs` with the actual API client and in-memory SecureStore. Use the Maven entry point so the fixture owns its server and database. Docker and external accounts are unnecessary.
-- For production container packaging, after the backend Maven gate, run `docker build --pull -f Dockerfile.release -t nummivio-backend:local target` from `backend/`. This packages the tested `target/backend.jar`; it does not deploy or require production credentials.
+- For backend delivery changes, run `actionlint .github/workflows/ci.yml` and `bash -n scripts/deploy-backend-systemd.sh` from the repository root. Exercise deploy changes on an isolated Linux fixture or staging VM. An unavailable artifact or bad JAR checksum must leave the installed JAR and service intact. Check that a valid artifact installs with the existing permissions and passes readiness after restart.
 
 ## Native demo
 

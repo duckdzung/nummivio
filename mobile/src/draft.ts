@@ -5,7 +5,7 @@ export type EntryDraft={requestId:string;kind:string;digits:string;neg:boolean;s
 export type SavedDraft={route:DraftRoute;entry:EntryDraft};
 
 /** One unsaved entry, in memory only, kept across a session expiry. It belongs to
- * one account: signing in as anyone else, the demo included, discards it. */
+ * one account: signing in as anyone else discards it. */
 export class DraftVault{
   private saved:(SavedDraft&{owner:string})|null=null;
   keep(owner:string,route:DraftRoute,entry:EntryDraft){this.saved={owner,route,entry};}

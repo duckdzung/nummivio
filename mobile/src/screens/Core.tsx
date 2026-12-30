@@ -215,12 +215,11 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
       {(reg||registrationMode!=="closed")&&<Pressable accessibilityRole="button" accessibilityLabel={reg?"Đăng nhập":"Đăng ký"} onPress={()=>{R(!reg);resetErrors();Invite("");}} style={{alignSelf:"center",minHeight:48,justifyContent:"center"}}>
         <Text style={{color:c.muted,fontSize:font.label}}>{reg?"Đã có tài khoản? ":"Chưa có tài khoản? "}<Text style={{fontWeight:"700",color:c.ink}}>{reg?"Đăng nhập":"Đăng ký"}</Text></Text>
       </Pressable>}
-      {!reg&&<View style={{alignItems:"center",gap:space.xxs}}><Pressable accessibilityRole="button" onPress={()=>api.startDemo()} disabled={busy} style={{minHeight:48,flexDirection:"row",alignItems:"center",gap:space.sm,justifyContent:"center"}}><Words weight="600" size={font.body}>Xem thử với dữ liệu mẫu</Words><Icon name="next" size={17}/></Pressable><Words muted size={font.small} style={{textAlign:"center"}}>Không cần đăng nhập. Dữ liệu mẫu không được lưu.</Words></View>}
     </Page>
   );
 }
 type Shared={books:Books;onEdit:(route:DraftRoute)=>void;onRefresh:()=>void;refreshing:boolean;active:boolean};
-type LedgerProps=Shared & {onSettings?:()=>void;onDemo?:()=>void;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
+type LedgerProps=Shared & {onSettings?:()=>void;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
 function Total({n,size=font.total,emphasis=false}:{n:number;size?:number;emphasis?:boolean}){const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontWeight:emphasis?"600":"500",fontSize:size,letterSpacing:-1.15,fontVariant:["tabular-nums"],color:c.ink}}>{money(n)}</Text>;}
 type Filters={kind:string;wallet:string;category:string};
 const blankFilters:Filters={kind:"",wallet:"",category:""};
@@ -266,7 +265,7 @@ function FilterChips({filters,index,onRemove,onClear}:{filters:Filters;index:Ind
     {active.length>1&&<Pressable accessibilityRole="button" accessibilityLabel="Xóa lọc" onPress={onClear} style={{minHeight:48,minWidth:48,paddingHorizontal:6,justifyContent:"center"}}><Words size={font.small} weight="600">Xóa lọc</Words></Pressable>}
   </View>;
 }
-export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDemo,onDateContext,onCalendarModeChange,revealTx,onRevealDone,active}:LedgerProps){
+export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDateContext,onCalendarModeChange,revealTx,onRevealDone,active}:LedgerProps){
  const c=useTheme(),gutter=useGutter(),desktop=useDesktop(),today=isoLocal(),nowMonth=today.slice(0,7),{width,fontScale}=useWindowDimensions();
  // The short month keeps every ledger control on one row on the smallest phones.
  const narrow=width/fontScale<350;
@@ -328,7 +327,6 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDem
  const filterButton=<IconButton label={filteredCount?"Bộ lọc ("+filteredCount+")":"Bộ lọc"} name="filter" active={filteredCount>0} onPress={()=>{Keyboard.dismiss();P("filters");}}/>;
  const setEffective=(f:Filters)=>{if(searching)SF(f);else F(f);};
  const chips=<FilterChips filters={effective} index={index} onRemove={key=>setEffective({...effective,[key]:""})} onClear={()=>setEffective(blankFilters)}/>;
- const demo=onDemo&&<Pressable accessibilityRole="button" accessibilityLabel="Dữ liệu demo và tùy chọn" onPress={onDemo} style={{minHeight:48,minWidth:48,alignItems:"center",justifyContent:"center"}}><View style={{borderRadius:radius.full,backgroundColor:c.highlight,paddingVertical:4,paddingHorizontal:8}}><Words size={font.caption} weight="600">Demo</Words></View></Pressable>;
  const toolbar=<View style={{paddingHorizontal:gutter,paddingTop:5,backgroundColor:c.bg}}>
    {searching?<View style={{flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:56,marginLeft:-8,marginRight:-6}}>
      <IconButton label="Đóng tìm kiếm" name="back" onPress={closeSearch}/>
@@ -338,7 +336,6 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDem
      <Pressable accessibilityRole="button" accessibilityLabel={"Phạm vi tìm kiếm, "+searchPeriodLabel(period)} onPress={()=>{Keyboard.dismiss();P("search-period");}} style={{flexDirection:"row",alignItems:"center",gap:space.sm,minHeight:48,flexShrink:1}}>
        <Icon name="calendar" size={18}/><Words size={font.label} weight="600" style={{flexShrink:1}}>{searchPeriodLabel(period)}</Words><Icon name="chevron-down" size={14}/>
      </Pressable>
-     {demo}
    </View>}
    {!searching&&<View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",gap:space.xs,flexWrap:"wrap"}}>
      <View style={{flexDirection:"row",alignItems:"center",gap:space.xxs,flexShrink:1}}>
@@ -356,7 +353,7 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDem
  </View>;
  const sectionHeader=searching?null:<View style={{gap:space.sm,paddingTop:1}}>
    {!visibleCalendar&&<View style={{alignItems:"center",paddingTop:6,paddingBottom:12,gap:space.xs}}>
-     <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Words muted size={font.small}>Số dư tất cả ví</Words>{demo}</View>
+      <Words muted size={font.small}>Số dư tất cả ví</Words>
      <Total n={books.wallets.reduce((sum,w)=>sum+w.balance,0)} emphasis/>
    </View>}
    {!visibleCalendar&&<FlowPair income={summary.income} expense={summary.expense}/>}

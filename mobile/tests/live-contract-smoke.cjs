@@ -9,10 +9,10 @@ function load(name,deps={}){
  const {outputText}=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}});
  const mod={exports:{}};new Function("module","exports","require","fetch",outputText)(mod,mod.exports,k=>deps[k],fetch);return mod.exports;
 }
-const {DemoStore}=load("demo"),config=load("releaseConfig");
+const config=load("releaseConfig");
 const fixture=(memory=new Map())=>{
  const native={getItemAsync:async k=>memory.get(k)||null,setItemAsync:async(k,v)=>memory.set(k,v),deleteItemAsync:async k=>memory.delete(k)};
- const {ApiClient}=load("api",{"./sessionStore":native,"./demo":{DemoStore},"./releaseConfig":config});
+  const {ApiClient}=load("api",{"./sessionStore":native,"./releaseConfig":config});
  return {api:new ApiClient(),memory};
 };
 const iso=d=>d.toISOString().slice(0,10);

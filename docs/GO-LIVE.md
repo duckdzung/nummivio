@@ -19,7 +19,7 @@ Dùng một VPS/VM Linux 24/7 với Docker Compose là phương án mặc địn
 - Hosting: máy chủ có sẵn / VPS mới / dịch vụ managed / VPN; tên miền thật hoặc hostname TLS phù hợp. Nếu có dữ liệu cũ thật, xác định DB và backup trước; không ghi đè.
 - Phạm vi người dùng: cá nhân hoặc nhóm mời. Mặc định invite; đóng đăng ký sau tạo tài khoản chủ. Mở công khai thì làm theo mục "Mở đăng ký công khai" bên dưới.
 - Khôi phục mật khẩu: thiết lập SMTP thật và kiểm thử email, hoặc tạm tắt và có phương án hỗ trợ riêng. Không giả vờ mail đã gửi.
-- Android: ký bằng khóa riêng do Dũng quản lý lâu dài. Cùng package ID app.nummivio.mobile; key test Expo là key công khai. APK thật ký khác không thể cài đè APK demo hiện tại; nếu có session/ghi dữ liệu thật, xuất backup trước khi cài mới. Không yêu cầu gỡ app đang dùng khi chưa xác nhận backup.
+- Android: ký bằng khóa riêng do Dũng quản lý lâu dài. Cùng package ID app.nummivio.mobile; key test Expo là key công khai. APK production ký khác không thể cài đè APK demo cũ; nếu có session/ghi dữ liệu thật, xuất backup trước khi cài mới. Không yêu cầu gỡ app đang dùng khi chưa xác nhận backup.
 - iOS: Apple Developer account, Team ID, App ID app.nummivio.mobile, Apple Distribution certificate có private key (.p12), Ad Hoc provisioning profile chứa UDID máy iPhone. Cài bằng Xcode/Configurator/luồng phân phối trực tiếp cho thiết bị đã đăng ký. Không cần upload App Store. Simulator build không phải IPA cài máy thật. Profile có hạn; cập nhật khi thiết bị/chứng chỉ thay đổi.
 
 ## 3. Setup môi trường production (chỉ chạy trên host đã chọn)
@@ -36,7 +36,7 @@ curl -fsS https://<API_DOMAIN>/healthz
 ```
 Không copy giá trị bí mật vào .env.example, APK, GitHub variable, log hay chat. Secrets nằm ở thư mục 0700, mount file vào container; database và JWT dùng secret file, không để password vào Compose YAML. Giữ private keys ngoài máy build/cache. Thay đổi JWT secret sẽ vô hiệu hóa access token hiện tại, chỉ xoay khóa theo quy trình. DB password không tự đổi khi sửa secret của DB đã tạo.
 
-Bộ cài production cấu hình `EXPO_PUBLIC_API_URL=https://<API_DOMAIN>`, `EXPO_PUBLIC_RELEASE_CHANNEL=production`. Mobile từ chối endpoint HTTP/localhost/placeholder, lưu session riêng theo API origin, timeout cho request, chuyển lỗi mạng sang thông báo rõ ràng. Demo vẫn tách biệt và reset; không nhập dữ liệu thật vào demo.
+Bộ cài production cấu hình `EXPO_PUBLIC_API_URL=https://<API_DOMAIN>`, `EXPO_PUBLIC_RELEASE_CHANNEL=production`. Mobile từ chối endpoint HTTP/localhost/placeholder, lưu session riêng theo API origin, timeout cho request, chuyển lỗi mạng sang thông báo rõ ràng.
 
 **Tạo tài khoản đầu tiên:** chủ máy chủ đọc mã mời qua kênh bảo mật từ secret file (không đưa vào chat hoặc repo), nhập email/password/mã mời bằng app production. Khi tài khoản tạo thành công, nếu cá nhân dùng thì chuyển server APP_REGISTRATION_MODE=closed và rebuild app UI với biến closed khi cần. Mã mời có thể dùng lại đến lúc đóng đăng ký/đổi mã. Có thể thêm allowlist email; allowlist không thay thế xác minh email khi mở công khai.
 
@@ -64,7 +64,7 @@ Web uses [same-origin deployment through Caddy](web-cicd.md) on the existing Azu
 - ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 - IOS_CERTIFICATE_BASE64, IOS_CERTIFICATE_PASSWORD, IOS_PROVISION_PROFILE_BASE64
 
-Android: `keytool -genkeypair -v -keystore nummivio-release.jks -alias nummivio -keyalg RSA -keysize 2048 -validity 10000` trên thiết bị tin cậy, chọn mật khẩu mạnh, sao lưu khóa mã hóa ở hai nơi. Không tạo khóa production trên cloud scratch. Chạy **Android production APK (private)** > version_code tăng dần từ 18. Artifact chỉ nhận nếu signer đúng fingerprint, không phải key test, verify chữ ký và zipalign; lưu SHA-256. Android demo APK riêng dùng test key, không production endpoint. Full build local cũng dùng `NUMMIVIO_PRODUCTION=1` và các env ký theo Gradle.
+Android: `keytool -genkeypair -v -keystore nummivio-release.jks -alias nummivio -keyalg RSA -keysize 2048 -validity 10000` trên thiết bị tin cậy, chọn mật khẩu mạnh, sao lưu khóa mã hóa ở hai nơi. Không tạo khóa production trên cloud scratch. Chạy **Android production APK (private)** > version_code tăng dần từ 18. Artifact chỉ nhận nếu signer đúng fingerprint, không phải key test, verify chữ ký và zipalign; lưu SHA-256. Full build local cũng dùng `NUMMIVIO_PRODUCTION=1` và các env ký theo Gradle.
 
 iOS: chạy **iOS native build (private)** mode simulator hoặc ad-hoc. Simulator dùng macOS/Xcode build native unsigned, xuất .app.zip. Ad-hoc dùng cert/profile trên runner tạm, archive và export IPA, kiểm tra mã ký và bundle/build number, dọn cert/profile. iOS build_number tăng từ 17. Khóa Apple được cấp riêng, profile không hết hạn. Không nhấn submit/upload App Store. Lưu Podfile.lock artifact và pin nếu làm chuỗi release dài hạn.
 

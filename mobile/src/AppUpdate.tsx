@@ -16,7 +16,7 @@ export function AppUpdateSetting({api}:{api:ApiClient}){
   const [open,O]=useState(false),[busy,S]=useState(false),[message,Q]=useState("");
   const pending=useRef(false);
   useEffect(()=>{if(native)native.getVersion().then(B).catch(()=>{});},[]);
-  if(!productionRelease||api.isDemo||!native)return null;
+  if(!productionRelease||!native)return null;
   async function check(){
     if(pending.current)return;pending.current=true;S(true);M(null);Q("");O(true);
     try{

@@ -35,7 +35,7 @@ Use local Docker Compose only for development. Before a production launch, confi
 
 ## Mobile interface decisions
 
-- **Interrupted entries:** an unsaved live entry is held in memory only (`mobile/src/draft.ts`) and belongs to one user ID. It returns after a session expiry with the same `clientRequestId`, and is dropped on logout, in the demo, or when another account signs in.
+- **Interrupted entries:** an unsaved entry is held in memory only (`mobile/src/draft.ts`) and belongs to one user ID. It returns after a session expiry with the same `clientRequestId`, and is dropped on logout or when another account signs in.
 - **App lock:** nothing mounts before the first unlock. Later locks cover the app and any open modal without unmounting them, so forms survive. Covered content is inert and hidden from assistive technology.
 - **Undo after deletion:** the app posts the deleted entry again. The restored entry has a new ID and creation time. Retries reuse one request key. Undo is offered only while its wallets and category still accept entries; otherwise the app asks before deleting.
 - **After an entry changes:** the ledger applies the server's reply locally and reloads only wallets. Reports and Plan reload when opened. A full load that overlaps a change is repeated, so it cannot hide a new entry. Entries created on the server, such as recurring ones, appear at the next full load.
@@ -47,5 +47,5 @@ Use local Docker Compose only for development. Before a production launch, confi
 - **Layout:** below 900 px the web app looks like the phone app. From 900 px a sidebar replaces the bottom tabs, and entries open in a panel on the right. From 1120 px that panel sits beside the page instead of over it. Breakpoints live in `mobile/src/layout.ts`.
 - **Same origin:** the backend sends no CORS headers, so the page and `/api/v1` must share an origin. `mobile/metro.config.js` forwards the API in development.
 - **Session:** tokens stay in `sessionStorage`. They survive a reload and end with the tab. Each tab signs in separately because the server rotates the refresh token on every use. Page scripts can read these tokens; an HttpOnly cookie would prevent that but needs backend support.
-- **Leaving:** Escape and the browser's Back button close the top sheet, panel or page first. The browser asks before closing a tab with an unsaved live entry.
+- **Leaving:** Escape and the browser's Back button close the top sheet, panel or page first. The browser asks before closing a tab with an unsaved entry.
 - **Device features:** the web has no app lock. CSV and JSON exports download as files.

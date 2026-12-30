@@ -16,11 +16,9 @@ test("production ignores legacy/other-origin sessions and never makes an insecur
  try{
   process.env.EXPO_PUBLIC_RELEASE_CHANNEL="production";process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
   let sent=0,cleared=0;const native={getItemAsync:async()=>JSON.stringify({accessToken:"old",refreshToken:"old",user:{id:"1",email:"test@example.invalid"}}),deleteItemAsync:async()=>{cleared++},setItemAsync:async()=>{}};
-  const {DemoStore}=load("demo"),config=load("releaseConfig");
-  const {ApiClient}=load("api",{"./sessionStore":native,"./demo":{DemoStore},"./releaseConfig":config},async()=>{sent++});
+   const {ApiClient}=load("api",{"./sessionStore":native,"./releaseConfig":load("releaseConfig")},async()=>{sent++});
   const api=new ApiClient();await api.boot();assert.equal(api.session,null);assert.equal(cleared,1);
   await assert.rejects(api.auth("login",{}),/HTTPS/);assert.equal(sent,0);
-  api.startDemo();assert((await api.get("/wallets")).length>0);assert.equal(sent,0);
  }finally{for(const k of keys)old[k]===undefined?delete process.env[k]:process.env[k]=old[k];}
 });
 test("update manifest rejects malformed, excessive and non-integral release metadata",()=>{

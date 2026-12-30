@@ -1,5 +1,4 @@
 import * as SecureStore from "./sessionStore";
-import { DemoStore } from "./demo";
 import {normalizeApiBase,productionRelease,devWebOrigin} from "./releaseConfig";
 export type Session = {
   accessToken: string;
@@ -18,37 +17,10 @@ export class ApiClient {
   private renewing: Promise<void> | null = null;
   private persistence: Promise<void> = Promise.resolve();
   private generation = 0;
-  private demo: DemoStore | null = null;
-  get isDemo() { return this.demo !== null; }
-  startDemo() {
-    if (this.demo) return;
-    if (this.session) throw Error("Đăng xuất khỏi tài khoản trước khi dùng thử.");
-    this.generation++;
-    this.demo = new DemoStore();
-    const { id, displayName, email } = this.demo.profile;
-    // Local view model, never a JWT or a persisted real session.
-    this.session = { user: { id, displayName, email }, accessToken: "", refreshToken: "" };
-    this.onAuth(this.session);
-  }
-  resetDemo() {
-    if (!this.demo) throw Error("Chưa mở chế độ dùng thử.");
-    this.generation++;
-    this.demo = new DemoStore();
-    const { id, displayName, email } = this.demo.profile;
-    this.session = { user: { id, displayName, email }, accessToken: "", refreshToken: "" };
-    this.onAuth(this.session);
-  }
-  private leaveDemo() {
-    this.generation++;
-    this.demo = null;
-    this.session = null;
-    this.onAuth(null);
-  }
   async boot() {
-    if (this.demo) return;
     const generation = this.generation;
     const raw = await SecureStore.getItemAsync(key);
-    if(!raw||this.demo||generation!==this.generation)return;
+    if(!raw||generation!==this.generation)return;
     let data:any;
     try{data=JSON.parse(raw)}catch{data=null}
     const candidate=productionRelease?(data?.apiBase===base&&base?data.session:null):data;
@@ -75,7 +47,6 @@ export class ApiClient {
     body?: unknown,
     token?: string,
   ) {
-    if (this.demo) throw Error("Chế độ dùng thử không kết nối máy chủ.");
     if(!base)throw Error("Chưa cấu hình địa chỉ HTTPS máy chủ Nummivio.");
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),path.startsWith("/backup")?90000:30000);
@@ -107,29 +78,24 @@ export class ApiClient {
   }
   /** Returns an ID when the server emailed a code that must be confirmed before the account exists. */
   async auth(mode: "login" | "register" | "verify-email", body: unknown): Promise<string | null> {
-    if (this.demo) throw Error("Thoát chế độ dùng thử trước khi đăng nhập.");
     const generation = this.generation;
     const next = await this.decode<Session & { verificationId?: unknown }>(await this.call("/auth/" + mode, "POST", body));
-    if (generation !== this.generation || this.demo) throw Error("Phiên đăng nhập đã thay đổi.");
+    if (generation !== this.generation) throw Error("Phiên đăng nhập đã thay đổi.");
     if(mode==="register"&&typeof next?.verificationId==="string"&&next.verificationId)return next.verificationId;
     if(!validSession(next))throw Error("Phiên đăng nhập không hợp lệ.");
     await this.set(next);
     return null;
   }
   async logout() {
-    if (this.demo) return this.leaveDemo();
     const s = this.session;
     if (!s) return;
     this.generation++;
-    // Begin real token revocation *before* exposing the signed-out UI. A
-    // subsequently opened tour must never issue or interfere with this call.
     await Promise.all([
       this.call("/auth/logout", "POST", { refreshToken: s.refreshToken }, s.accessToken),
       this.set(null),
     ]);
   }
   async clear() {
-    if (this.demo) return this.leaveDemo();
     if (!this.session) return;
     this.generation++;
     await this.set(null);
@@ -139,13 +105,12 @@ export class ApiClient {
     path: string,
     body?: unknown,
   ): Promise<T> {
-    if (this.demo) return this.demo.request<T>(method, path, body);
     const s = this.session;
     if (!s && !(method === "POST" && (path === "/auth/forgot-password" || path === "/auth/reset-password")))
-      throw Error("Vui lòng đăng nhập hoặc mở chế độ dùng thử.");
+      throw Error("Vui lòng đăng nhập.");
     const generation = this.generation;
     const checkGeneration = () => {
-      if (generation !== this.generation || this.demo)
+      if (generation !== this.generation)
         throw Error("Phiên đăng nhập đã thay đổi.");
     };
     let r = await this.call(path, method, body, s?.accessToken);

@@ -12,10 +12,9 @@ docs/      API contract and architecture
 For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md), and [v0.1.2 redesign research and UX rules](docs/ux-redesign-v2.md). The approved visual source files and usage guide live in [mobile/assets/brand](mobile/assets/brand).
 - [Owner feedback and interaction acceptance](docs/ux-feedback-v0.1.3.md)
 
-## Try the app without a backend
-On the sign-in screen, choose the offline demo entry. It creates a separate session with fictional VND transactions, wallets, budgets and goals. Demo interactions are local and do not send requests to the backend or modify a real account; the sample ledger is reset when leaving demo mode or restarting the app. Do not enter real financial data in this mode. Account management and backup/import/export operations are reserved for the live mode.
-
 ## Run locally
+
+Using the ledger requires an account and a reachable backend.
 
 1. Install Docker + Compose, Node.js 22+, and optionally Java 21 + Maven 3.9+ for non-container backend development.
 2. Generate random local secrets (examples below) and put them in `.env` (ignored by Git):
@@ -43,7 +42,7 @@ npm ci
 npm run web
 ```
 
-Open `http://localhost:8081`. Leave `EXPO_PUBLIC_API_URL` unset: the backend sends no CORS headers, so the browser calls the Expo server, which forwards `/api/v1` to `http://localhost:8080`. Set `NUMMIVIO_API_PROXY` to forward elsewhere. The demo needs no backend.
+Open `http://localhost:8081`. Leave `EXPO_PUBLIC_API_URL` unset: the backend sends no CORS headers, so the browser calls the Expo server, which forwards `/api/v1` to `http://localhost:8080`. Set `NUMMIVIO_API_PROXY` to forward elsewhere.
 
 For production, build with `EXPO_PUBLIC_API_URL` set to the HTTPS origin that will serve the page, then serve the exported files and `/api/v1` from that one origin:
 
@@ -55,7 +54,7 @@ The Caddy files in `infra/production` do not serve the web files yet; they answe
 
 ## Private release (no app store)
 
-See [GO-LIVE](docs/GO-LIVE.md). The manual Android demo workflow produces a test-key APK with no production backend. The separate Android production workflow requires HTTPS and a production keystore. The iOS workflow supports an unsigned native simulator check and an Ad Hoc signed IPA for registered devices. Both return private Actions artifacts; they do not submit to stores or create tags automatically. GitHub production environment secrets and approval rules must be configured before dispatch.
+See [GO-LIVE](docs/GO-LIVE.md). The Android production workflow requires HTTPS and a production keystore. The iOS workflow supports an unsigned native simulator check and an Ad Hoc signed IPA for registered devices. Both return private Actions artifacts; they do not submit to stores or create tags automatically. GitHub production environment secrets and approval rules must be configured before dispatch.
 
 The Azure production VM runs the JAR with systemd, PostgreSQL and Caddy. `compose.production.yaml` defines an alternative container deployment with a Caddy HTTPS gateway, non-public PostgreSQL/backend, file-mounted secrets and encrypted backup tooling. Do not use the development Compose file for real financial data.
 
@@ -66,6 +65,6 @@ The Azure production VM runs the JAR with systemd, PostgreSQL and Caddy. `compos
 (cd backend && mvn -B verify -Dnummivio.mobileContract=true)
 ```
 
-See the [local testing guide](.agents/skills/local-testing/SKILL.md) for focused checks, fixture isolation and native demo verification. See [backend CI/CD](docs/backend-cicd.md) for automatic deployment from `main` to the Azure VM.
+See the [local testing guide](.agents/skills/local-testing/SKILL.md) for focused checks, fixture isolation and native verification. See [backend CI/CD](docs/backend-cicd.md) for automatic deployment from `main` to the Azure VM.
 
 Database API integration tests use embedded PostgreSQL. Docker is used for local service startup. Expo bundle export is a build check, not a substitute for testing on physical Android and iOS devices. Never commit real financial data or credentials. JSON backups are not encrypted; store and share them carefully. Budget warnings are shown inside the app; remote push infrastructure is not configured. No bank integration or actual money transfer is performed by this app.

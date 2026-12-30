@@ -13,7 +13,7 @@ import {BudgetScreen,ReportsScreen,SettingsScreen} from "./src/screens/Features"
 import {AppLock} from "./src/AppLock";
 import {useTheme,contentFrame,font,space,radius} from "./src/theme";
 import {Icon,BrandLoading,StateArt,type IconName} from "./src/brand";
-import {Words,Sheet,ActionRow,Confirm,IconButton,useHorizontalSwipe,SwipeIsolationProvider} from "./src/LedgerUI";
+import {Words,useHorizontalSwipe,SwipeIsolationProvider} from "./src/LedgerUI";
 import {Btn} from "./src/components";
 import {MotionProvider,MotionPresence,MotionGlyph,MotionMark,TabPager,useIsPresent} from "./src/motion";
 import {AppText as Text,FontLoader,TypographyScope} from "./src/Typography";
@@ -27,13 +27,13 @@ import {sortTx,makeIndex,canRestore,withEntry,withoutEntry,isoLocal,dayDisplay,t
 type Tab="ledger"|"wallets"|"plan"|"reports";
 const tabs:readonly [Tab,IconName,string][]=[["ledger","ledger","Sổ"],["wallets","wallet","Ví"],["reports","reports","Báo cáo"],["plan","plan","Kế hoạch"]];
 type Toast=EditResult&{failed?:boolean;undo?:{tx:Tx;key:string}};
-type SessionProps={api:ApiClient;owner:string;drafts:DraftVault;onLogout:()=>void;onReset:()=>void;onSignedOutFeedback:(message:string)=>void;settings:boolean;setSettings:(v:boolean)=>void};
-function Notebook({api,owner,drafts,onLogout,onReset,onSignedOutFeedback,settings,setSettings}:SessionProps){
+type SessionProps={api:ApiClient;owner:string;drafts:DraftVault;onLogout:()=>void;onSignedOutFeedback:(message:string)=>void;settings:boolean;setSettings:(v:boolean)=>void};
+function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSettings}:SessionProps){
   const c=useTheme(),{fontScale}=useWindowDimensions(),desktop=useDesktop(),split=useSplit(),[pageWidth,PW]=useState(0);
   const [tab,T]=useState<Tab>("ledger"),[seen,V]=useState<Set<Tab>>(()=>new Set(["ledger","wallets","reports","plan"]));
   // An entry interrupted by a session expiry reopens where it was left.
   const [resumed,RS]=useState(()=>drafts.peek(owner)),present=useIsPresent();
-  const [edit,E]=useState<DraftRoute|null>(resumed?.route||null),[starter,ST]=useState<DraftRoute|null>(null),[detail,DT]=useState<Tx|null>(null),[reveal,VR]=useState<Tx|undefined>(),[demoSheet,DS]=useState(false),[confirm,CF]=useState<"reset"|"exit"|null>(null);
+  const [edit,E]=useState<DraftRoute|null>(resumed?.route||null),[starter,ST]=useState<DraftRoute|null>(null),[detail,DT]=useState<Tx|null>(null),[reveal,VR]=useState<Tx|undefined>();
   const [revision,R]=useState(0),[loading,L]=useState(true),[error,X]=useState(""),[books,B]=useState<Books|null>(null),[notice,N]=useState<Toast|null>(null),[restoring,RT]=useState(false);
   const [ledgerDate,dateContext]=useState<string|undefined|null>(),[walletContext,setWallet]=useState<string|undefined>(),[reportsDeep,RD]=useState(false),[planDeep,PD]=useState(false),[reportsFailed,RF]=useState(false),[planFailed,PF]=useState(false),[calendarMode,CM]=useState(false);
   const deep=tab==="reports"?reportsDeep:tab==="plan"?planDeep:tab==="wallets"?!!walletContext:false;
@@ -66,8 +66,8 @@ function Notebook({api,owner,drafts,onLogout,onReset,onSignedOutFeedback,setting
   };
   const swipeBlock=useRef(false),swipe=useHorizontalSwipe({enabled:false,root:true,blocked:swipeBlock,onStep:step=>{const i=tabs.findIndex(t=>t[0]===tabRef.current)+step;if(i>=0&&i<tabs.length)setTab(tabs[i][0]);}});
   const open=(r:DraftRoute)=>{Keyboard.dismiss();N(null);if(r.tx)DT(r.tx);else if(!books?.wallets.some(w=>!w.archived))ST(r);else E(r);};
-  const keepDraft=useCallback((route:DraftRoute,entry:EntryDraft|null)=>{if(api.isDemo)return;if(entry)drafts.keep(owner,route,entry);else drafts.clear();},[api,owner,drafts]);
-  const editing=useCallback((entry:EntryDraft|null)=>{unsaved.current=!!entry&&!api.isDemo;if(edit)keepDraft(edit,entry);},[api,edit,keepDraft]);
+  const keepDraft=useCallback((route:DraftRoute,entry:EntryDraft|null)=>{if(entry)drafts.keep(owner,route,entry);else drafts.clear();},[owner,drafts]);
+  const editing=useCallback((entry:EntryDraft|null)=>{unsaved.current=!!entry;if(edit)keepDraft(edit,entry);},[edit,keepDraft]);
   // A browser tab can be left without notice, and a page left open can fall behind another device.
   const unsaved=useRef(false);
   useEffect(()=>{if(Platform.OS!=="web")return;
@@ -90,7 +90,6 @@ function Notebook({api,owner,drafts,onLogout,onReset,onSignedOutFeedback,setting
     try{const tx=await api.post<Tx>("/transactions",{type:t.type,amount:t.amount,walletId:t.walletId,toWalletId:t.toWalletId||null,categoryId:t.categoryId||null,date:t.date,note:t.note||"",tagIds:t.tagIds||[],clientRequestId:undo.key});N({message:"Đã khôi phục giao dịch.",review:tx});applyEntry(ts=>withEntry(ts,tx));}
     catch(e){N({message:"Chưa khôi phục được. "+errorMessage(e),undo,failed:true});}finally{RT(false);}
   };
-  const logout=()=>{if(api.isDemo)CF("exit");else onLogout();};
   // A page that already shows its own load error also offers the retry.
   const pageError=normal&&(tab==="reports"&&reportsFailed||tab==="plan"&&planFailed);
   const visible=(k:Tab)=>tab===k&&normal&&present;
@@ -98,22 +97,22 @@ function Notebook({api,owner,drafts,onLogout,onReset,onSignedOutFeedback,setting
   // Reports and Plan load their own data, so a hidden one waits until it is opened.
   const changesSeen=useRef({reports:0,plan:0}),refreshKey=revision+entryChanges;
   if(tab==="reports"||tab==="plan")changesSeen.current[tab]=refreshKey;
-  const shared={api,onChanged:changed,onFeedback:feedback,onLogout:logout,refreshKey};
+  const shared={api,onChanged:changed,onFeedback:feedback,onLogout,refreshKey};
   const goTo=(k:Tab)=>{setSettings(false);DT(null);setTab(k);};
   const addDate=tab==="ledger"&&!settings?ledgerDate||undefined:undefined;
   const side=[desktop?{position:"absolute" as const,top:0,bottom:0,right:0,width:panelWidth,borderLeftWidth:StyleSheet.hairlineWidth,borderColor:c.border}:StyleSheet.absoluteFillObject,{backgroundColor:c.bg}];
   return <View style={{flex:1}}>
-    {!books?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:space.md,padding:20}}>{loading?<BrandLoading/>:<><StateArt name={Platform.OS==="web"&&typeof navigator!=="undefined"&&navigator.onLine===false?"offline":"error"} title="Chưa mở được sổ" description={error||"Kiểm tra kết nối và thử lại."}/><Btn primary title="Thử lại" onPress={refresh}/><Btn title="Đăng xuất" onPress={logout}/></>}</View>:<>
+    {!books?<View style={{flex:1,justifyContent:"center",alignItems:"center",gap:space.md,padding:20}}>{loading?<BrandLoading/>:<><StateArt name={Platform.OS==="web"&&typeof navigator!=="undefined"&&navigator.onLine===false?"offline":"error"} title="Chưa mở được sổ" description={error||"Kiểm tra kết nối và thử lại."}/><Btn primary title="Thử lại" onPress={refresh}/><Btn title="Đăng xuất" onPress={onLogout}/></>}</View>:<>
     <View style={{flex:1,flexDirection:"row"}}>
     {desktop&&<DesktopNav items={tabs.map(([key,icon,label])=>({key,icon,label}))} selected={tab} onSelect={k=>goTo(k as Tab)} addLabel={addDate&&addDate!==isoLocal()?"Ghi khoản "+addDate.slice(8,10)+"/"+addDate.slice(5,7):"Ghi khoản"} addDisabled={!settings&&!!unavailable} onAdd={()=>open({date:addDate})} settings={settings} onSettings={()=>{Keyboard.dismiss();N(null);DT(null);setSettings(true);}} onRefresh={refresh} refreshing={loading} disabled={!!edit}/>}
     <View style={{flex:1,minWidth:0}}>
     <View style={{flex:1,overflow:"hidden"}}><GutterProvider value={desktop?gutterFor(pageWidth):20}><View onLayout={e=>PW(e.nativeEvent.layout.width)} style={{flex:1,marginRight:split&&(detail||edit)?panelWidth:0}}><SwipeIsolationProvider value={()=>{swipeBlock.current=true;}}><TabPager visible={normal} selected={tab} background={c.bg} pages={[
-      panel("ledger",<LedgerScreen books={books} active={visible("ledger")} onRefresh={refresh} refreshing={loading} onEdit={open} onDateContext={dateContext} onCalendarModeChange={calendarChanged} revealTx={reveal} onRevealDone={clearReveal} onSettings={desktop?undefined:()=>{Keyboard.dismiss();N(null);setSettings(true);}} onDemo={api.isDemo?()=>DS(true):undefined}/>),
+      panel("ledger",<LedgerScreen books={books} active={visible("ledger")} onRefresh={refresh} refreshing={loading} onEdit={open} onDateContext={dateContext} onCalendarModeChange={calendarChanged} revealTx={reveal} onRevealDone={clearReveal} onSettings={desktop?undefined:()=>{Keyboard.dismiss();N(null);setSettings(true);}}/>),
       panel("wallets",<WalletsScreen api={api} books={books} active={visible("wallets")} onRefresh={refresh} refreshing={loading} onEdit={open} onWalletContext={setWallet} onChanged={changed}/>),
       panel("reports",<ReportsScreen {...shared} refreshKey={changesSeen.current.reports} onDepthChange={RD} onRefresh={refresh} onLoadError={RF} active={visible("reports")} onEditTransaction={tx=>open({tx})}/>),
       panel("plan",<BudgetScreen {...shared} refreshKey={changesSeen.current.plan} onDepthChange={PD} onRefresh={refresh} onLoadError={PF} active={visible("plan")} onEditTransaction={tx=>open({tx})}/>)]}/>
       </SwipeIsolationProvider>
-      <MotionPresence kind="screen" interactive={!edit&&!detail} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:3}]}>{settings&&<SettingsScreen {...shared} onSignedOutFeedback={onSignedOutFeedback} active={!edit&&present} onClose={()=>setSettings(false)} onResetDemo={()=>CF("reset")}/>}</MotionPresence>
+      <MotionPresence kind="screen" interactive={!edit&&!detail} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:3}]}>{settings&&<SettingsScreen {...shared} onSignedOutFeedback={onSignedOutFeedback} active={!edit&&present} onClose={()=>setSettings(false)}/>}</MotionPresence>
       </View></GutterProvider>
       {desktop&&edit&&<View style={[StyleSheet.absoluteFillObject,{backgroundColor:"rgba(0,0,0,.12)",zIndex:3}]}/>}
       <MotionPresence kind="screen" interactive={!edit} style={[side,{zIndex:4}]}>{detail&&<TransactionDetail key={detail.id} api={api} books={books} tx={detail} onBack={()=>{N(null);DT(null);}} onEdit={()=>{N(null);E({tx:detail});}} onDeleted={deleted}/>}</MotionPresence>
@@ -137,25 +136,23 @@ function Notebook({api,owner,drafts,onLogout,onReset,onSignedOutFeedback,setting
     </View></View>
     </>}
     {starter&&<WalletEditor api={api} intro="Cần có ví trước khi ghi khoản. Sau khi lưu ví, bạn sẽ ghi khoản tiếp." onClose={()=>ST(null)} onSaved={w=>{B(b=>b&&{...b,wallets:[...b.wallets,w]});ST(null);E({...starter,walletId:w.id});refresh();}}/>}
-    {demoSheet&&<Sheet title="Dữ liệu mẫu" onClose={()=>DS(false)}><Words muted>Bản dùng thử chạy trên thiết bị này, không kết nối máy chủ. Các thay đổi mất khi thoát hoặc khởi động lại. Không nhập thông tin tài chính thật.</Words><ActionRow label="Đặt lại dữ liệu mẫu" icon="restore" onPress={()=>{DS(false);CF("reset");}}/><ActionRow label="Thoát dùng thử" icon="logout" onPress={()=>{DS(false);CF("exit");}}/></Sheet>}
-    {confirm&&<Confirm title={confirm==="reset"?"Đặt lại dữ liệu mẫu?":"Thoát dùng thử?"} detail="Các thay đổi trong bản dùng thử sẽ mất. Dữ liệu tài khoản thật không bị ảnh hưởng." confirm={confirm==="reset"?"Đặt lại":"Thoát dùng thử"} cancel={()=>CF(null)} action={()=>{const resetting=confirm==="reset";CF(null);if(resetting)onReset();else onLogout();}}/>}
   </View>;
 }
-function SessionView({api,session,drafts,onReset,onSessionError,onSignedOutFeedback}:{api:ApiClient;session:Session;drafts:DraftVault;onReset:()=>void;onSessionError:(s:string)=>void;onSignedOutFeedback:(s:string)=>void}){
+function SessionView({api,session,drafts,onSessionError,onSignedOutFeedback}:{api:ApiClient;session:Session;drafts:DraftVault;onSessionError:(s:string)=>void;onSignedOutFeedback:(s:string)=>void}){
   const [settings,S]=useState(false);
   const logout=()=>{void api.logout().catch(()=>onSessionError("Đã xóa phiên trên thiết bị. Không thể xác nhận đăng xuất từ máy chủ."));};
-  const body=<Notebook api={api} owner={session.user.id} drafts={drafts} settings={settings} setSettings={S} onReset={onReset} onLogout={logout} onSignedOutFeedback={onSignedOutFeedback}/>;
+  const body=<Notebook api={api} owner={session.user.id} drafts={drafts} settings={settings} setSettings={S} onLogout={logout} onSignedOutFeedback={onSignedOutFeedback}/>;
   // A browser has no device lock to ask.
-  return api.isDemo||Platform.OS==="web"?body:<AppLock id={session.user.id} settings={settings} logout={logout}>{body}</AppLock>;
+  return Platform.OS==="web"?body:<AppLock id={session.user.id} settings={settings} logout={logout}>{body}</AppLock>;
 }
 export default function App(){
-  const c=useTheme(),desktop=useDesktop(),[api]=useState(()=>new ApiClient()),[drafts]=useState(()=>new DraftVault()),[session,S]=useState<Session|null>(null),[boot,B]=useState(true),[generation,G]=useState(0),[sessionError,SE]=useState(""),[sessionSuccess,SS]=useState("");
+  const c=useTheme(),desktop=useDesktop(),[api]=useState(()=>new ApiClient()),[drafts]=useState(()=>new DraftVault()),[session,S]=useState<Session|null>(null),[boot,B]=useState(true),[sessionError,SE]=useState(""),[sessionSuccess,SS]=useState("");
   useEffect(()=>{api.onAuth=(value,reason)=>{
       S(value);
-      if(value){SE("");SS("");if(api.isDemo)drafts.clear();else drafts.claim(value.user.id);}
+      if(value){SE("");SS("");drafts.claim(value.user.id);}
       else if(reason==="expired"){SS("");SE("Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục."+(drafts.pending?" Khoản đang ghi vẫn được giữ.":""));}
       else drafts.clear();
     };
     const start=async()=>{try{await api.boot();}catch{SE("Không thể khôi phục phiên. Vui lòng đăng nhập lại.");}finally{B(false);}};void start();return()=>{api.onAuth=()=>{};};},[api,drafts]);
-  return <FontLoader><TypographyScope><SafeAreaProvider><MotionProvider><SafeAreaView style={{flex:1,backgroundColor:c.bg}}><StatusBar barStyle={c.dark?"light-content":"dark-content"}/><View style={[contentFrame,desktop&&{maxWidth:session?"100%" as const:440}]}>{boot?<View style={{flex:1,alignItems:"center",justifyContent:"center"}}><BrandLoading/></View>:session?<ErrorBoundary key={session.user.id+":"+generation} onLogout={()=>void api.logout().catch(()=>{})}><SessionView drafts={drafts} api={api} session={session} onSessionError={s=>{SS("");SE(s);}} onSignedOutFeedback={s=>{SE("");SS(s);}} onReset={()=>{api.resetDemo();G(x=>x+1);}}/></ErrorBoundary>:<Auth api={api} sessionMessage={sessionError} sessionSuccess={sessionSuccess}/>}</View></SafeAreaView></MotionProvider></SafeAreaProvider></TypographyScope></FontLoader>;
+  return <FontLoader><TypographyScope><SafeAreaProvider><MotionProvider><SafeAreaView style={{flex:1,backgroundColor:c.bg}}><StatusBar barStyle={c.dark?"light-content":"dark-content"}/><View style={[contentFrame,desktop&&{maxWidth:session?"100%" as const:440}]}>{boot?<View style={{flex:1,alignItems:"center",justifyContent:"center"}}><BrandLoading/></View>:session?<ErrorBoundary key={session.user.id} onLogout={()=>void api.logout().catch(()=>{})}><SessionView drafts={drafts} api={api} session={session} onSessionError={s=>{SS("");SE(s);}} onSignedOutFeedback={s=>{SE("");SS(s);}}/></ErrorBoundary>:<Auth api={api} sessionMessage={sessionError} sessionSuccess={sessionSuccess}/>}</View></SafeAreaView></MotionProvider></SafeAreaProvider></TypographyScope></FontLoader>;
 }

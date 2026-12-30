@@ -38,7 +38,7 @@ test("an interrupted entry returns to its owner only and keeps its retry key",()
  vault.claim("u2");assert(!vault.pending);assert.equal(vault.peek("u1"),null);
  vault.keep("u1",route,entry);vault.clear();assert.equal(vault.peek("u1"),null);
 });
-const {balanceAfterAdjustment,canRestore,makeIndex,withEntry,withoutEntry,sortTx}=load("ledger"),{zoneChoices,zoneName,zoneId}=load("timezones");
+const {balanceAfterAdjustment,canRestore,makeIndex,matches,withEntry,withoutEntry,sortTx}=load("ledger"),{zoneChoices,zoneName,zoneId}=load("timezones");
 test("an adjustment previews the balance the server will hold",()=>{
  const w={id:"w",name:"Tiền mặt",type:"CASH",balance:100000,openingBalance:0,archived:false},today="2026-12-27",old=(amount,date=today,walletId="w")=>({id:"t",type:"ADJUSTMENT",amount,walletId,date});
  assert.equal(balanceAfterAdjustment(w,-30000,today,undefined,today),70000);
@@ -61,6 +61,29 @@ test("a saved entry lands where a full reload would put it, once",()=>{
  const moved={...list.find(x=>x.id==="1"),date:"2026-12-28",amount:5};const next=withEntry(list,moved);assert.equal(next.length,3);assert.equal(next[0].amount,5);
  assert.deepEqual(withoutEntry(list,"2").map(x=>x.id),["3","1"]);assert.equal(list.length,3);
 });
+test("ledger search spans history by default and respects explicit period and filters",()=>{
+  const entry={id:"t",type:"EXPENSE",amount:125000,walletId:"cash",categoryId:"home",date:"2025-12-27",note:"Kệ sách"};
+  const index=makeIndex({wallets:[],categories:[],transactions:[entry]});
+  assert(matches(entry,index,{query:"ke sach"}));
+  assert(matches(entry,index,{query:"ke sach",month:"2025-12"}));
+  assert(matches(entry,index,{query:"ke sach",year:"2025",wallet:"cash",kind:"EXPENSE",category:"home"}));
+  assert(!matches(entry,index,{query:"ke sach",month:"2026-01"}));
+  assert(!matches(entry,index,{query:"ke sach",year:"2026"}));
+  assert(!matches(entry,index,{query:"ke sach",wallet:"other"}));
+});
+const {calculateMoney,moneyKey}=load("moneyMath");
+test("calculator exact integer arithmetic and precedence",()=>{
+  assert.equal(calculateMoney(["50000","+","20000","×","3"]),"110000");
+  assert.equal(calculateMoney(["100","÷","3"]),"33");
+  assert.equal(calculateMoney(["5","÷","2"]),"3");
+  assert.equal(calculateMoney(["8999999999999999","+","1"]),"9000000000000000");
+});
+test("calculator refuses incomplete, negative, zero-divisor and over-limit results",()=>{
+  for(const expression of [["50","+"],["1","−","2"],["1","÷","0"],["9000000000000000","+","1"]])assert.throws(()=>calculateMoney(expression));
+});
+test("number-key input permits double/triple zero and exact limit",()=>{
+  assert.equal(moneyKey("5","000"),"5000");assert.equal(moneyKey("5","00"),"500");assert.equal(moneyKey("9000000000000000","1"),"9000000000000000");
+});
 test("time zones read as places and keep whatever is already saved",()=>{
  assert.equal(zoneId("Asia/Saigon"),"Asia/Ho_Chi_Minh");assert.equal(zoneName("Asia/Saigon"),"Việt Nam");assert.equal(zoneName("Africa/Cairo"),"Africa/Cairo");
  const list=zoneChoices("Africa/Cairo","Asia/Tokyo");assert.equal(list[0].id,"Asia/Tokyo");assert(list[0].meta);assert.equal(list[1].id,"Africa/Cairo");
@@ -70,10 +93,35 @@ test("time zones read as places and keep whatever is already saved",()=>{
 const session={accessToken:"a",refreshToken:"r",user:{id:"u1",email:"an@example.test",displayName:"An"}};
 function client(network){
  const store={getItemAsync:async()=>null,setItemAsync:async()=>{},deleteItemAsync:async()=>{}};
- const {ApiClient}=load("api",{"./sessionStore":store,"./demo":load("demo"),"./releaseConfig":load("releaseConfig")},network);
+  const {ApiClient}=load("api",{"./sessionStore":store,"./releaseConfig":load("releaseConfig")},network);
  const api=new ApiClient(),events=[];api.onAuth=(s,reason)=>events.push([s&&s.user.id,reason]);return {api,events};
 }
 const reply=(status,body)=>({status,ok:status<300,text:async()=>body===undefined?"":JSON.stringify(body)});
+test("a signed-out user cannot read or write the ledger",async()=>{
+  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
+  const calls=[];
+  const {api,events}=client(async url=>{calls.push(url);return reply(204);});
+  await api.boot();
+  await assert.rejects(api.get("/wallets"),/Vui lòng đăng nhập/);
+  await assert.rejects(api.post("/transactions",{}),/Vui lòng đăng nhập/);
+  assert.deepEqual(calls,[]);
+  assert.deepEqual(events,[]);
+});
+test("logging out discards a pending ledger response",async()=>{
+  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
+  let resolveRead;
+  const read=new Promise(resolve=>{resolveRead=resolve;});
+  const {api}=client(async url=>{
+    if(url.endsWith("/auth/login"))return reply(200,session);
+    if(url.endsWith("/auth/logout"))return reply(204);
+    return read;
+  });
+  await api.auth("login",{});
+  const pending=api.get("/wallets");
+  await api.logout();
+  resolveRead(reply(200,[{id:"old-wallet"}]));
+  await assert.rejects(pending,/Phiên đăng nhập đã thay đổi/);
+});
 test("only a session the server ended reports expiry",async()=>{
  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
  let mode="ok";

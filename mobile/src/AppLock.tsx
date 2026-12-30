@@ -12,7 +12,6 @@ import { PrivacyShield } from "./LedgerUI";
 type DeviceLock = {enabled:boolean;busy:boolean;error:string;toggle:()=>Promise<boolean|undefined>};
 const LockContext=createContext<DeviceLock|null>(null);
 
-/** Render only inside the real account's security settings, never inside the demo. */
 export function LockSetting({onFeedback}:{onFeedback?:(message:string)=>void}={}) {
   const s=useContext(LockContext),c=useTheme(); if(!s)return null;
   const toggle=async()=>{const result=await s.toggle();if(result!==undefined)onFeedback?.(result?"Đã bật khóa ứng dụng.":"Đã tắt khóa ứng dụng.")};

@@ -2,7 +2,7 @@
 
 **Phạm vi:** ứng dụng điện thoại iOS/Android, giao diện tiếng Việt, VND. Đây là đặc tả và bộ tình huống nghiệm thu, không phải biên bản đã chạy thử trên điện thoại. Căn cứ: đọc `mobile/App.tsx`, `src/screens/Core.tsx`, `src/screens/Features.tsx`, `src/AppLock.tsx`, [hợp đồng API](api-contract.md) và [quy tắc sao lưu](backup.md).
 
-**Mục tiêu:** người dùng mở app, biết mình còn bao nhiêu, ghi được một khoản chi trước khi quên và hiểu ngay số nào vừa thay đổi. Demo phải làm được vòng này ngay cả khi bật chế độ máy bay.
+**Mục tiêu:** người dùng mở app, biết mình còn bao nhiêu, ghi được một khoản chi trước khi quên và hiểu ngay số nào vừa thay đổi.
 
 ## 1. Những điểm cần sửa từ luồng cũ
 
@@ -19,8 +19,7 @@ Thanh dưới: **Tổng quan · Ví · + · Kế hoạch (ngân sách/mục tiê
 
 | Hành trình | Thao tác và kết quả mong đợi |
 |---|---|
-| **Dùng thử** | Mở app → **Dùng thử không cần tài khoản** → Tổng quan mẫu. Không yêu cầu email, mật khẩu, mạng hay quyền sinh trắc. Hiện nhãn **Demo** cùng giải thích dữ liệu chỉ tồn tại trong phiên. Đặt lại/thoát chỉ ảnh hưởng dữ liệu mẫu; không chuyển giao dịch demo vào tài khoản thật. |
-| **Tài khoản thật** | Đăng ký/đăng nhập → thiết lập ví nếu cần → Tổng quan. Khi không đến được máy chủ: giữ thông tin biểu mẫu, báo chưa kết nối, có “Thử lại” và lối vào demo; không tự chuyển chế độ. Quên mật khẩu dùng luồng email/mã nếu máy chủ bật; không xác nhận email nào tồn tại. |
+| **Tài khoản** | Đăng ký/đăng nhập → thiết lập ví nếu cần → Tổng quan. Khi không đến được máy chủ: giữ thông tin biểu mẫu, báo chưa kết nối và cho thử lại. Quên mật khẩu dùng luồng email/mã nếu máy chủ bật; không xác nhận email nào tồn tại. |
 | **Khoản chi thường ngày** | Bấm **+** → **Chi** mặc định, ngày hôm nay, ví hiện rõ → nhập tiền → chọn danh mục đúng loại → **Lưu khoản chi**. Mục tiêu: sau khi gõ số tiền, người có ví sẵn chỉ cần chọn danh mục và lưu. Xác nhận thành công bằng giao dịch mới và số liệu cập nhật; không đặt hộp thoại xác nhận cho thao tác thường này. |
 | **Thu / chuyển ví / điều chỉnh** | Thu dùng danh mục thu. Chuyển ví dùng số tiền dương + **Từ ví → Đến ví**, phải khác nhau; không yêu cầu danh mục. Điều chỉnh dùng **chênh lệch +/−**, không nhập nhầm thành số dư mới. Giải thích: app ghi sổ, không chuyển tiền ngân hàng. |
 | **Tìm và sửa** | Tổng quan → Xem tất cả giao dịch → tìm/lọc → chi tiết → sửa. Quay lại tôn trọng ngữ cảnh, không tự xóa bộ lọc. Không tìm thấy → “Bỏ bộ lọc”, khác với “Chưa có giao dịch” → “Ghi khoản đầu tiên”. Xóa chỉ sau khi xác nhận tác động lên số dư và báo cáo. |
@@ -28,8 +27,8 @@ Thanh dưới: **Tổng quan · Ví · + · Kế hoạch (ngân sách/mục tiê
 | **Ngân sách** | Kế hoạch → Ngân sách → tháng + danh mục chi + hạn mức → xem **đã chi / hạn mức / còn hoặc vượt**. Khi sắp hết (từ 80%) hay vượt, dùng chữ và số, không dựa vào màu. Vượt hạn mức không tự chặn ghi giao dịch. |
 | **Mục tiêu** | Kế hoạch → Mục tiêu → tên, mốc tiền, ngày → Ghi nhận khoản góp → lịch sử và tiến độ. Ghi rõ **“Khoản góp không trừ tiền trong ví”** tại thao tác; không tính khoản góp là chi. |
 | **Báo cáo** | Chọn tháng/năm → thu, chi, chênh lệch → phân bổ danh mục chi hoặc ví → giao dịch cùng kỳ/bộ lọc. Phân biệt *không có dữ liệu* với *thu bằng chi*, cho quay lại kỳ đã chọn. |
-| **Danh mục, nhãn, định kỳ** | Cá nhân → quản lý danh mục thu/chi (lưu trữ không xóa lịch sử), gắn/bỏ nhãn. Khi tạo lịch: loại, số tiền, ví, danh mục, ngày kế, chu kỳ; hiển thị ngày kế và đang chạy/tạm dừng. Đây là lịch ghi sổ, không phải sự ủy quyền thanh toán; demo không hứa chạy nền như máy chủ. |
-| **Dữ liệu và riêng tư** | CSV = danh sách giao dịch; xem trước, báo dòng lỗi/trùng và kết quả, không âm thầm nhập phần lỗi. JSON = sao lưu toàn bộ dữ liệu tài chính; cho xem tệp và số bản ghi, cảnh báo **thay thế** sổ hiện tại, cho hủy/xuất bản an toàn trước. Tệp không mã hóa, có ghi chú riêng tư. Demo không trộn tệp thật. Khóa app chỉ áp dụng sau khi bật và xác thực; xóa tài khoản là hành động riêng, không đặt cạnh nút lưu bình thường. |
+| **Danh mục, nhãn, định kỳ** | Cá nhân → quản lý danh mục thu/chi (lưu trữ không xóa lịch sử), gắn/bỏ nhãn. Khi tạo lịch: loại, số tiền, ví, danh mục, ngày kế, chu kỳ; hiển thị ngày kế và đang chạy/tạm dừng. Đây là lịch ghi sổ, không phải sự ủy quyền thanh toán. |
+| **Dữ liệu và riêng tư** | CSV = danh sách giao dịch; xem trước, báo dòng lỗi/trùng và kết quả, không âm thầm nhập phần lỗi. JSON = sao lưu toàn bộ dữ liệu tài chính; cho xem tệp và số bản ghi, cảnh báo **thay thế** sổ hiện tại, cho hủy/xuất bản an toàn trước. Tệp không mã hóa, có ghi chú riêng tư. Khóa app chỉ áp dụng sau khi bật và xác thực; xóa tài khoản là hành động riêng, không đặt cạnh nút lưu bình thường. |
 
 ## 3. Quy tắc xuyên màn
 
@@ -43,11 +42,11 @@ Thanh dưới: **Tổng quan · Ví · + · Kế hoạch (ngân sách/mục tiê
 
 | Thử | Dấu hiệu đạt |
 |---|---|
-| Bật chế độ máy bay → dùng thử → ghi khoản cà phê **35.000 ₫** → rời demo → vào lại | Vào được không đăng nhập; khoản mới xuất hiện đúng một lần, ví giảm 35.000 ₫, chi tháng tăng cùng số; lần thử mới trở về bộ mẫu. |
+| Mở app khi chưa đăng nhập → thử đăng nhập khi mất kết nối | Vẫn ở màn hình đăng nhập; báo lỗi kết nối, giữ thông tin biểu mẫu và cho thử lại. |
 | Tài khoản thật mới, chưa có ví/danh mục | Có lối tường minh để thiết lập và lưu khoản đầu tiên; không có số mẫu lẫn trong số thật. |
 | Chuyển **100.000 ₫** từ A sang B; sau đó góp mục tiêu **50.000 ₫** | A giảm 100.000 ₫, B tăng tương ứng; chuyển không đổi tổng ví/thu/chi. Góp tăng tiến độ 50.000 ₫, không đổi ví/thu/chi. |
 | Chuyển sang tháng trước; tìm ghi chú không tồn tại; làm mất kết nối ở chế độ thật | Đúng kỳ và nhãn số liệu; “Không có kết quả” có bỏ lọc; lỗi mạng có thử lại, không hiển thị sổ trống giả. |
 | Sửa/xóa một khoản; hủy khôi phục JSON; khóa rồi mở lại app | Nháp hoặc xác nhận rõ ràng, số dư tính lại đúng; hủy khôi phục không đổi dữ liệu; khóa không để lộ màn sổ đã bảo vệ. |
 | TalkBack/VoiceOver, theme tối, chữ lớn | Đi tới được nút Thêm/Lưu/Quay lại; hiểu số tiền, loại giao dịch, trạng thái; không bị cắt nút hoặc phải phân biệt màu để dùng. |
 
-**Sau khi có feedback:** tối ưu theo thời gian hoàn tất khoản chi đầu tiên, điểm người dùng phải quay lui và lỗi nhập gặp lại. Date picker bản địa, nhớ ví dùng cuối theo tài khoản và lọc nâng cao là cải tiến sau thử nghiệm; không phải điều kiện để gọi bản demo là “đồng bộ offline”.
+**Sau khi có feedback:** tối ưu theo thời gian hoàn tất khoản chi đầu tiên, điểm người dùng phải quay lui và lỗi nhập gặp lại. Date picker bản địa, nhớ ví dùng cuối theo tài khoản và lọc nâng cao là cải tiến sau thử nghiệm.

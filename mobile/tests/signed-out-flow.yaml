@@ -1,0 +1,9 @@
+appId: app.nummivio.mobile
+---
+- launchApp:
+    clearState: true
+- assertVisible: "Sổ thu chi của bạn"
+- assertVisible: "Đăng nhập"
+- assertNotVisible: "Xem thử với dữ liệu mẫu"
+- assertNotVisible: "Sổ chi tiêu"
+- takeScreenshot: signed-out

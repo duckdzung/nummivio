@@ -25,7 +25,7 @@ import {
   Overlay, Pending, Scene, PeriodChoice, PickerField, prettyDay, prettyMonth, Progress, Scope, Screen, useAction, useBack, useConfirmDialog, useData,
 } from "../secondary";
 
-type Props = { api: ApiClient; onChanged?:(message?:string)=>void; onFeedback?:(message:string)=>void; onLogout?:()=>void; onClose?:()=>void; onResetDemo?:()=>void; active?:boolean; refreshKey?:number; onDepthChange?:(deep:boolean)=>void; onSignedOutFeedback?:(message:string)=>void; onRefresh?:()=>void; onLoadError?:(failed:boolean)=>void; };
+type Props = { api: ApiClient; onChanged?:(message?:string)=>void; onFeedback?:(message:string)=>void; onLogout?:()=>void; onClose?:()=>void; active?:boolean; refreshKey?:number; onDepthChange?:(deep:boolean)=>void; onSignedOutFeedback?:(message:string)=>void; onRefresh?:()=>void; onLoadError?:(failed:boolean)=>void; };
 type NormalType = "EXPENSE"|"INCOME";
 type Cat = { id:string; name:string; type:NormalType; icon?:string; parentId?:string|null; archived:boolean };
 type Wallet = { id:string; name:string; type:string; icon?:string; archived:boolean };
@@ -401,7 +401,7 @@ function BudgetTxPage({api,cats,budget:b,range,back,refreshKey,edit,onRefresh,on
 
 type Dest = "root"|"account"|"cats"|"rules"|"data"|"csv"|"backup";
 type CatalogProps={api:ApiClient;back:()=>void;changed:(message?:string)=>void;feedback:(message:string)=>void;refreshKey:number;active:boolean};
-export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onLogout,onClose,onResetDemo,refreshKey=0,active=true}:Props) {
+export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onLogout,onClose,refreshKey=0,active=true}:Props) {
   const theme=useTheme();
   const [dest,G]=useState<Dest>("root");
   const back=()=>{if(dest==="root")onClose?.();else if(dest==="csv"||dest==="backup")G("data");else G("root")};
@@ -411,15 +411,12 @@ export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onL
   if(dest==="account")return <AccountSettings {...p} logout={onLogout} onSignedOutFeedback={onSignedOutFeedback}/>;
   if(dest==="cats")return <CategoriesSettings {...p}/>;
   if(dest==="rules")return <RecurringSettings {...p}/>;
-  if(dest==="csv"&&!api.isDemo)return <CsvSettings {...p}/>;
-  if(dest==="backup"&&!api.isDemo)return <BackupSettings {...p}/>;
-  if(dest==="data")return <Screen title="Dữ liệu & riêng tư" back={back}>{api.isDemo?
-    <><Empty art="document-lock" title="Dữ liệu mẫu" body="Dữ liệu mất khi thoát dùng thử. Không nhập dữ liệu thật."/>
-      <Caption>Nhập/xuất và sao lưu chỉ có trên tài khoản thật.</Caption>
-      {onResetDemo&&<Action label="Đặt lại dữ liệu mẫu" icon="restore" go={onResetDemo}/>}</>:
-    <><Scene name="data-transfer" width={150}/><View><Line title="Giao dịch CSV" meta="Xuất giao dịch hoặc nhập lại tệp Nummivio" icon="csv" go={()=>G("csv")}/>
-      <Line title="Sao lưu và khôi phục" meta="Lưu hoặc thay thế toàn bộ sổ bằng tệp JSON" icon="backup" go={()=>G("backup")}/></View>
-      <Caption>Các tệp có thể chứa số dư và ghi chú riêng tư. Chỉ chia sẻ với nơi bạn tin cậy.</Caption></>}
+   if(dest==="csv")return <CsvSettings {...p}/>;
+   if(dest==="backup")return <BackupSettings {...p}/>;
+   if(dest==="data")return <Screen title="Dữ liệu & riêng tư" back={back}>
+     <Scene name="data-transfer" width={150}/><View><Line title="Giao dịch CSV" meta="Xuất giao dịch hoặc nhập lại tệp Nummivio" icon="csv" go={()=>G("csv")}/>
+       <Line title="Sao lưu và khôi phục" meta="Lưu hoặc thay thế toàn bộ sổ bằng tệp JSON" icon="backup" go={()=>G("backup")}/></View>
+     <Caption>Các tệp có thể chứa số dư và ghi chú riêng tư. Chỉ chia sẻ với nơi bạn tin cậy.</Caption>
   </Screen>;
   return <SettingsHome api={api} refreshKey={refreshKey} open={G} close={onClose}/>;
 };
@@ -445,12 +442,11 @@ function AccountSettings({api,back,changed,feedback,refreshKey,logout,active,onS
     <Notice error={r.error} retry={r.reload} art={r.firstError}/>{r.loading&&!p&&<Pending art={r.firstLoad}/>}
     {p&&<><View style={{gap:space.xs}}><Heading>{p.displayName}</Heading><Caption>{p.email}</Caption></View>
       <Line title="Hồ sơ" meta={"Múi giờ: "+zoneName(p.timezone)} icon="profile" go={()=>O(true)}/>
-      {api.isDemo?<Caption>Bảo mật chỉ có trên tài khoản thật.</Caption>:
-        Platform.OS!=="web"&&<View><Heading>Bảo mật</Heading><LockSetting onFeedback={feedback}/></View>}
-      {logout&&<Action label={api.isDemo?"Thoát dùng thử":"Đăng xuất"} icon="logout" disabled={a.busy} go={logout}/>}
-      {!api.isDemo&&<><Notice error={a.error}/><Action label="Xóa tài khoản" icon="trash" tone="danger" disabled={a.busy}
-        go={()=>ask("Xóa tài khoản?","Toàn bộ ví, giao dịch và dữ liệu tài chính của tài khoản sẽ bị xóa. Thao tác này không thể hoàn tác.",
-          ()=>void a.run(async()=>{await api.del("/me");onSignedOutFeedback?.("Đã xóa tài khoản.");await api.clear()},()=>logout?.()),"Xóa tài khoản")}/></>}
+       {Platform.OS!=="web"&&<View><Heading>Bảo mật</Heading><LockSetting onFeedback={feedback}/></View>}
+       {logout&&<Action label="Đăng xuất" icon="logout" disabled={a.busy} go={logout}/>}
+       <Notice error={a.error}/><Action label="Xóa tài khoản" icon="trash" tone="danger" disabled={a.busy}
+         go={()=>ask("Xóa tài khoản?","Toàn bộ ví, giao dịch và dữ liệu tài chính của tài khoản sẽ bị xóa. Thao tác này không thể hoàn tác.",
+           ()=>void a.run(async()=>{await api.del("/me");onSignedOutFeedback?.("Đã xóa tài khoản.");await api.clear()},()=>logout?.()),"Xóa tài khoản")}/>
       {open&&<ProfileForm api={api} profile={p} close={()=>O(false)} saved={()=>{O(false);r.reload();changed("Đã lưu hồ sơ.")}}/>}
     </>}
     {dialog}
@@ -504,7 +500,6 @@ function RecurringSettings({api,back,changed,refreshKey}:CatalogProps) {
       const entry=x.transaction;return <Line key={x.id} title={entry.note?.trim()||(entry.categoryId?pathOf(d.cats,entry.categoryId):typeLabels[entry.type]||"Giao dịch")} icon="recurring"
         meta={(x.active?"Lần tới "+prettyDay(x.nextDate):"Đã tạm dừng")+" · "+frequencies[x.frequency]} amount={signedTx(entry)} go={()=>S(x)}/>
     })}{!d.rules.length&&<Empty art="recurring-empty" title="Chưa có lịch định kỳ"/>}</View>
-    {api.isDemo&&<Caption>Bản dùng thử không tự ghi giao dịch.</Caption>}
     {selected&&<RuleForm api={api} rule={selected==="new"?undefined:selected} cats={d.cats} wallets={d.wallets} close={()=>S(null)}
       saved={message=>{S(null);r.reload();changed(message)}}/>}</>}
   </Screen>

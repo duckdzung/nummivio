@@ -1,6 +1,6 @@
 ---
 name: local-testing
-description: Verify Nummivio changes locally with focused tests, CI gates, the disposable mobile API smoke test, or native demo interactions and screenshots.
+description: Verify Nummivio changes locally with focused tests, CI gates, the disposable mobile API smoke test, or native interactions and screenshots.
 ---
 
 # Local testing
@@ -15,7 +15,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 
 | Change | Directory and command | CI job and expected behavior |
 | --- | --- | --- |
-| Demo, ledger search, arithmetic, budgets, reports | mobile · `npm run test:demo` | mobile · invalid entries leave balances intact, transfers stay out of totals, demo reset discards changes |
+| Ledger search and arithmetic | mobile · `npm run test:ui` | mobile · search respects filters, calculator uses exact integer VND |
 | API origins, session storage, update manifests | mobile · `npm run test:release` | mobile · reject unsafe URLs and malformed metadata, isolate sessions by origin |
 | Error copy, drafts, undo, balance preview, session expiry | mobile · `npm run test:ui` | mobile · server text never reaches the user, a draft returns only to its owner, undo is offered only when the entry can be posted again |
 | Web platform files, Escape and Back, keyboard amounts, layout widths | mobile · `npm run test:web` | mobile · platform file pairs share an extension, Escape and Back close the top layer first. Exercise the browser as below |
@@ -30,30 +30,30 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 
 ## CI gates
 
-- In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the four Node suites and Expo exports to `dist/android`, `dist/ios` and `dist/web`. Inspect the test totals and all three export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
+- In `mobile`, run `npm run verify`. It stops on the first failure. It runs TypeScript, the three Node suites and Expo exports to `dist/android`, `dist/ios` and `dist/web`. Inspect the test totals and all three export paths. Exports verify JS and assets. Native permissions, signing and rendering require a device check.
 - In `backend`, run `mvn -B verify -Dnummivio.mobileContract=true`. Check `target/surefire-reports` for failures and skips and `target/backend.jar` for packaging. The property enables the live contract class. Confirm its two tests ran. It starts Spring on a random port with disposable PostgreSQL and fixture secrets in `target/prod-test-secrets`. It invokes `mobile/tests/live-contract-smoke.cjs` with the actual API client and in-memory SecureStore. Use the Maven entry point so the fixture owns its server and database. Docker and external accounts are unnecessary.
 - For backend delivery changes, run `actionlint .github/workflows/ci.yml` and `bash -n scripts/deploy-backend-systemd.sh` from the repository root. Exercise deploy changes on an isolated Linux fixture or staging VM. An unavailable artifact or bad JAR checksum must leave the installed JAR and service intact. Check that a valid artifact installs with the existing permissions and passes readiness after restart.
 
-## Native demo
+## Native interactions
 
-Use one fresh emulator or simulator with an empty profile, a current standalone build and no real account. Use a disposable checkout for native generation and test signing. The [Android demo workflow](../../../.github/workflows/android-release.yml) shows the SDK 36, NDK and test-key build steps. Use its local build commands through Gradle with development settings and the default app version. For iOS use the simulator build steps in native checks with Xcode and CocoaPods. Install the resulting app on the isolated target only. Use `adb -s SERIAL install APK_PATH` or `xcrun simctl install UDID APP_PATH` with the target identifier and build path.
+Use one fresh emulator or simulator with an empty profile, a current standalone build and no real account. Use a disposable checkout for native generation and test signing. Follow [native checks](../../../.github/workflows/native-checks.yml) for the build. For a run that signs in, build with the development API origin for the test target; see the [README](../../../README.md). Install the app on the isolated target with `adb -s SERIAL install APK_PATH` or `xcrun simctl install UDID APP_PATH`.
 
 With Maestro installed and only the test target connected, run from `mobile` in a fresh temporary directory for evidence.
 
 ```sh
-flow="$PWD/tests/demo-flow.yaml"
+flow="$PWD/tests/signed-out-flow.yaml"
 evidence=$(mktemp -d)
 echo "$evidence"
 (cd "$evidence" && maestro test "$flow")
 ```
 
-The flow opens the sample ledger, searches for a missing term, checks the empty state, closes search and confirms exit to sign-in. Review the ledger and empty-search screenshots for clipping, contrast and keyboard overlap. Check the exit status separately. For changed behavior, exercise the specific controls too. For example, add a synthetic expense, confirm the balance drops by that amount, reset sample data and confirm the original balance returns. Repeat relevant states with large text, dark mode and a small screen. Check native Back and gestures where applicable.
+The flow checks that a fresh launch stays on sign-in without a sample ledger. For ledger interactions, sign in to a disposable backend account with synthetic data and exercise the changed controls. Review screenshots for clipping, contrast and keyboard overlap. Repeat relevant states with large text, dark mode and a small screen. Check native Back and gestures where applicable.
 
 For interactive development use `npm start` in `mobile` with a compatible Expo client. Use the [README](../../../README.md) for local live-mode setup in a dedicated development environment. Use fictional data and fixtures only.
 
 ## Web
 
-Run `npm run web` in `mobile` and open `http://localhost:8081` with `EXPO_PUBLIC_API_URL` unset. Check a phone width, about 1000 px and about 1360 px, since the layout changes at 900 and 1120 px. Use the demo for ledger flows: add an entry with the keyboard, edit, delete, undo, and close layers with Escape and Back. For sign-in, reload, export, import and restore, run a disposable backend on port 8080, or point `NUMMIVIO_API_PROXY` at one. Create its database with UTF-8 encoding, because migration V5 fails on SQL_ASCII. Creating the first wallet opens a new entry. Restoring a backup assigns new IDs, so a CSV exported earlier no longer matches.
+Run `npm run web` in `mobile` and open `http://localhost:8081` with `EXPO_PUBLIC_API_URL` unset. Check a phone width, about 1000 px and about 1360 px, since the layout changes at 900 and 1120 px. For signed-in flows, run a disposable backend on port 8080, or point `NUMMIVIO_API_PROXY` at one. Create its database with UTF-8 encoding, because migration V5 fails on SQL_ASCII. For ledger flows, add an entry with the keyboard, edit, delete, undo, and close layers with Escape and Back. Creating the first wallet opens a new entry. Restoring a backup assigns new IDs, so a CSV exported earlier no longer matches.
 
 For [production web delivery](../../../docs/web-cicd.md), run a clean Expo web export with `npx expo export --platform web --clear --output-dir dist/web-production` after the mobile gate. Supply the production release settings from `ci.yml` for packaging verification, or use a disposable API origin for browser interactions. Test `scripts/deploy-web-caddy.sh` in isolation: invalid archives preserve the live site, first install updates Caddy, later releases switch only the web target, and a failed readiness check restores the previous site.
 

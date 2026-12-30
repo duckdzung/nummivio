@@ -55,7 +55,7 @@ jobs:
           xcodebuild -version
           npm ci
           npm run typecheck
-          EXPO_PUBLIC_RELEASE_CHANNEL=development npm run test:demo
+          EXPO_PUBLIC_RELEASE_CHANNEL=development npm run test:ui
           npm run test:release
           node scripts/prepare-production.mjs
           npx expo prebuild --platform ios --no-install --non-interactive

@@ -51,6 +51,8 @@ Schedule một lần mỗi ngày trên host khi triển khai, kiểm tra file m�
 ## 5. GitHub CI/CD riêng tư (không phát hành qua store)
 GitHub Actions chạy CI backend/mobile trên push và pull request. Android production có thể tạo GitHub Release riêng tư sau khi các gate, signing secrets và live API checks đạt; iOS chạy native build trên `main`, mặc định tạo artifact device-unsigned, còn Ad Hoc cần chọn khi dispatch. Không workflow nào gửi app lên store. Khi có thay đổi backend trên `main` và cả hai job CI đều đạt, GitHub Actions tự deploy JAR qua Azure Managed Run Command vào service systemd hiện tại. VM tải artifact từ GitHub, không cần Azure Storage hay backup trong pipeline. Cấu hình Azure trước khi merge theo [backend CI/CD](backend-cicd.md). Giữ Android native project trong Git; không chạy prebuild lại Android release làm mất signing configuration/manifest, và không force-push.
 
+Web uses [same-origin deployment through Caddy](web-cicd.md) on the existing Azure VM.
+
 **Mobile release Environment Variables**
 - EXPO_PUBLIC_API_URL (URL HTTPS thật)
 - EXPO_PUBLIC_REGISTRATION_MODE (invite/open/closed khớp server)

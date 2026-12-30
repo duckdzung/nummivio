@@ -1,5 +1,7 @@
 # Backend CI/CD
 
+For the same-origin web release on this VM, see [Web CI/CD](web-cicd.md).
+
 GitHub Actions runs the backend and mobile gates on pushes and pull requests.
 Pushes to `main` that change `backend/`, the deployment script, or `ci.yml`
 automatically deploy the exact JAR that passed Maven verification after both

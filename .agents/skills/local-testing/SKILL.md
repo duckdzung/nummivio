@@ -55,6 +55,8 @@ For interactive development use `npm start` in `mobile` with a compatible Expo c
 
 Run `npm run web` in `mobile` and open `http://localhost:8081` with `EXPO_PUBLIC_API_URL` unset. Check a phone width, about 1000 px and about 1360 px, since the layout changes at 900 and 1120 px. Use the demo for ledger flows: add an entry with the keyboard, edit, delete, undo, and close layers with Escape and Back. For sign-in, reload, export, import and restore, run a disposable backend on port 8080, or point `NUMMIVIO_API_PROXY` at one. Create its database with UTF-8 encoding, because migration V5 fails on SQL_ASCII. Creating the first wallet opens a new entry. Restoring a backup assigns new IDs, so a CSV exported earlier no longer matches.
 
+For [production web delivery](../../../docs/web-cicd.md), run a clean Expo web export with `npx expo export --platform web --clear --output-dir dist/web-production` after the mobile gate. Supply the production release settings from `ci.yml` for packaging verification, or use a disposable API origin for browser interactions. Test `scripts/deploy-web-caddy.sh` in isolation: invalid archives preserve the live site, first install updates Caddy, later releases switch only the web target, and a failed readiness check restores the previous site.
+
 ## Failure and evidence
 
 Check the first failure and rerun the focused case. For a missing mobile module, check the lockfile install. For PostgreSQL startup, check the host architecture, executable temporary directory and non-root account. For a UI failure, inspect the current build, accessibility labels and actual screen before changing the flow. Preserve assertions and report any missing target or skipped check.

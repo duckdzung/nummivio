@@ -9,6 +9,11 @@ on:
         required: true
         default: false
         type: boolean
+      deploy_web:
+        description: "Deploy the verified web export to the Azure VM"
+        required: true
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -163,13 +168,148 @@ jobs:
           exit 1
   mobile:
     runs-on: ubuntu-latest
+    outputs:
+      deploy_requested: ${{ steps.release.outputs.requested }}
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
     defaults:
       run:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: release
+        name: Detect web releases on main
+        if: github.ref == 'refs/heads/main'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          MANUAL_DEPLOY: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy_web }}
+        run: |
+          set -euo pipefail
+          if [[ "$MANUAL_DEPLOY" == 'true' ]]; then
+            echo 'requested=true' >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_EVENT_NAME" == 'push' ]]; then
+            if ! git cat-file -e "${BEFORE_SHA}^{commit}" 2>/dev/null ||
+              ! git diff --quiet "$BEFORE_SHA" "$GITHUB_SHA" -- \
+                ':(top)mobile/' ':(top)scripts/deploy-web-caddy.sh' ':(top).github/workflows/ci.yml'; then
+              echo 'requested=true' >> "$GITHUB_OUTPUT"
+            fi
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - run: npm ci
       - run: npm run verify
+      - id: bundle
+        name: Build and package the production web export
+        if: steps.release.outputs.requested == 'true'
+        env:
+          EXPO_PUBLIC_API_URL: https://nummivio-api.eastasia.cloudapp.azure.com
+          EXPO_PUBLIC_RELEASE_CHANNEL: production
+          EXPO_PUBLIC_REGISTRATION_MODE: closed
+          EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: 'false'
+        run: |
+          set -euo pipefail
+          npx expo export --platform web --clear --output-dir dist/web-production
+          test -s dist/web-production/index.html
+          tar -czf dist/nummivio-web.tar.gz -C dist/web-production .
+          checksum="$(sha256sum dist/nummivio-web.tar.gz)"
+          echo "sha256=${checksum%% *}" >> "$GITHUB_OUTPUT"
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.release.outputs.requested == 'true'
+        with:
+          name: nummivio-web-tested-${{ github.run_attempt }}
+          path: mobile/dist/nummivio-web.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+  deploy-web:
+    needs: [backend, mobile, deploy-backend]
+    concurrency:
+      group: nummivio-backend-production
+      queue: max
+    if: >-
+      !cancelled() &&
+      github.ref == 'refs/heads/main' &&
+      needs.backend.result == 'success' &&
+      needs.mobile.result == 'success' &&
+      needs.mobile.outputs.deploy_requested == 'true' &&
+      (needs.deploy-backend.result == 'success' || needs.backend.outputs.deploy_requested != 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: backend-production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify web release revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          main_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+          git diff --quiet "$GITHUB_SHA" "$main_sha" -- mobile/ scripts/deploy-web-caddy.sh .github/workflows/ci.yml
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy tested web artifact to Caddy
+        env:
+          ARTIFACT_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.mobile.outputs.artifact_id }}
+          BUNDLE_SHA256: ${{ needs.mobile.outputs.bundle_sha256 }}
+          VM_ID: ${{ vars.BACKEND_AZURE_VM_ID }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VM_ID" =~ ^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([A-Za-z0-9._()-]+)/providers/Microsoft\.Compute/virtualMachines/([A-Za-z0-9._-]+)$ ]]; then
+            echo "Set BACKEND_AZURE_VM_ID to the full production VM resource ID." >&2
+            exit 1
+          fi
+          subscription="${BASH_REMATCH[1]}"
+          resource_group="${BASH_REMATCH[2]}"
+          vm_name="${BASH_REMATCH[3]}"
+          if ! [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$BUNDLE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "The mobile job did not publish a verified web export." >&2
+            exit 1
+          fi
+          location="$(az vm show --ids "$VM_ID" --query location --output tsv)"
+          command_name=nummivio-web-deploy
+          release="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          target=(--subscription "$subscription" --resource-group "$resource_group"
+            --vm-name "$vm_name" --name "$command_name")
+          az vm run-command create "${target[@]}" --location "$location" \
+            --script "$(cat scripts/deploy-web-caddy.sh)" --async-execution false --timeout-in-seconds 600 \
+            --parameters "REPOSITORY=$GITHUB_REPOSITORY" "ARTIFACT_ID=$ARTIFACT_ID" \
+              "BUNDLE_SHA256=$BUNDLE_SHA256" "RELEASE=$release" \
+            --protected-parameters "ARTIFACT_TOKEN=$ARTIFACT_TOKEN" --only-show-errors --output none
+          result="$(az vm run-command show "${target[@]}" --instance-view --query instanceView --output json)"
+          if ! jq -e --arg marker "Web ready: $release" \
+            '.executionState == "Succeeded" and .exitCode == 0 and ((.output // "") | split("\n") | index($marker) != null)' \
+            >/dev/null <<< "$result"; then
+            jq -r '.output, .error' <<< "$result" >&2
+            echo "Azure did not confirm readiness for this web deployment." >&2
+            exit 1
+          fi
+          printf 'Web ready: %s\n' "$release"
+      - name: Verify public production web and API
+        run: |
+          set -euo pipefail
+          origin=https://nummivio-api.eastasia.cloudapp.azure.com
+          for _ in {1..12}; do
+            if [[ "$(curl -q -fsS --max-time 5 "$origin/nummivio-release.txt")" == "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]] &&
+              curl -q -fsS --max-time 5 "$origin/healthz" | jq -e '.status == "UP"' >/dev/null &&
+              [[ "$(curl -q -sS --max-time 5 -o /dev/null -w '%{http_code}' "$origin/api/v1/transactions")" == 401 ]]; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "The deployed web release or the public API check failed." >&2
+          exit 1

@@ -198,7 +198,7 @@ class McpIntegrationTest {
     var approval = send(browser, request(location(consent)
         + "&redirect_uri=https%3A%2F%2Fexample.invalid%2Fcallback").GET());
     assertThat(approval.statusCode()).as(approval.body()).isEqualTo(200);
-    assertThat(approval.body()).contains("E2E client", "Also allow changes");
+    assertThat(approval.body()).contains("E2E client", "Cho phép chỉnh sửa");
     assertThat(approval.headers().firstValue("Content-Security-Policy"))
         .hasValueSatisfying(policy -> assertThat(policy)
             .endsWith("form-action 'self' http://" + URI.create(CALLBACK).getAuthority())
@@ -213,6 +213,12 @@ class McpIntegrationTest {
     var consentBody = encode(form) + (write ? "&scope=" + McpClients.WRITE : "");
     var approved = send(browser, form("/oauth2/authorize", consentBody));
     assertThat(location(approved)).startsWith(CALLBACK);
+    var stale = send(browser, form("/oauth2/authorize", consentBody).header("Accept", "text/html"));
+    assertThat(stale.statusCode()).isEqualTo(400);
+    assertThat(stale.body()).contains("bắt đầu kết nối mới").doesNotContain("Whitelabel", form.get("state"));
+    var reopened = send(browser, request(location(consent)).header("Accept", "text/html").GET());
+    assertThat(reopened.statusCode()).isEqualTo(400);
+    assertThat(reopened.body()).contains("bắt đầu kết nối mới");
     var redirect = query(location(approved));
     assertThat(redirect).containsEntry("state", state).containsEntry("iss", ORIGIN).containsKey("code");
 

@@ -1,14 +1,13 @@
 # Android in-app updates (private)
- 
-The app must first be upgraded once using a signed production APK containing the updater. In Settings > Cập nhật ứng dụng, a signed-in user can check the private release channel, download the next compatible APK, and confirm the Android system installer. Android may ask to allow Nummivio as an installation source. iOS is not supported by this mechanism.
 
-Only app users with a valid JWT can access the update manifest and APK. The app downloads from the configured production HTTPS host without following redirects, verifies the file size, SHA-256, package, version and existing signer, then opens the Android installer. The APK must be built with the existing production signing certificate and a monotonically increasing versionCode. Nothing installs silently.
+Settings > Cập nhật ứng dụng checks the private HTTPS API while signed in. A newer signed APK is downloaded, checked (size, SHA-256, package, version, existing signer), then the Android installer asks for confirmation. Android may ask to allow installs from Nummivio. iOS is not supported by this mechanism.
 
-## Publishing a release
-1. A successful main Android production workflow emits the APK, SHA256SUMS, signer.txt, apk-info.txt and latest.properties in its private Actions artifact (no auto-created Git tag or GitHub Release).
-2. Download the verified assets via authorized GitHub access. Check the signer identity and checksum against CI.
-3. Transfer the release directory securely to the Azure VM as the operator and run `sudo scripts/publish-android-update.sh <directory>`. The operator owns all directories and files. The backend can only read them.
-4. Deploy the new backend JAR through the usual tested rollout (including pre-deploy backup; no migrations for this feature). Check authentication: unauthenticated GET /api/v1/app-updates/android and /api/v1/app-updates/android/<code>/apk both return 401; an authorized app can read metadata and download exactly the published bytes.
-5. Test a real-device upgrade from the prior signed binary to the new signed binary and confirm that login and existing data survive. Do not mark the feature live before completing this check.
- 
-The workflow generates the manifest automatically. It does not move secret signing credentials to the server or allow anonymous downloads. The release operator must securely mirror each tested release to the server; automate that upload separately with a least-privilege deployment channel if desired.
+## Release and publication
+
+- Main creates private native artifacts only. An explicit stable version tag triggers the version-release workflow, which verifies exact-commit CI and Android/iOS artifacts and publishes the GitHub Release.
+- After that workflow succeeds, **Publish Android in-app update** runs on the default main branch. It verifies the stable tag, successful exact-tag release run, latest published official release, and that APK, manifest, checksum and signer metadata match the immutable verified workflow artifact. It publishes only those two verified update files to Azure, using the existing main-only deployment environment and protected short-lived artifact token. No new signing keys, GitHub release, tag, or public download endpoint are created.
+- For a retry or backfill, dispatch `android-update.yml` on main with `release_tag=vX.Y.Z`. The selected release must still be the latest official stable release and its verified Actions artifact must be available; do not substitute files from another commit.
+- The server publisher checks hashes and metadata before creating an immutable version directory and atomically replacing the latest pointer. Exact retries are idempotent; lower versionCode or changed bytes for a published code are refused. Backend remains read-only; no service restart or database change is required. CI checks service read permissions, health, and anonymous manifest/download HTTP 401.
+- Existing installed signed apps can discover the published build through the settings updater. Verify an actual signed-in older Android app can discover, download and install the update; this device-level test remains distinct from CI checks.
+
+The owner can run `sudo scripts/publish-android-update.sh <verified-release-directory>` on the server only after verifying the APK against the official CI release (manual recovery). Never expose signing keys or authenticate update downloads anonymously.

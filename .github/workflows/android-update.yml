@@ -1,0 +1,146 @@
+name: Publish Android in-app update
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/android-update.yml'
+      - 'scripts/prepare-android-update.py'
+      - 'scripts/publish-android-update.sh'
+      - 'scripts/test-android-update.py'
+      - 'scripts/prepare-version-release.py'
+  workflow_run:
+    workflows: ["Version release (private)"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing latest official version tag (e.g. v0.1.19)"
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: |
+          bash -n scripts/publish-android-update.sh
+          python3 scripts/test-android-update.py
+  prepare:
+    needs: test
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      code: ${{ steps.release.outputs.code }}
+      tag: ${{ steps.release.outputs.tag }}
+      apk_sha: ${{ steps.release.outputs.apk_sha }}
+      manifest_sha: ${{ steps.release.outputs.manifest_sha }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - id: release
+        name: Verify official release and exact artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.event.workflow_run.head_branch }}
+          RELEASE_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          set -euo pipefail
+          args=(--repo "$GITHUB_REPOSITORY" --tag "$RELEASE_TAG" --output update-assets)
+          if [[ -n "$RELEASE_RUN_ID" ]]; then args+=(--run-id "$RELEASE_RUN_ID"); fi
+          python3 scripts/prepare-android-update.py "${args[@]}" > verified-update.json
+          jq -r 'to_entries[] | "\(.key)=\(.value)"' verified-update.json >> "$GITHUB_OUTPUT"
+      - id: artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-android-update
+          path: update-assets/
+          if-no-files-found: error
+          retention-days: 7
+  publish:
+    needs: prepare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: nummivio-backend-production
+      queue: max
+    environment: backend-production
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Confirm release still latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$VERSION_TAG"
+      - uses: azure/login@a457da9ea143d694b1b9c7c869ebb04ebe844ef5 # v2.3.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Publish verified APK and manifest privately on Azure
+        env:
+          ARTIFACT_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.prepare.outputs.artifact_id }}
+          APK_SHA: ${{ needs.prepare.outputs.apk_sha }}
+          MANIFEST_SHA: ${{ needs.prepare.outputs.manifest_sha }}
+          VERSION_CODE: ${{ needs.prepare.outputs.code }}
+          VERSION_TAG: ${{ needs.prepare.outputs.tag }}
+          VM_ID: ${{ vars.BACKEND_AZURE_VM_ID }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VM_ID" =~ ^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([A-Za-z0-9._()-]+)/providers/Microsoft\.Compute/virtualMachines/([A-Za-z0-9._-]+)$ ]]; then
+            echo "Set BACKEND_AZURE_VM_ID to the full production VM resource ID." >&2
+            exit 1
+          fi
+          subscription="${BASH_REMATCH[1]}"
+          resource_group="${BASH_REMATCH[2]}"
+          vm_name="${BASH_REMATCH[3]}"
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$APK_SHA" =~ ^[a-f0-9]{64}$ &&
+             "$MANIFEST_SHA" =~ ^[a-f0-9]{64}$ && "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ &&
+             "$VERSION_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          target=(--subscription "$subscription" --resource-group "$resource_group" --vm-name "$vm_name"
+            --name nummivio-android-update)
+          location="$(az vm show --ids "$VM_ID" --query location --output tsv)"
+          az vm run-command create "${target[@]}" --location "$location" \
+            --script "$(cat scripts/publish-android-update.sh)" --async-execution false --timeout-in-seconds 600 \
+            --parameters "REPOSITORY=$GITHUB_REPOSITORY" "ARTIFACT_ID=$ARTIFACT_ID" \
+              "APK_SHA=$APK_SHA" "MANIFEST_SHA=$MANIFEST_SHA" "VERSION_CODE=$VERSION_CODE" "VERSION_TAG=$VERSION_TAG" \
+            --protected-parameters "ARTIFACT_TOKEN=$ARTIFACT_TOKEN" --only-show-errors --output none
+          result="$(az vm run-command show "${target[@]}" --instance-view --query instanceView --output json)"
+          if ! jq -e --arg marker "Android update verified: $VERSION_CODE" \
+            '.executionState == "Succeeded" and .exitCode == 0 and ((.output // "") | split("\n") | index($marker) != null)' \
+            >/dev/null <<< "$result"; then
+            jq -r '.output, .error' <<< "$result" >&2
+            exit 1
+          fi
+          echo "Android update verified: $VERSION_CODE"
+      - name: Verify production health and protected update endpoints
+        env:
+          VERSION_CODE: ${{ needs.prepare.outputs.code }}
+        run: |
+          set -euo pipefail
+          origin=https://nummivio-api.eastasia.cloudapp.azure.com
+          curl -q -fsS --max-time 10 "$origin/healthz" | jq -e '.status == "UP"'
+          for route in /api/v1/app-updates/android "/api/v1/app-updates/android/$VERSION_CODE/apk"; do
+            test "$(curl -q -sS --max-time 10 -o /dev/null -w '%{http_code}' "$origin$route")" = 401
+          done

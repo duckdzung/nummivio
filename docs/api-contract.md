@@ -30,3 +30,16 @@ Base path `/api/v1`. JSON camelCase, UUID strings, money as integer VND minor un
 ## Reports
 - GET `/reports/summary?from=&to=` -> `{income,expense,net,balance,byCategory:[{categoryId,amount}],byParentCategory:[{categoryId,amount}],byDay:[{date,income,expense}],byWallet:[{walletId,income,expense,balance}]}`; byCategory is the direct posting breakdown; byParentCategory rolls each expense into exactly one top-level root or standalone category. Do not add the two projections together. Totals exclude transfer/adjustment. balance is present-day total; day bars only use real data.
 - Export and import CSV handled by mobile via transaction list and idempotent create; no partial silent import, show per-row errors. JSON backup: GET `/backup` returns versioned owner-scoped data; POST `/backup/restore` accepts that snapshot and atomically replaces only the authenticated account’s financial records. The client must show preview and explicit confirmation before restoring; account profile and credentials are not included.
+
+### Persistent monthly budgets
+
+A monthly plan has a stable ID and effective-dated definitions; browsing later months never inserts a monthly row. Existing `/budgets` remains the one-month API for old clients. New clients display its records alongside the plan records.
+
+- `GET /budget-plans?month=YYYY-MM`: active recurring plans for the requested month, each with `id`, `planId`, `kind:"MONTHLY"`, name, icon, categoryIds, limit, spent, planned and remaining. A future-dated expense in the selected period contributes to spent and planned; wallet arithmetic is unchanged.
+- `POST /budget-plans`: month (effective start), name, icon, limit and categoryIds. Future months inherit the rule until a new base term or stop.
+- `PATCH /budget-plans/{id}/periods/{month}`: same editable fields (omitted fields preserve current values) plus required `apply:"MONTH"|"FUTURE"`. MONTH creates/replaces an exception for this month only; FUTURE applies immediately in this month and onward until an explicitly scheduled later revision. Future exceptions remain independent. Earlier months never change.
+- `DELETE /budget-plans/{id}/periods/{month}?apply=MONTH|FUTURE`: skip this month or explicitly end the plan from this month, including future terms. Neither operation deletes transactions.
+- `POST /budget-plans/from-budget/{id}`: explicitly convert a one-month limit to a monthly plan starting in its original month; the request can update name, icon, limit and categoryIds. Existing legacy budgets are never converted automatically. Conversion is transactional.
+- A category cannot have two exact allocation scopes active for the same month (including future intervals). Parent/child overlaps between different budgets remain possible and must not be double-counted in aggregate. All changes are owner-scoped. No rollover by default.
+
+Old clients reading only `/budgets` see one-month records, not new recurring plans; upgrading the client is required to view/edit persistent plans. The API rejects overlapping writes from any client rather than silently double-counting.

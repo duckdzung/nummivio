@@ -571,4 +571,84 @@ class FeatureIntegrationTest {
             }
         }
     }
+
+    @Test void persistentLimitsApplyImmediatelyAndKeepExplicitPeriods(){
+        String me=account(),other=account(),cat=category(me,"Future food","EXPENSE"),w=wallet(me,"Cash",10000);
+        YearMonth jan=YearMonth.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).plusMonths(1),feb=jan.plusMonths(1),mar=jan.plusMonths(2),apr=jan.plusMonths(3),may=jan.plusMonths(4);
+        var plan=post(me,"budget-plans",Map.of("month",jan.toString(),"limit",1000,"name","Every month","icon","food","categoryIds",List.of(cat)));
+        String id=plan.get("id").toString();
+        assertThat(plan.get("kind")).isEqualTo("MONTHLY");
+        assertThat(rows(me,"budgets?month="+jan)).isEmpty();
+        assertThat(rows(me,"budget-plans?month="+jan.minusMonths(1))).isEmpty();
+        assertThat(rows(me,"budget-plans?month="+jan.plusYears(3))).hasSize(1).allMatch(x->x.get("id").equals(id)&&number(x,"limit")==1000);
+        post(me,"transactions",line(w,cat,200,feb.atDay(8).toString(),"Future"));
+        var future=rows(me,"budget-plans?month="+feb).getFirst();
+        assertThat(number(future,"spent")).isEqualTo(200);assertThat(number(future,"planned")).isEqualTo(200);
+        assertThat(number(future,"remaining")).isEqualTo(800);
+        assertThat(number(rows(me,"budget-plans?month="+jan).getFirst(),"spent")).isZero();
+        var febEdit=patch(me,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","MONTH","limit",1500));
+        assertThat(number(febEdit,"remaining")).isEqualTo(1300);
+        assertThat(number(rows(me,"budget-plans?month="+mar).getFirst(),"limit")).isEqualTo(1000);
+        patch(me,"budget-plans/"+id+"/periods/"+apr,Map.of("apply","MONTH","limit",2500));
+        patch(me,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","FUTURE","limit",2000));
+        assertThat(number(rows(me,"budget-plans?month="+jan).getFirst(),"limit")).isEqualTo(1000);
+        assertThat(number(rows(me,"budget-plans?month="+feb).getFirst(),"limit")).isEqualTo(2000);
+        assertThat(number(rows(me,"budget-plans?month="+mar).getFirst(),"limit")).isEqualTo(2000);
+        assertThat(number(rows(me,"budget-plans?month="+apr).getFirst(),"limit")).isEqualTo(2500);
+        assertThat(number(rows(me,"budget-plans?month="+may).getFirst(),"limit")).isEqualTo(2000);
+        status(other,HttpMethod.PATCH,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","MONTH","limit",5),HttpStatus.NOT_FOUND);
+        assertThat(rows(other,"budget-plans?month="+feb)).isEmpty();
+        assertThat(context.getBean(org.springframework.jdbc.core.JdbcTemplate.class).queryForObject(
+          "select count(*) from budget_plan_terms where plan_id=?",Integer.class,UUID.fromString(id))).isEqualTo(3);
+    }
+
+    @Test void persistentConflictsAndStopsAreAtomicAcrossLegacyBudgets(){
+        String me=account(),cat=category(me,"Travel","EXPENSE");
+        YearMonth jan=YearMonth.now().plusMonths(1),feb=jan.plusMonths(1),mar=jan.plusMonths(2),apr=jan.plusMonths(3);
+        var legacy=post(me,"budgets",Map.of("month",mar.toString(),"limit",1000,"name","Travel","icon","travel","categoryIds",List.of(cat)));
+        var params=Map.of("month",jan.toString(),"limit",1000,"name","Forever","icon","travel","categoryIds",List.of(cat));
+        status(me,HttpMethod.POST,"budget-plans",params,HttpStatus.CONFLICT);
+        assertThat(rows(me,"budget-plans?month="+jan)).isEmpty();
+        assertThat(rows(me,"budgets?month="+mar)).hasSize(1);
+        status(me,HttpMethod.DELETE,"budgets/"+legacy.get("id"),null,HttpStatus.NO_CONTENT);
+        var plan=post(me,"budget-plans",params);String id=plan.get("id").toString();
+        status(me,HttpMethod.POST,"budgets",Map.of("month",apr.toString(),"limit",1000,"categoryIds",List.of(cat)),HttpStatus.CONFLICT);
+        assertThat(rows(me,"budgets?month="+apr)).isEmpty();
+        status(me,HttpMethod.POST,"budget-plans",params,HttpStatus.CONFLICT);
+        status(me,HttpMethod.DELETE,"budget-plans/"+id+"/periods/"+feb+"?apply=MONTH",null,HttpStatus.NO_CONTENT);
+        assertThat(rows(me,"budget-plans?month="+feb)).isEmpty();
+        assertThat(rows(me,"budget-plans?month="+mar)).hasSize(1);
+        post(me,"budgets",Map.of("month",feb.toString(),"limit",2000,"categoryIds",List.of(cat)));
+        status(me,HttpMethod.PATCH,"budget-plans/"+id+"/periods/"+jan,Map.of("apply","FUTURE","limit",1500),HttpStatus.OK);
+        assertThat(rows(me,"budget-plans?month="+feb)).isEmpty();
+        status(me,HttpMethod.DELETE,"budget-plans/"+id+"/periods/"+mar+"?apply=FUTURE",null,HttpStatus.NO_CONTENT);
+        assertThat(rows(me,"budget-plans?month="+jan)).hasSize(1);
+        assertThat(rows(me,"budget-plans?month="+apr)).isEmpty();
+        post(me,"budgets",Map.of("month",apr.toString(),"limit",1000,"categoryIds",List.of(cat)));
+    }
+
+    @Test void explicitPromotionAndBackupRetainPersistentBudgetHistory(){
+        String me=account(),cat=category(me,"Family","EXPENSE");
+        YearMonth jan=YearMonth.now().plusMonths(1),feb=jan.plusMonths(1),mar=jan.plusMonths(2);
+        var legacy=post(me,"budgets",Map.of("month",jan.toString(),"limit",3000,"categoryIds",List.of(cat)));
+        var plan=post(me,"budget-plans/from-budget/"+legacy.get("id"),Map.of("name","Family plan","icon","family"));
+        String id=plan.get("id").toString();
+        assertThat(number(plan,"limit")).isEqualTo(3000);
+        assertThat(rows(me,"budgets?month="+jan)).isEmpty();
+        patch(me,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","MONTH","limit",5000));
+        var snapshot=exchange(me,HttpMethod.GET,"backup",null,com.fasterxml.jackson.databind.node.ObjectNode.class).getBody();
+        assertThat(snapshot.path("budgetPlans").size()).isOne();
+        assertThat(snapshot.path("budgetPlanTerms").size()).isEqualTo(2);
+        var invalid=snapshot.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode)invalid.path("budgetPlanTerms").get(0)).put("planId",UUID.randomUUID().toString());
+        status(me,HttpMethod.POST,"backup/restore",invalid,HttpStatus.BAD_REQUEST);
+        assertThat(rows(me,"budget-plans?month="+feb)).hasSize(1);
+        status(me,HttpMethod.POST,"backup/restore",snapshot,HttpStatus.NO_CONTENT);
+        var restored=rows(me,"budget-plans?month="+feb).getFirst();
+        assertThat(restored.get("id")).isNotEqualTo(id);
+        assertThat(restored.get("name")).isEqualTo("Family plan");
+        assertThat(restored.get("icon")).isEqualTo("family");
+        assertThat(number(restored,"limit")).isEqualTo(5000);
+        assertThat(number(rows(me,"budget-plans?month="+mar).getFirst(),"limit")).isEqualTo(3000);
+    }
 }

@@ -10,6 +10,7 @@ function load(name,deps={}){
  const mod={exports:{}};new Function("module","exports","require","fetch",outputText)(mod,mod.exports,k=>deps[k],fetch);return mod.exports;
 }
 const config=load("releaseConfig");
+const {listBudgetPeriods,saveBudgetPeriod,removeBudgetPeriod}=load("budgetPlanClient");
 const fixture=(memory=new Map())=>{
  const native={getItemAsync:async k=>memory.get(k)||null,setItemAsync:async(k,v)=>memory.set(k,v),deleteItemAsync:async k=>memory.delete(k)};
   const {ApiClient}=load("api",{"./sessionStore":native,"./releaseConfig":config});
@@ -55,9 +56,25 @@ const iso=d=>d.toISOString().slice(0,10);
  assert.equal(report.income,20000);assert.equal(report.expense,20000);
  await other.auth("register",{...registration,email:crypto.randomUUID()+"@example.invalid",inviteCode:invite});
  await assert.rejects(other.get("/transactions/"+saved.id));
+ const nextDate=new Date(Date.UTC(Number(today.slice(0,4)),Number(today.slice(5,7)),1));
+ const next=iso(nextDate).slice(0,7),later=iso(new Date(Date.UTC(nextDate.getUTCFullYear(),nextDate.getUTCMonth()+1,1))).slice(0,7);
+ const seriesDraft={month:next,name:"Fixture persistent",icon:"family",categoryIds:[c2.id],limit:30000};
+ const series=await saveBudgetPeriod(api,seriesDraft,"MONTHLY");
+ assert.equal(series.kind,"MONTHLY");assert.equal(series.limit,30000);
+ const inherited=(await listBudgetPeriods(api,later)).find(x=>x.planId===series.id);assert.equal(inherited.limit,30000);
+ const edited=await saveBudgetPeriod(api,{...seriesDraft,limit:45000},"MONTHLY",series,"MONTH");
+ assert.equal(edited.limit,45000);
+ assert.equal((await listBudgetPeriods(api,later)).find(x=>x.planId===series.id).limit,30000);
+ assert.deepEqual(await listBudgetPeriods(other,next),[]);
  const backup=await api.get("/backup");assert(backup.transactions.length>=5);assert.equal(backup.budgets[0].name,"Fixture renamed");assert.equal(backup.budgets[0].icon,"gift");
  await api.post("/backup/restore",backup);
  const roundTrip=(await api.get("/budgets?month="+today.slice(0,7)))[0];assert.equal(roundTrip.name,"Fixture renamed");assert.equal(roundTrip.icon,"gift");assert.equal(roundTrip.spent,budget.spent);
+ const persisted=(await listBudgetPeriods(api,next)).find(x=>x.kind==="MONTHLY");assert.equal(persisted.name,"Fixture persistent");
+ assert.equal(persisted.limit,45000);
+ assert.equal((await listBudgetPeriods(api,later)).find(x=>x.planId===persisted.id).limit,30000);
+ await removeBudgetPeriod(api,{...persisted,month:later},"MONTH");
+ assert.equal((await listBudgetPeriods(api,later)).filter(x=>x.planId===persisted.id).length,0);
+
  assert.equal((await api.get("/wallets")).reduce((n,w)=>n+w.balance,0),150000);
  const restored=fixture(a.memory).api;await restored.boot();assert.equal((await restored.get("/me")).id,account.id);
  await restored.logout();assert.equal(restored.session,null);

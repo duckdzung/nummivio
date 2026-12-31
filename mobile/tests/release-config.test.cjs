@@ -27,3 +27,16 @@ test("update manifest rejects malformed, excessive and non-integral release meta
  assert.equal(validUpdate(valid),true);
  for(const value of [null,{}, {available:false}, {...valid,versionCode:1.5},{...valid,versionCode:0},{...valid,versionCode:2100000001},{...valid,size:100000001},{...valid,size:0},{...valid,sha256:"not-a-sha"},{...valid,versionName:"../../bad"}])assert.equal(validUpdate(value),false);
 });
+
+test("update checking distinguishes current, new, unpublished and malformed manifests",()=>{
+ const {classifyUpdate,checkSettleDelay}=load("updateManifest");
+ const valid={available:true,versionName:"0.1.20",versionCode:100018,size:23000000,sha256:"a".repeat(64)};
+ assert.equal(classifyUpdate(valid,100017).kind,"available");
+ assert.equal(classifyUpdate(valid,100018).kind,"current");
+ assert.equal(classifyUpdate(valid,100019).kind,"current");
+ assert.equal(classifyUpdate({available:false},100017).kind,"empty");
+ assert.equal(classifyUpdate(null,100017).kind,"error");
+ assert.equal(classifyUpdate({...valid,sha256:"bad"},100017).kind,"error");
+ assert.equal(classifyUpdate(valid,NaN).kind,"error");
+ assert.equal(checkSettleDelay(0),300);assert.equal(checkSettleDelay(100),200);assert.equal(checkSettleDelay(300),0);assert.equal(checkSettleDelay(2000),0);
+});

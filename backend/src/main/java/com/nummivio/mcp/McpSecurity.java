@@ -70,6 +70,7 @@ class McpSecurity {
   static final String LOGIN = "/mcp/login";
   static final String CONSENT = "/mcp/consent";
   static final String CONNECTIONS = "/mcp/connections";
+  static final String BROWSER_POLICY = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 
   record Site(String origin) {
     Site {
@@ -179,7 +180,7 @@ class McpSecurity {
         .csrf(csrf -> csrf.csrfTokenRepository(csrfTokens))
         .exceptionHandling(errors -> errors.authenticationEntryPoint(new LoginUrlAuthenticationEntryPoint(site.origin() + LOGIN)))
         .headers(headers -> headers
-            .contentSecurityPolicy(c -> c.policyDirectives("default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"))
+            .contentSecurityPolicy(c -> c.policyDirectives(BROWSER_POLICY))
             .referrerPolicy(p -> p.policy(org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter.ReferrerPolicy.NO_REFERRER)))
         .formLogin(login -> login.loginPage(LOGIN).loginProcessingUrl(LOGIN)
             .authenticationDetailsSource(request -> request).successHandler(loginSuccess)

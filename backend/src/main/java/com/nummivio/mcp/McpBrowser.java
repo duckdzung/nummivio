@@ -3,16 +3,19 @@ package com.nummivio.mcp;
 import static com.nummivio.mcp.McpSecurity.*;
 import static org.springframework.web.util.HtmlUtils.htmlEscape;
 
+import java.net.URI;
 import java.security.Principal;
 import java.util.Set;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -47,7 +50,7 @@ class McpBrowser {
   }
 
   @GetMapping(path = CONSENT, produces = MediaType.TEXT_HTML_VALUE)
-  String consent(Principal user, CsrfToken csrf, @RequestParam("client_id") String clientId,
+  ResponseEntity<String> consent(Principal user, CsrfToken csrf, @RequestParam("client_id") String clientId,
       @RequestParam String state) {
     requireCurrent(user);
     var pending = state.length() > 500 ? null : authorizations.findByToken(state, new OAuth2TokenType("state"));
@@ -57,6 +60,10 @@ class McpBrowser {
     if (client == null || !client.getClientId().equals(clientId))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     var request = (OAuth2AuthorizationRequest) pending.getAttribute(OAuth2AuthorizationRequest.class.getName());
+    var redirect = request.getRedirectUri();
+    var callback = URI.create(StringUtils.hasText(redirect) ? redirect : client.getRedirectUris().iterator().next());
+    // Chromium applies form-action to the redirect from the consent submission.
+    var policy = BROWSER_POLICY + " " + callback.getScheme() + "://" + callback.getRawAuthority();
     Set<String> scopes = request.getScopes();
     var name = htmlEscape(client.getClientName());
     var publisher = htmlEscape(client.getClientId());
@@ -66,11 +73,11 @@ class McpBrowser {
         ? "<p><label><input type=\"checkbox\" name=\"scope\" value=\"" + McpClients.WRITE
             + "\"> Also allow changes to financial data and account settings.</label></p>" : "";
     var fields = csrf(csrf) + hidden("client_id", clientId) + hidden("state", state);
-    return page("Connect " + name, """
+    return ResponseEntity.ok().header("Content-Security-Policy", policy).body(page("Connect " + name, """
         <p>Client ID: <code>%s</code></p>
         <form method="post" action="/oauth2/authorize">%s%s%s<button>Connect</button></form>
         <form method="post" action="/oauth2/authorize">%s<button>Deny</button></form>
-        """.formatted(publisher, fields, read, write, fields));
+        """.formatted(publisher, fields, read, write, fields)));
   }
 
   @GetMapping(path = CONNECTIONS, produces = MediaType.TEXT_HTML_VALUE)

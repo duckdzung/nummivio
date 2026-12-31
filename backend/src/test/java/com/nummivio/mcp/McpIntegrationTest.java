@@ -188,14 +188,21 @@ class McpIntegrationTest {
     var start = send(browser, request("/oauth2/authorize?" + encode(params)).GET());
     assertThat(location(start)).contains("/mcp/login");
     var page = send(browser, request("/mcp/login").GET());
+    assertThat(page.headers().firstValue("Content-Security-Policy"))
+        .hasValueSatisfying(policy -> assertThat(policy).endsWith("form-action 'self'"));
     var login = send(browser, form("/mcp/login",
         Map.of("username", email, "password", PASSWORD, "_csrf", hidden(page.body(), "_csrf"))));
     assertThat(location(login)).startsWith("/oauth2/authorize");
     var consent = send(browser, request(location(login)).GET());
     assertThat(location(consent)).contains("/mcp/consent");
-    var approval = send(browser, request(location(consent)).GET());
+    var approval = send(browser, request(location(consent)
+        + "&redirect_uri=https%3A%2F%2Fexample.invalid%2Fcallback").GET());
     assertThat(approval.statusCode()).as(approval.body()).isEqualTo(200);
     assertThat(approval.body()).contains("E2E client", "Also allow changes");
+    assertThat(approval.headers().firstValue("Content-Security-Policy"))
+        .hasValueSatisfying(policy -> assertThat(policy)
+            .endsWith("form-action 'self' http://" + URI.create(CALLBACK).getAuthority())
+            .doesNotContain("example.invalid"));
 
     var form = new LinkedHashMap<String, String>();
     form.put("client_id", CLIENT);

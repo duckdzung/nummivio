@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nummivio",
     "slug": "nummivio",
-    "version": "0.1.19",
+    "version": "0.1.20",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": [
@@ -27,7 +27,7 @@
           "backgroundColor": "#10110F"
         }
       },
-      "buildNumber": "17"
+      "buildNumber": "18"
     },
     "android": {
       "package": "app.nummivio.mobile",
@@ -46,7 +46,7 @@
           "backgroundColor": "#10110F"
         }
       },
-      "versionCode": 18,
+      "versionCode": 19,
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
         "android.permission.READ_EXTERNAL_STORAGE",

@@ -18,8 +18,8 @@ function compact(n:number){
   const short=(v:number)=>String(Number(v.toFixed(v<10?1:0))).replace(".",",");
   return n>=999.5e6?short(n/1e9)+"tỷ":n>=999.5e3?short(n/1e6)+"tr":n>=1e3?short(n/1e3)+"k":String(n);
 }
-export type GridProps=Bounds & {month:string;selected:string;onSelect:(date:string)=>void;onMonthChange:(month:string)=>void;dailyAmounts?:Record<string,number>;activeDays?:ReadonlySet<string>;showHeader?:boolean;choosing?:boolean;onChoosingChange?:(value:boolean)=>void};
-export function CalendarGrid({month,selected,onSelect,onMonthChange,dailyAmounts,activeDays,min,max,showHeader=true,choosing:controlledChoosing,onChoosingChange}:GridProps){
+export type GridProps=Bounds & {month:string;selected:string;onSelect:(date:string)=>void;onMonthChange:(month:string)=>void;dailyAmounts?:Record<string,number>;activeDays?:ReadonlySet<string>;plannedDays?:ReadonlySet<string>;showHeader?:boolean;choosing?:boolean;onChoosingChange?:(value:boolean)=>void};
+export function CalendarGrid({month,selected,onSelect,onMonthChange,dailyAmounts,activeDays,plannedDays,min,max,showHeader=true,choosing:controlledChoosing,onChoosingChange}:GridProps){
   const c=useTheme(),{fontScale,width}=useWindowDimensions(),today=isoLocal(), first=atNoon(month+"-01"), firstSlot=(first.getDay()+6)%7;
   const days=new Date(first.getFullYear(),first.getMonth()+1,0,12).getDate();
   const prev=shiftMonth(month,-1),next=shiftMonth(month,1),prevDisabled=!!min&&prev<min.slice(0,7),nextDisabled=!!max&&next>max.slice(0,7);
@@ -40,11 +40,11 @@ export function CalendarGrid({month,selected,onSelect,onMonthChange,dailyAmounts
           const n=week*7+i-firstSlot+1;
           if(n<=0||n>days){const adjacent=relativeDay(n-1,first);return <View key={i} accessible={false} style={{flex:1,minHeight:dailyAmounts?52:48,alignItems:"center",justifyContent:"center",opacity:.34}}><Words muted size={font.label}>{Number(adjacent.slice(-2))}</Words></View>;}
           const date=month+"-"+String(n).padStart(2,"0"), picked=selected===date, amt=dailyAmounts?.[date]||0, disabled=!ok(date,{min,max}), isToday=date===today;
-          return <Pressable key={i} accessibilityRole="button" accessibilityLabel={[dayDisplay(date,true),dailyAmounts&&amt>0?"chi "+money(amt):"",activeDays?.has(date)?"Có giao dịch":""].filter(Boolean).join(", ")} accessibilityState={{selected:picked,disabled}} disabled={disabled} onPress={()=>onSelect(date)} style={({pressed})=>({flex:1,minHeight:dailyAmounts?Math.max(52,36*fontScale):Math.max(48,27*fontScale),alignItems:"center",justifyContent:"center",opacity:disabled?.3:pressed?.6:1,paddingVertical:2})}>
+          return <Pressable key={i} accessibilityRole="button" accessibilityLabel={[dayDisplay(date,true),dailyAmounts&&amt>0?"chi "+money(amt):"",plannedDays?.has(date)?"Có giao dịch dự kiến":"",activeDays?.has(date)?"Có giao dịch":""].filter(Boolean).join(", ")} accessibilityState={{selected:picked,disabled}} disabled={disabled} onPress={()=>onSelect(date)} style={({pressed})=>({flex:1,minHeight:dailyAmounts?Math.max(52,36*fontScale):Math.max(48,27*fontScale),alignItems:"center",justifyContent:"center",opacity:disabled?.3:pressed?.6:1,paddingVertical:2})}>
             <View style={{minWidth:Math.min(38,29*fontScale),minHeight:Math.min(38,30*fontScale),paddingHorizontal:4,paddingVertical:4,borderWidth:isToday?1.3:0,borderColor:c.ink,backgroundColor:picked?c.highlight:"transparent",borderRadius:radius.full,justifyContent:"center",alignItems:"center"}}>
               <Text style={{color:c.ink,fontSize:font.body,fontWeight:picked||isToday?"700":"400"}}>{n}</Text>
             </View>
-            {dailyAmounts&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.9} maxFontSizeMultiplier={1.3} style={{fontSize:font.caption,color:c.muted,fontVariant:["tabular-nums"],maxWidth:"100%"}}>{amt>0?compact(amt):activeDays?.has(date)?"•":" "}</Text>}
+            {dailyAmounts&&<Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.9} maxFontSizeMultiplier={1.3} style={{fontSize:font.caption,color:plannedDays?.has(date)?c.warning:c.muted,fontVariant:["tabular-nums"],maxWidth:"100%"}}>{amt>0?(plannedDays?.has(date)?"~":"")+compact(amt):activeDays?.has(date)?"•":" "}</Text>}
           </Pressable>;
         })}</View>)}
       </View>

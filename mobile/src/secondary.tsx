@@ -106,7 +106,7 @@ export function Big({children,danger=false}:{children:React.ReactNode;danger?:bo
 export function Action({label,go,icon,tone="plain",disabled=false,busy=false}:{label:string;go:()=>void;icon?:IconName;tone?:"plain"|"primary"|"danger";disabled?:boolean;busy?:boolean}){
   const c=useTheme(), fg=tone==="primary"?c.bg:tone==="danger"?c.danger:c.ink;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{disabled:disabled||busy,busy}} disabled={disabled||busy} onPress={go}
-    style={({pressed})=>({flexDirection:"row",alignItems:"center",justifyContent:tone==="primary"?"center":"flex-start",gap:space.sm,minHeight:48,paddingVertical:8,paddingHorizontal:tone==="primary"?16:2,borderRadius:tone==="primary"?12:0,backgroundColor:tone==="primary"?c.ink:"transparent",opacity:busy?1:disabled?.46:pressed?.66:1})}>
+    style={({pressed})=>({flexDirection:"row",alignItems:"center",justifyContent:tone==="primary"?"center":"flex-start",gap:space.sm,minHeight:48,paddingVertical:8,paddingHorizontal:tone==="primary"?16:2,borderRadius:tone==="primary"?12:0,backgroundColor:tone==="primary"?c.action:"transparent",opacity:busy?1:disabled?.46:pressed?.66:1})}>
     {(icon||busy)&&<View style={{width:19,height:19,justifyContent:"center",alignItems:"center"}}>{busy?<ActivityIndicator color={fg} size="small"/>:icon&&<Icon name={icon} size={19} color={fg}/>}</View>}<Text style={{color:fg,fontWeight:"600",fontSize:tone==="primary"?14:16,flexShrink:1,textAlign:tone==="primary"?"center":"left"}}>{label}</Text>
   </Pressable>;
 }
@@ -145,9 +145,10 @@ export function Empty({title,body,art}:{title:string;body?:string;art?:Illustrat
     {!!body&&<Text style={{fontSize:font.small,color:c.muted,textAlign:art?"center":"left"}}>{body}</Text>}
   </View>
 }
-export function Progress({value,max,label,danger=false}:{value:number;max:number;label:string;danger?:boolean}){
+export function Progress({value,max,label,danger=false,warning=false,success=false}:{value:number;max:number;label:string;danger?:boolean;warning?:boolean;success?:boolean}){
   const c=useTheme(),pct=max>0?Math.max(0,Math.min(100,100*value/max)):0;
-  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:radius.full,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:danger?c.danger:c.ink,borderRadius:radius.full}}/></View>
+  const color=danger?c.danger:warning?c.warning:success?c.income:c.action;
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:radius.full,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:color,borderRadius:radius.full}}/></View>
 }
 export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,controls}:{title:string;controls?:React.ReactNode;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
   const c=useTheme(),gutter=useGutter();

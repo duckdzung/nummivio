@@ -19,7 +19,7 @@ export function useMoneyCalculator(digits:string,D:(n:string)=>void,replace:Reac
  }
  return {key,finish,clear,reset,error,pending:tokens.length>0,expression:tokens.length?tokens.join(" ")+(fresh?"":" "+digits):""};
 }
-export function MoneyPad({digits,onKey,onPreset,onClear,onDone,disabled=false,doneLabel="Thu bàn phím số"}:{digits:string;onKey:(key:string)=>void;onPreset?:(value:number)=>void;onClear:()=>void;onDone:()=>void;disabled?:boolean;doneLabel?:string}){
+export function MoneyPad({digits,onKey,onPreset,onClear,onDone,disabled=false,doneLabel="Thu bàn phím số",doneText="Xong"}:{digits:string;onKey:(key:string)=>void;onPreset?:(value:number)=>void;onClear:()=>void;onDone:()=>void;disabled?:boolean;doneLabel?:string;doneText?:string}){
  const c=useTheme(),{fontScale}=useWindowDimensions(),pad=useRef<View>(null),typed=useRef(false);
  // On web the physical keyboard drives the pad. Enter confirms after typing, unless Tab moved to another control.
  useWebKeys(!disabled,e=>{
@@ -32,7 +32,7 @@ export function MoneyPad({digits,onKey,onPreset,onClear,onDone,disabled=false,do
   e.preventDefault();e.stopPropagation();
  });
  return <View ref={pad} pointerEvents={disabled?"none":"auto"} style={{backgroundColor:c.surface,padding:7,borderTopLeftRadius:radius.group,borderTopRightRadius:radius.group,gap:space.xs}}>
- { [["C","÷","×","del"],["7","8","9","−"],["4","5","6","+"],["1","2","3","="],["000","0","00","Xong"]].map((row,i)=><View key={i} style={{flexDirection:"row",gap:space.xs}}>{row.map((k,j)=>{const op=i===0||j===3;return <Pressable key={k} accessibilityRole="button" accessibilityLabel={k==="del"?"Xóa một chữ số":k==="C"?"Xóa toàn bộ số tiền":k==="Xong"?doneLabel:k} disabled={disabled} onPress={()=>k==="Xong"?onDone():k==="C"?onClear():onKey(k)} style={({pressed})=>({flex:1,minHeight:Math.max(48,32*fontScale),alignItems:"center",justifyContent:"center",borderRadius:radius.control,backgroundColor:pressed||k==="Xong"?c.highlight:op?c.palette.soft:c.bg})}>{k==="del"?<Icon name="backspace" size={23}/>:<Text style={{color:k==="C"?c.danger:c.ink,fontSize:k==="Xong"?font.label:font.title,fontWeight:k==="Xong"?"600":"500",fontVariant:["tabular-nums"]}}>{k}</Text>}</Pressable>})}</View>)}
+ { [["C","÷","×","del"],["7","8","9","−"],["4","5","6","+"],["1","2","3","="],["000","0","00","Xong"]].map((row,i)=><View key={i} style={{flexDirection:"row",gap:space.xs}}>{row.map((k,j)=>{const op=i===0||j===3;return <Pressable key={k} accessibilityRole="button" accessibilityLabel={k==="del"?"Xóa một chữ số":k==="C"?"Xóa toàn bộ số tiền":k==="Xong"?doneLabel:k} disabled={disabled} onPress={()=>k==="Xong"?onDone():k==="C"?onClear():onKey(k)} style={({pressed})=>({flex:1,minHeight:Math.max(48,32*fontScale),alignItems:"center",justifyContent:"center",borderRadius:radius.control,backgroundColor:pressed||k==="Xong"?c.highlight:op?c.palette.soft:c.bg})}>{k==="del"?<Icon name="backspace" size={23}/>:<Text style={{color:k==="C"?c.danger:c.ink,fontSize:k==="Xong"?font.label:font.title,fontWeight:k==="Xong"?"600":"500",fontVariant:["tabular-nums"]}}>{k==="Xong"?doneText:k}</Text>}</Pressable>})}</View>)}
  </View>
 }
 export function MoneyField({label,value,onChange,disabled=false,allowNegative=false,onOpen,labelMode="stacked"}:{label:string;value:string;onChange:(value:string)=>void;disabled?:boolean;allowNegative?:boolean;onOpen?:()=>void;labelMode?:"stacked"|"inline"|"value"}){

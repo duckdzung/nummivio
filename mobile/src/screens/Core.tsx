@@ -268,9 +268,9 @@ function FilterChips({filters,index,onRemove,onClear}:{filters:Filters;index:Ind
 export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDateContext,onCalendarModeChange,revealTx,onRevealDone,active}:LedgerProps){
  const c=useTheme(),gutter=useGutter(),desktop=useDesktop(),today=isoLocal(),nowMonth=today.slice(0,7),{width,fontScale}=useWindowDimensions();
  // The short month keeps every ledger control on one row on the smallest phones.
- const narrow=width/fontScale<350;
+  const narrow=width/fontScale<380;
  const [month,M]=useState(nowMonth),[mode,V]=useState("list"),[day,D]=useState(today);
- const [query,Q]=useState(""),[searching,S]=useState(false),[period,SP]=useState<SearchPeriod>({kind:"all"});
+  const [query,Q]=useState(""),[searching,S]=useState(false),[period,SP]=useState<SearchPeriod>({kind:"month",value:nowMonth});
  const [filters,F]=useState<Filters>(blankFilters),[searchFilters,SF]=useState<Filters>(blankFilters);
  const [sheet,P]=useState<"month"|"filters"|"search-period"|null>(null);
  const index=useMemo(()=>makeIndex(books),[books]);
@@ -282,15 +282,15 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDat
  const visibleCalendar=!searching&&mode==="calendar";
  const filtered=useMemo(()=>sortTx(books.transactions.filter(t=>matches(t,index,{month:scopedMonth,year:scopedYear,query:searching?query:undefined,...effective}))),[books.transactions,index,scopedMonth,scopedYear,searching,query,effective]);
  const summary=useMemo(()=>filtered.reduce((n,t)=>{if(t.date>today)return n;if(t.type==="INCOME")n.income+=t.amount;else if(t.type==="EXPENSE")n.expense+=t.amount;return n;},{income:0,expense:0}),[filtered]);
- const {counts,daily}=useMemo(()=>{const counts=new Set<string>(),daily:Record<string,number>={};for(const t of filtered){counts.add(t.date);if(t.type==="EXPENSE")daily[t.date]=(daily[t.date]||0)+t.amount;}return {counts,daily};},[filtered,today]);
+  const {counts,daily,plannedDays}=useMemo(()=>{const counts=new Set<string>(),plannedDays=new Set<string>(),daily:Record<string,number>={};for(const t of filtered){counts.add(t.date);if(t.date>today)plannedDays.add(t.date);if(t.type==="EXPENSE")daily[t.date]=(daily[t.date]||0)+t.amount;}return {counts,daily,plannedDays};},[filtered,today]);
  const grouped=useMemo(()=>groupDays(visibleCalendar?filtered.filter(t=>t.date===day):filtered,effective.wallet||undefined),[filtered,day,visibleCalendar,effective.wallet]);
  const filteredCount=Object.values(effective).filter(Boolean).length;
  const resultCount=visibleCalendar?grouped.reduce((n,g)=>n+g.data.length,0):filtered.length;
  const setMonth=(m:string)=>{M(m);P(null);}; // Browsing a month never selects a transaction date.
  const switchView=()=>{if(mode==="calendar"){V("list");return;}if(month===nowMonth&&!day.startsWith(month+"-"))D(today);V("calendar");};
  const scrollOffset=useRef(0),restoreLedgerOffset=useRef<number|undefined>(undefined);
- const openSearch=()=>{restoreLedgerOffset.current=scrollOffset.current;SF(blankFilters);SP({kind:"all"});Q("");S(true);};
- const closeSearch=()=>{Keyboard.dismiss();S(false);Q("");P(null);};
+  const openSearch=()=>{restoreLedgerOffset.current=scrollOffset.current;SF(filters);SP({kind:"month",value:month});Q("");S(true);};
+  const closeSearch=()=>{Keyboard.dismiss();F(searchFilters);S(false);Q("");P(null);};
  useEffect(()=>{if(!active||sheet||(!searching&&mode!=="calendar"))return;const back=BackHandler.addEventListener("hardwareBackPress",()=>{if(searching)closeSearch();else switchView();return true;});return()=>back.remove();},[active,searching,mode,sheet,day,month]);
  // Keep root horizontal navigation out of the calendar grid and the focused search subview.
  useEffect(()=>{onCalendarModeChange?.(visibleCalendar||searching);},[visibleCalendar,searching,onCalendarModeChange]);
@@ -351,18 +351,19 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDat
    {searching&&<View style={{paddingBottom:8}}><Words size={font.small} muted>{resultCount} giao dịch</Words></View>}
    {searching&&<Rule/>}
  </View>;
+ const hasActiveWallet=books.wallets.some(w=>!w.archived);
  const sectionHeader=searching?null:<View style={{gap:space.sm,paddingTop:1}}>
-   {!visibleCalendar&&<View style={{alignItems:"center",paddingTop:6,paddingBottom:12,gap:space.xs}}>
-      <Words muted size={font.small}>Số dư tất cả ví</Words>
+   {!visibleCalendar&&hasActiveWallet&&<View style={{alignItems:"center",paddingTop:6,paddingBottom:12,gap:space.xs}}>
+      <Words muted size={font.small}>Số dư hiện tại · Tất cả ví</Words>
      <Total n={books.wallets.reduce((sum,w)=>sum+w.balance,0)} emphasis/>
    </View>}
-   {!visibleCalendar&&<FlowPair income={summary.income} expense={summary.expense}/>}
+   {!visibleCalendar&&hasActiveWallet&&<FlowPair income={summary.income} expense={summary.expense}/>}
    <Rule/>
    {filteredCount>0&&<Words size={font.small} muted>{resultCount} giao dịch</Words>}
    {clearedFilter&&<View style={{flexDirection:"row",alignItems:"center",gap:space.xs}}><Words size={font.small} muted style={{flex:1}}>Đã bỏ bộ lọc để hiện khoản vừa lưu.</Words><IconButton name="close" label="Ẩn thông báo" onPress={()=>CL(false)}/></View>}
-   {visibleCalendar&&<><Words muted size={font.small}>Chi theo ngày</Words><CalendarGrid month={month} selected={day} max={ledgerMax} dailyAmounts={daily} activeDays={counts} onSelect={D} onMonthChange={M} showHeader={false}/><Rule/>{day>today&&day.startsWith(month+"-")&&<Words muted size={font.small}>Giao dịch dự kiến</Words>}</>}
+   {visibleCalendar&&<><Words muted size={font.small}>Chi theo ngày</Words><CalendarGrid month={month} selected={day} max={ledgerMax} dailyAmounts={daily} activeDays={counts} plannedDays={plannedDays} onSelect={D} onMonthChange={M} showHeader={false}/><Rule/>{day>today&&day.startsWith(month+"-")&&<Words muted size={font.small}>Giao dịch dự kiến</Words>}</>}
  </View>;
- const noWallet=!books.wallets.some(w=>!w.archived);
+ const noWallet=!hasActiveWallet;
  const clearFilters=filteredCount>0&&<View style={{alignItems:"center"}}><Btn secondary title="Bỏ bộ lọc" onPress={()=>setEffective(blankFilters)}/></View>;
  const empty=!searching&&noWallet&&!filteredCount?<View style={{alignItems:"center"}}><StateArt name="wallet-empty" compact title="Tạo ví để bắt đầu ghi khoản" description="Mỗi khoản thu chi thuộc về một ví, ví dụ Tiền mặt."/><Btn primary title="Tạo ví" onPress={()=>onEdit({})}/></View>:searching?<><StateArt name="search-empty" compact title="Không có kết quả" description={period.kind!=="all"?"Thử đổi kỳ hoặc từ khóa.":"Thử từ khóa khác."}/>{clearFilters}</>:visibleCalendar?<Empty title={!day.startsWith(month+"-")?"Chọn một ngày trong lịch":filteredCount?"Không có kết quả":"Không có giao dịch ngày "+shortDate(day)} body={!day.startsWith(month+"-")?"Chạm ngày để xem giao dịch hoặc ghi khoản.":filteredCount?"Thử bỏ bộ lọc.":"Chọn ngày khác hoặc ghi khoản cho ngày đang xem."}/>:filteredCount?<><StateArt name="search-empty" compact title="Không có kết quả"/>{clearFilters}</>:<StateArt name="transaction-empty" compact title="Tháng này chưa có giao dịch" description={desktop?"Chọn Ghi khoản để bắt đầu.":"Chạm + để ghi khoản."}/>;
  return <View style={{flex:1}}>

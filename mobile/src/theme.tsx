@@ -10,7 +10,7 @@ function fromPalette(p: typeof light, isDark: boolean) {
     surface: p.surface,
     text: p.ink,
     ink: p.ink,
-    muted: isDark ? "#C0C1B9" : "#60615B",
+    muted: isDark ? "#C8C9C1" : "#595C55",
     border: isDark ? "#4F504B" : "#D5D8CC",
     /** Edge of an input or an icon-only control: at least 3:1 on paper and surface. */
     controlBorder: isDark ? "#75776E" : "#85887B",
@@ -19,10 +19,13 @@ function fromPalette(p: typeof light, isDark: boolean) {
     highlight: p.accent,
     dot: p.dot,
     dark: isDark,
-    positive: isDark ? "#BCD8C3" : "#3C684B",
+    action: isDark ? "#B9D9AE" : "#325D47",
+    positive: isDark ? "#89DCB8" : "#176649",
     danger: isDark ? "#FFA99D" : "#943528",
-    income: isDark ? "#BCD8C3" : "#4F765D",
-    expense: p.ink,
+    income: isDark ? "#89DCB8" : "#176649",
+    expense: isDark ? "#FFB494" : "#994B31",
+    transfer: isDark ? "#9AC8F2" : "#2E608D",
+    warning: isDark ? "#FFCA72" : "#885800",
     /** Each is at least 3:1 on paper; neighbours alternate in lightness. */
     chart: isDark
       ? ["#8FB59A", "#8A6A2E", "#8DB6C4", "#A0606F", "#B9B1DB", "#6F8560", "#D9B49C", "#4A8577"]

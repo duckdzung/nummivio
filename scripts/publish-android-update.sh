@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 [[ "$EUID" == 0 ]] || { echo "Root required." >&2; exit 1; }
-destination=/var/lib/nummivio/updates/android
+destination=/var/lib/nummivio-updates/android
 exec 9>/run/lock/nummivio-android-update.lock
 flock -w 60 9
 staging="$(mktemp -d /tmp/nummivio-android-update.XXXXXXXX)"
@@ -51,10 +51,10 @@ systemctl is-active --quiet nummivio.service
 service_user="$(systemctl show --property=User --value nummivio.service)"
 [[ -n "$service_user" && "$service_user" != root ]] || { echo "Expected unprivileged backend service." >&2; exit 1; }
 # Never follow a symlink or loosen ownership of any existing data directory.
-for dir in /var/lib/nummivio /var/lib/nummivio/updates "$destination"; do
+for dir in /var/lib/nummivio-updates "$destination"; do
   [[ ! -L "$dir" ]]
   if [[ ! -e "$dir" ]]; then install -d -m 0755 "$dir"; fi
-  [[ -d "$dir" ]]
+  [[ -d "$dir" && "$(stat -c %u "$dir")" == 0 ]]
   if runuser -u "$service_user" -- test -w "$dir"; then
     echo "Backend must not have write access to update path: $dir" >&2
     exit 1

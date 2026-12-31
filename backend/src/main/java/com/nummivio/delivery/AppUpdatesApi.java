@@ -31,7 +31,7 @@ public class AppUpdatesApi {
     private static final long MAX_CODE = 2_100_000_000L;
     private final Path directory;
 
-    public AppUpdatesApi(@Value("${app.updates.directory:/var/lib/nummivio/updates/android}") String directory) {
+    public AppUpdatesApi(@Value("${app.updates.directory:/var/lib/nummivio-updates/android}") String directory) {
         this.directory = Path.of(directory).toAbsolutePath().normalize();
     }
 

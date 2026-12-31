@@ -90,10 +90,10 @@ function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,g
     </View>
     <View style={{gap:space.sm}}>
       <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"baseline",justifyContent:"space-between",gap:space.xs}}>
-        <Text style={{color:danger?c.danger:c.ink,fontSize:font.section,fontVariant:["tabular-nums"],fontWeight:danger||warning?"600":"500",flexShrink:1}}>{status}</Text>
-        {!compactBudget&&<Text style={{color:danger?c.danger:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>}
+        <Text style={{color:danger?c.danger:warning?c.warning:pctValue>=max?c.income:c.ink,fontSize:font.section,fontVariant:["tabular-nums"],fontWeight:danger||warning||pctValue>=max?"600":"500",flexShrink:1}}>{pctValue>=max&&!danger&&!warning&&status==="Đã đạt mục tiêu"?"✓ "+status:status}</Text>
+        {!compactBudget&&<Text style={{color:danger?c.danger:warning?c.warning:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>}
       </View>
-      <Progress max={max} value={pctValue} label={pct+" · "+status} danger={danger}/>
+      <Progress max={max} value={pctValue} label={pct+" · "+status} danger={danger} warning={warning} success={pctValue>=max&&!danger&&!warning}/>
       <Caption>{numbers}</Caption>
     </View>
   </Pressable>
@@ -394,6 +394,7 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const sum=(type:NormalType)=>eligible.filter(t=>t.type===type).reduce((n,t)=>n+t.amount,0);
   const income=sum("INCOME"),expense=sum("EXPENSE"),flowTotal=kind==="INCOME"?income:expense,flow=kind==="INCOME"?"thu":"chi";
   const selected=eligible.filter(t=>t.type===kind),map=new Map<string|null,number>();for(const x of selected){const id=x.categoryId??null;map.set(id,(map.get(id)||0)+x.amount)}
+  const today=iso(),plannedTotal=selected.filter(t=>t.date>today).reduce((n,t)=>n+t.amount,0),actualTotal=flowTotal-plannedTotal;
   const exact:Break[]=[...map].map(([categoryId,amount])=>({categoryId,amount})),roots=rootSummary(exact,cats);
   const walletName=wallets.find(w=>w.id===walletScope)?.name;
   const intoCat=(id:string|null)=>id&&hasKids(cats,id)?push({page:"parents",id}):push({page:"transactions",filter:{mode:"cat",id,exact:true,title:catBy(cats,id)?.name||"Không phân loại"}});
@@ -422,14 +423,18 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
       </>}
     </Screen>;
   }
-  const days=new Map<string,number>();for(const x of selected)days.set(x.date,(days.get(x.date)||0)+x.amount);
+  const days=new Map<string,number>(),plannedDays=new Map<string,number>();for(const x of selected){days.set(x.date,(days.get(x.date)||0)+x.amount);if(x.date>today)plannedDays.set(x.date,(plannedDays.get(x.date)||0)+x.amount)}
   const byWallet=new Map<string,number>();for(const x of selected)byWallet.set(x.walletId,(byWallet.get(x.walletId)||0)+x.amount);
   const dates=scope.kind==="month"?Array.from({length:Number(to.slice(8,10))},(_,i)=>scope.month+"-"+String(i+1).padStart(2,"0")):Array.from({length:12},(_,i)=>scope.month.slice(0,4)+"-"+String(i+1).padStart(2,"0"));
+  const dailyValues=dates.map(d=>scope.kind==="month"?days.get(d)||0:[...days].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0));
+  const dailyPlanned=dates.map(d=>scope.kind==="month"?plannedDays.get(d)||0:[...plannedDays].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0));
+  const dailyLabels=dates.map((d,i)=>scope.kind==="year"?String(i+1):[0,7,14,21,28].includes(i)?String(i+1):"");
   const groupLabel=group==="category"?"danh mục":group==="wallet"?"ví":"ngày";
   return <Screen title="Báo cáo" end={<IconButton name="filter" label="Lọc báo cáo theo ví" active={!!walletScope} onPress={()=>P("wallet")}/>} controls={<><Segment options={types} value={kind} onChange={v=>K(v as NormalType)}/><PeriodChoice scope={scope} onChange={S} onOpenChange={PO}/></>} refresh={r.reload} refreshing={r.loading&&!!r.data}>
     <Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}
     {r.data&&<><View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:space.sm}}>{income||expense?<View accessible accessibilityLabel={"Thu trừ chi"+(walletName?", "+walletName:"")+", "+fmtSigned(income-expense)} style={{flexGrow:1,flexShrink:1,gap:space.xxs}}><Words muted size={font.small}>{"Thu − chi"+(walletName?" · "+walletName:"")}</Words><Text style={{fontSize:font.body,fontWeight:"600",fontVariant:["tabular-nums"],color:income<expense?theme.danger:theme.ink}}>{fmtSigned(income-expense)}</Text></View>:walletName?<Words muted size={font.small} style={{flex:1}}>{walletName}</Words>:<View/>}<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/></View>
-    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} items={roots.map(v=>({id:v.categoryId||"none",label:catBy(cats,v.categoryId)?.name||"Không phân loại",amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars values={dates.map(d=>scope.kind==="month"?days.get(d)||0:[...days].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0))} labels={dates.map((d,i)=>scope.kind==="year"?String(i+1):[0,7,14,21,28].includes(i)?String(i+1):"")}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
+    {plannedTotal>0&&<View accessibilityLabel={`Đã ${flow} ${money(actualTotal)}. Dự kiến ${money(plannedTotal)}.`} style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",gap:space.xs,paddingTop:space.xs}}><Words size={font.small} weight="600" style={{color:kind==="EXPENSE"?theme.expense:theme.income}}>{"Đã "+flow+" "+money(actualTotal)}</Words><Words size={font.small} muted>·</Words><Words size={font.small} weight="600" style={{color:theme.warning}}>Dự kiến {money(plannedTotal)}</Words></View>}
+    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={roots.map(v=>({id:v.categoryId||"none",label:catBy(cats,v.categoryId)?.name||"Không phân loại",amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} plannedValues={dailyPlanned} labels={dailyLabels}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)+(date>today?" · Dự kiến":"")} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
     </>}
     {picker==="wallet"&&<SelectionSheet title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
 
@@ -546,7 +551,7 @@ function RecurringSettings({api,back,changed,refreshKey}:CatalogProps) {
       footer={d&&<Action label="Thêm lịch định kỳ" tone="primary" icon="plus" go={()=>S("new")}/>}>
     <Notice error={r.error} retry={r.reload} art={r.firstError}/>{!d&&r.loading&&<Pending art={r.firstLoad}/>}{d&&<><View>{d.rules.map(x=>{
       const entry=x.transaction;return <Line key={x.id} title={entry.note?.trim()||(entry.categoryId?pathOf(d.cats,entry.categoryId):typeLabels[entry.type]||"Giao dịch")} icon="recurring"
-        meta={(x.active?"Lần tới "+prettyDay(x.nextDate):"Đã tạm dừng")+" · "+frequencies[x.frequency]} amount={signedTx(entry)} go={()=>S(x)}/>
+        meta={(x.active?"Đang chạy · Lần tới "+prettyDay(x.nextDate):"Đã tạm dừng")+" · "+frequencies[x.frequency]} amount={signedTx(entry)} go={()=>S(x)}/>
     })}{!d.rules.length&&<Empty art="recurring-empty" title="Chưa có lịch định kỳ"/>}</View>
     {selected&&<RuleForm api={api} rule={selected==="new"?undefined:selected} cats={d.cats} wallets={d.wallets} close={()=>S(null)}
       saved={message=>{S(null);r.reload();changed(message)}}/>}</>}

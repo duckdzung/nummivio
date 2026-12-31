@@ -37,6 +37,7 @@ Bản này đã chốt **pistachio #D9E5B6**. Các preset `butter`, `dusty-blue`
 Tái xuất toàn bộ từ bộ source thiết kế Clarity 02 độc lập: `generate.py --accent pistachio` (Python 3.9+, Node và Sharp). Không cần công cụ thiết kế hay script tái xuất để build app. Nguồn SVG trong thư mục này có thể dùng trực tiếp trong Figma.
 
 ## Soft Ink — cập nhật v0.1.3
-- Bộ runtime `soft-icons.json` mở rộng geometry Clarity 02 lên 105 ký hiệu, giữ mọi mã icon đã lưu trong ví/danh mục. Lưới 24 × 24, nét 1,65, đầu nối bo tròn và cùng màu Ink; đổi màu chỉ theo trạng thái của giao diện. Không trộn emoji, icon hệ thống, hay các thư viện cùng lúc.
+- Bộ runtime `soft-icons.json` mở rộng geometry Clarity 02 lên 117 ký hiệu, giữ mọi mã icon đã lưu trong ví/danh mục. Lưới 24 × 24, nét 1,65, đầu nối bo tròn và cùng màu Ink; đổi màu chỉ theo trạng thái của giao diện. Không trộn emoji, icon hệ thống, hay các thư viện cùng lúc.
+- Bổ sung 12 glyph danh mục (làm đẹp, sửa chữa, em bé, từ thiện, vay nợ, game, nhậu, internet, ô tô, nhạc, đám cưới, vàng) kèm quy tắc nhận diện tên danh mục tiếng Việt trong `categoryIcon`. Glyph không có nơi dùng không được thêm vào bộ.
 - Các vật thể ghi chi tiêu thường dùng (cà phê, ăn uống, xe, giỏ chợ, mua sắm, giải trí, ví) và icon thanh điều hướng được tinh chỉnh hình dáng mềm, rõ khi nhỏ. Không sao chép hình ảnh hoặc logo Mibu.
 - Bộ font giao diện: Manrope, bốn weight tĩnh nhúng trong app; xem `../fonts/README.md`. Wordmark luôn dùng vector riêng. 

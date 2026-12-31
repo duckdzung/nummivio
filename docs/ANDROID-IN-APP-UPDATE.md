@@ -5,7 +5,7 @@ The app must first be upgraded once using a signed production APK containing the
 Only app users with a valid JWT can access the update manifest and APK. The app downloads from the configured production HTTPS host without following redirects, verifies the file size, SHA-256, package, version and existing signer, then opens the Android installer. The APK must be built with the existing production signing certificate and a monotonically increasing versionCode. Nothing installs silently.
 
 ## Publishing a release
-1. A successful main Android production workflow emits the APK, SHA256SUMS, signer.txt, apk-info.txt and latest.properties in its private release/artifact.
+1. A successful main Android production workflow emits the APK, SHA256SUMS, signer.txt, apk-info.txt and latest.properties in its private Actions artifact (no auto-created Git tag or GitHub Release).
 2. Download the verified assets via authorized GitHub access. Check the signer identity and checksum against CI.
 3. Transfer the release directory securely to the Azure VM as the operator and run `sudo scripts/publish-android-update.sh <directory>`. The operator owns all directories and files. The backend can only read them.
 4. Deploy the new backend JAR through the usual tested rollout (including pre-deploy backup; no migrations for this feature). Check authentication: unauthenticated GET /api/v1/app-updates/android and /api/v1/app-updates/android/<code>/apk both return 401; an authorized app can read metadata and download exactly the published bytes.

@@ -6,6 +6,8 @@ on:
       - 'mobile/**'
       - 'backend/**'
       - '.github/workflows/android-production.yml'
+      - '.github/workflows/version-release.yml'
+      - 'scripts/prepare-version-release.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,8 +56,6 @@ jobs:
       EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED: ${{ vars.EXPO_PUBLIC_PASSWORD_RECOVERY_ENABLED || 'false' }}
       EXPO_NO_TELEMETRY: '1'
       CI: 'true'
-    outputs:
-      version_code: ${{ steps.version.outputs.code }}
     steps:
       - name: Verify live API and stable signing setup
         env:
@@ -142,39 +142,15 @@ jobs:
           [[ "$version_name" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           printf 'versionCode=%s\nversionName=%s\nsize=%s\nsha256=%s\n' "$NUMMIVIO_ANDROID_VERSION_CODE" "$version_name" "$(stat -c '%s' nummivio.apk)" "$(cut -d ' ' -f 1 SHA256SUMS)" > latest.properties
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        id: android_artifact
         with:
           name: nummivio-production-android-${{ steps.version.outputs.code }}
           path: release-assets/android/
           if-no-files-found: error
           retention-days: 14
-  release:
-    needs: apk
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: nummivio-production-android-${{ needs.apk.outputs.version_code }}
-          path: release-assets
-      - name: Publish private APK only after successful checks
+      - name: Summarize private build artifact
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION_CODE: ${{ needs.apk.outputs.version_code }}
-        shell: bash
+          ARTIFACT_URL: ${{ steps.android_artifact.outputs.artifact-url }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
-          set -euo pipefail
-          [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]
-          test -s release-assets/nummivio.apk
-          (cd release-assets && sha256sum -c SHA256SUMS)
-          origin=https://nummivio-api.eastasia.cloudapp.azure.com
-          curl --fail --silent --show-error --max-time 20 "$origin/healthz" | jq -e '.status == "UP"'
-          status=$(curl --silent --show-error --max-time 20 -o /dev/null -w '%{http_code}' "$origin/api/v1/transactions")
-          [[ "$status" == 401 || "$status" == 403 ]]
-          tag="android-$VERSION_CODE"
-          gh release create "$tag" release-assets/nummivio.apk release-assets/SHA256SUMS release-assets/signer.txt release-assets/apk-info.txt release-assets/latest.properties \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Nummivio Android $VERSION_CODE" --latest \
-            --notes "Private ARM64 Android release. Production HTTPS is preconfigured. Sign in with your Nummivio account. If migrating from the old demo signer, export your data before removing that build."
-          echo "Download: https://github.com/$GITHUB_REPOSITORY/releases/latest/download/nummivio.apk" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Signed Android build %s: [Download Actions artifact](%s)\n' "$VERSION_CODE" "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"

@@ -5,6 +5,8 @@ on:
     paths:
       - 'mobile/**'
       - '.github/workflows/ios-production.yml'
+      - '.github/workflows/version-release.yml'
+      - 'scripts/prepare-version-release.py'
   workflow_dispatch:
     inputs:
       mode:

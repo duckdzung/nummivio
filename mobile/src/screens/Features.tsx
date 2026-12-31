@@ -296,7 +296,7 @@ function BudgetCategoryPicker({cats,budgets,month,selected,change,query,Q,curren
 function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClient;initialDraft:PlanEditor;cats:Cat[];budgets:Budget[];month:string;close:()=>void;saved:(message:string,converted?:boolean)=>void}){
   const isBudget=initialDraft.kind==="budget",isGoal=initialDraft.kind==="goal",{width,fontScale}=useWindowDimensions(),wide=width/fontScale>=365;
   const [budget,B]=useState<Budget|undefined>(isBudget?initialDraft.item:undefined),g=isGoal?initialDraft.item:undefined;
-  const [kind,Kind]=useState<BudgetKind>(()=>budget?budgetKind(budget):"MONTHLY"),[apply,Apply]=useState<BudgetApply>("MONTH");
+  const [kind,Kind]=useState<BudgetKind>(()=>budget?budgetKind(budget):"MONTHLY");
   const [stage,Stage]=useState<"choose"|"amount">(isBudget&&!initialDraft.item?"choose":"amount"),[query,Q]=useState("");
   const [selected,C]=useState<string[]>(budget?budgetIds(budget):[]),[name,N]=useState(budget?budgetEditorName(budgetTitle(cats,budget)):g?.name||""),[value,V]=useState(budget?String(budget.limit):g?String(g.targetAmount):"");
   const [goalIcon,GI]=useState<IconName>(g?.icon||"goal"),[chosenBudgetIcon,BI]=useState<IconName>(budget?budgetGlyph(cats,budget):"budget"),[iconPicker,IP]=useState(false),iconRef=useRef<View>(null);
@@ -308,7 +308,7 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
   const other=budgets.filter(x=>x.id!==b?.id),overlap=isBudget&&overlapping(cats,selected,other);
   const change=(ids:string[])=>{touch();C(ids);a.clear()};
   const editExisting=(item:Budget)=>{
-    const go=()=>{B(item);Kind(budgetKind(item));Apply("MONTH");C(budgetIds(item));N(budgetEditorName(budgetTitle(cats,item)));BI(budgetGlyph(cats,item));V(String(item.limit));beforeScope.current=null;Stage("amount");a.clear();reset()};
+    const go=()=>{B(item);Kind(budgetKind(item));C(budgetIds(item));N(budgetEditorName(budgetTitle(cats,item)));BI(budgetGlyph(cats,item));V(String(item.limit));beforeScope.current=null;Stage("amount");a.clear();reset()};
     if(selected.length||name||value)ask("Sửa hạn mức đã có?","Thông tin đang nhập sẽ không được lưu.",go,"Sửa hạn mức",false);else go()
   };
   const chooseScope=()=>{beforeScope.current=selected;Stage("choose")};
@@ -322,7 +322,7 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
       if(!selected.length)throw Error("Chọn ít nhất một danh mục.");
       if(other.some(x=>budgetIds(x).some(id=>selected.includes(id))))throw Error("Danh mục đã có hạn mức tháng này. Chọn danh mục khác hoặc sửa hạn mức đã có.");
       const identity=budgetIdentityPayload(name,chosenBudgetIcon);
-      return saveBudgetPeriod(api,{month,limit:sum,categoryIds:selected,...identity},kind,b,apply);
+      return saveBudgetPeriod(api,{month,limit:sum,categoryIds:selected,...identity},kind,b);
     }
     if(!name.trim())throw Error("Nhập tên mục tiêu.");
     const data={name:name.trim(),targetAmount:sum,targetDate:cleanDate(day),icon:goalIcon};
@@ -331,7 +331,7 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
   return <Overlay compact={!choosing} title={title} close={closePicker} pageKey={choosing?"select":"form"} busy={a.busy} dialog={dialog}
     footer={choosing?<Action label={"Tiếp tục · "+selected.length+" danh mục"} tone="primary" disabled={!selected.length} go={done}/>:<Save action={a} label={initialDraft.kind==="contribute"?"Lưu khoản góp":isGoal?"Lưu mục tiêu":"Lưu hạn mức"} submit={submit} disabled={!value||!Number.isSafeInteger(Number(value))||Number(value)<=0||isGoal&&(!name.trim()||!day)||isBudget&&(!selected.length||!!nameProblem)} reason={isGoal&&!name.trim()?"Nhập tên mục tiêu.":isBudget&&nameProblem?nameProblem:isBudget&&!selected.length?"Chọn ít nhất một danh mục.":!Number(value)?"Nhập số tiền lớn hơn 0.":"Chọn ngày đến hạn."}/>}>
     {choosing?<BudgetCategoryPicker cats={cats} budgets={budgets} month={month} selected={selected} change={change} query={query} Q={Q} current={b} edit={editExisting}/>:<>
-      {isBudget&&<><BudgetPeriodControls existing={!!b&&budgetKind(b)==="MONTHLY"} kind={kind} apply={apply} month={month} onKind={v=>{if(!a.busy){touch();Kind(v);a.clear()}}} onApply={v=>{if(!a.busy){touch();Apply(v);a.clear()}}}/>
+      {isBudget&&<><BudgetPeriodControls existing={!!b&&budgetKind(b)==="MONTHLY"} kind={kind} month={month} onKind={v=>{if(!a.busy){touch();Kind(v);a.clear()}}}/>
         <View style={{flexDirection:width/fontScale>=300?"row":"column",alignItems:width/fontScale>=300?"flex-end":"stretch",gap:space.sm}}>
           <View style={{flex:width/fontScale>=300?1:undefined,minWidth:0}}><Field editable={!a.busy} label="Tên ngân sách" value={name} maxLength={BUDGET_NAME_MAX} onChangeText={x=>{touch();N(x);a.clear()}} placeholder="Ví dụ: Chi tiêu gia đình"/></View>
           <Pressable ref={iconRef} accessibilityRole="button" accessibilityLabel={"Chọn biểu tượng ngân sách, "+(budgetIcons.find(x=>x.id===chosenBudgetIcon)?.label||"Đã chọn")} disabled={a.busy} onPress={()=>{Keyboard.dismiss();IP(true)}} style={{width:width/fontScale>=300?62:undefined,minHeight:48,alignItems:"center",justifyContent:"center",backgroundColor:theme.surface,borderColor:theme.controlBorder,borderWidth:1,borderRadius:radius.control,paddingHorizontal:12}}><Icon name={chosenBudgetIcon} size={24}/></Pressable>

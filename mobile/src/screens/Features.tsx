@@ -19,7 +19,7 @@ import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
 import { IconPicker } from "../WalletEditor";
-import { budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, budgetSpendLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
+import { budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, budgetSpendLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
 import { MoneyField } from "../MoneyInput";
 import { BudgetGauge, CategoryBars, DayBars } from "../ReportVisualization";
 import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow, restoreFocus } from "../LedgerUI";
@@ -211,7 +211,7 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,editT
   },[api,b?.id,b?.month,budgetScopeKey,cats,refreshKey],b?b.id+":"+b.month+":"+budgetScopeKey:"no-budget");
   useEffect(()=>{onLoadError(!!b&&!!entries.error);return()=>onLoadError(false)},[b?.id,entries.error,onLoadError]);
   useBack(active&&a.busy,()=>{});
-  const [removeOpen,RO]=useState(false);
+  const [removeOpen,RO]=useState(false),[scopeOpen,SO]=useState(false);
   const removeBudget=(apply:BudgetApply)=>{
     RO(false);if(!b)return;
     ask(apply==="FUTURE"?"Kết thúc hạn mức từ tháng này?":"Xóa hạn mức tháng này?",prettyMonth(b.month)+" · Các giao dịch đã ghi và hạn mức các tháng trước không bị thay đổi.",
@@ -221,7 +221,7 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,editT
     if(g)ask("Xóa mục tiêu?","Mục tiêu và lịch sử góp vào mục tiêu này sẽ bị xóa. Số dư ví không thay đổi.",
       ()=>void a.run(()=>api.del("/goals/"+g.id),()=>deleted("Đã xóa mục tiêu.")));};
   return <Screen title={b?budgetTitle(cats,b):"Chi tiết mục tiêu"} back={()=>{if(!a.busy)back()}} working={a.busy} refresh={refresh} refreshing={b?entries.loading&&!!entries.data:hist.loading&&!!hist.data} footer={<View style={{flexDirection:"row",gap:space.sm}}><Pressable accessibilityRole="button" accessibilityLabel={b?"Xóa hạn mức":"Xóa mục tiêu"} onPress={remove} disabled={a.busy} style={{width:48,minHeight:48,borderRadius:radius.control,borderColor:c.controlBorder,borderWidth:1,justifyContent:"center",alignItems:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Action label={b?"Sửa hạn mức":"Ghi khoản góp"} icon={b?"edit":"plus"} tone="primary" disabled={a.busy} go={b?edit:contribute}/></View>{g&&<IconButton name="edit" label="Sửa mục tiêu" onPress={edit}/>}</View>}>
-    {b?<><View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={budgetGlyph(cats,b)} size={22}/><Label>{prettyMonth(b.month)+(budgetKind(b)==="MONTHLY"?" · Hàng tháng":"")}</Label></View>
+    {b?<><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:space.sm}}><View style={{flexDirection:"row",alignItems:"center",gap:space.sm,flexShrink:1}}><Icon name={budgetGlyph(cats,b)} size={22}/><Label>{prettyMonth(b.month)+(budgetKind(b)==="MONTHLY"?" · Hàng tháng":"")}</Label></View><Pressable accessibilityRole="button" accessibilityLabel={"Xem "+budgetIds(b).length+" danh mục"} disabled={a.busy} accessibilityState={{disabled:a.busy}} onPress={()=>SO(true)} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:44,opacity:a.busy||pressed?.65:1})}><Text style={{fontSize:font.small,color:c.muted}}>{budgetIds(b).length+" danh mục"}</Text><Icon name="next" size={14} color={c.muted}/></Pressable></View>
       <BudgetGauge spent={b.spent} planned={b.planned||0} limit={b.limit}/>
       <View><Heading>Giao dịch</Heading>
         <Notice error={entries.error} retry={entries.reload} art={entries.firstError}/>
@@ -242,9 +242,27 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,editT
           <IconButton label={"Xóa khoản góp "+money(x.amount)+" ngày "+prettyDay(x.date)} name="trash" disabled={a.busy} onPress={()=>ask("Xóa khoản góp "+money(x.amount)+"?",prettyDay(x.date)+" · Tiến độ mục tiêu sẽ giảm. Số dư ví không thay đổi.",()=>void a.run(()=>api.del("/goals/"+g.id+"/contributions/"+x.id),()=>changed("Đã xóa khoản góp.")))}/></View>)}</View>
       </>}
     <Notice error={a.error}/>
+    {scopeOpen&&b&&<BudgetScopeSheet cats={cats} budget={b} close={()=>SO(false)}/>}
     {removeOpen&&b&&<BudgetRemoveSheet month={b.month} close={()=>RO(false)} choose={removeBudget}/>}
     {dialog}
   </Screen>
+}
+function BudgetScopeSheet({cats,budget,close}:{cats:Cat[];budget:Budget;close:()=>void}){
+  const groups=new Map<string,Cat[]>(), missing:string[]=[];
+  for(const id of budgetIds(budget)){const cat=catBy(cats,id);if(!cat){missing.push(id);continue;}const root=cat.parentId||cat.id;groups.set(root,[...(groups.get(root)||[]),cat]);}
+  return <BottomSheet title={budgetIds(budget).length+" danh mục"} onClose={close}>
+    {[...groups.entries()].map(([root,items])=><View key={root} style={{gap:space.xxs}}>{items.some(x=>x.parentId)&&<Caption>{catBy(cats,root)?.name||"Danh mục"}</Caption>}
+      {items.map(x=><Line key={x.id} title={x.name} icon={catGlyph(cats,x.id)} meta={hasKids(cats,x.id)?"Cả nhóm":undefined}/>)}
+    </View>)}
+    {missing.map(id=><Line key={id} title="Danh mục không còn khả dụng" icon="category"/>)}
+  </BottomSheet>
+}
+function BudgetCategorySummary({cats,selected,go,narrow,disabled=false}:{cats:Cat[];selected:string[];go:()=>void;narrow:boolean;disabled?:boolean}){
+  const c=useTheme(),count=selected.length;
+  const {title,overflow}=budgetCategorySummary(cats,selected,narrow);
+  return <Pressable accessibilityRole="button" accessibilityLabel={count?count+" danh mục, "+selected.map(id=>pathOf(cats,id)).join(", "):"Chọn danh mục"} disabled={disabled} accessibilityState={{disabled}} onPress={go} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.sm,minHeight:52,borderBottomWidth:.5,borderBottomColor:c.palette.soft,paddingVertical:11,opacity:disabled||pressed?.65:1})}>
+    <Icon name="category" size={21}/><Text numberOfLines={1} style={{flexShrink:1,minWidth:0,fontSize:font.body,color:c.ink}}>{title}</Text>{overflow>0&&<Text style={{fontSize:font.small,color:c.muted,backgroundColor:c.surface,borderRadius:radius.full,paddingHorizontal:8,paddingVertical:4}}>+{overflow}</Text>}<View style={{flex:1}}/><Icon name="next" color={c.muted} size={16}/>
+  </Pressable>
 }
 function BudgetCategoryPicker({cats,budgets,month,selected,change,query,Q,current,edit}:{
   cats:Cat[];budgets:Budget[];month:string;selected:string[];change:(ids:string[])=>void;query:string;Q:(s:string)=>void;current?:Budget;edit:(b:Budget)=>void
@@ -283,7 +301,7 @@ function BudgetCategoryPicker({cats,budgets,month,selected,change,query,Q,curren
   return <>
     <Caption>{prettyMonth(month)}</Caption>
     <SearchBox value={query} onChange={Q} placeholder="Tìm danh mục"/>
-    {!!selected.length&&<Caption>{selected.map(id=>pathOf(cats,id)).join(" · ")}</Caption>}
+    {!!selected.length&&<Caption>{selected.length+" danh mục đã chọn"}</Caption>}
     {coverageWarning&&<Caption>Có khoản chi chung với hạn mức khác.</Caption>}
     <View>{matches.map(root=>{
       const children=active.filter(x=>x.parentId===root.id&&find(x));
@@ -337,7 +355,7 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
           <View style={{flex:width/fontScale>=300?1:undefined,minWidth:0}}><Field editable={!a.busy} label="Tên ngân sách" value={name} maxLength={BUDGET_NAME_MAX} onChangeText={x=>{touch();N(x);a.clear()}} placeholder="Ví dụ: Chi tiêu gia đình"/></View>
           <Pressable ref={iconRef} accessibilityRole="button" accessibilityLabel={"Chọn biểu tượng ngân sách, "+(budgetIcons.find(x=>x.id===chosenBudgetIcon)?.label||"Đã chọn")} disabled={a.busy} onPress={()=>{Keyboard.dismiss();IP(true)}} style={{width:width/fontScale>=300?62:undefined,minHeight:48,alignItems:"center",justifyContent:"center",backgroundColor:theme.surface,borderColor:theme.controlBorder,borderWidth:1,borderRadius:radius.control,paddingHorizontal:12}}><Icon name={chosenBudgetIcon} size={24}/></Pressable>
         </View>
-        <Line title={selected.length?selected.map(id=>pathOf(cats,id)).join(" + "):"Chọn danh mục"} icon="category" go={a.busy?undefined:chooseScope}/>
+        <BudgetCategorySummary cats={cats} selected={selected} narrow={width/fontScale<325} disabled={a.busy} go={chooseScope}/>
         {overlap&&<Caption>Có khoản chi chung với hạn mức khác.</Caption>}</>}
       {isGoal&&<Field editable={!a.busy} label="Tên mục tiêu" value={name} maxLength={128} onChangeText={x=>{touch();N(x)}} placeholder="Ví dụ: Quỹ đi Đà Lạt"/>}
       {initialDraft.kind==="contribute"&&<Heading>{initialDraft.item.name}</Heading>}

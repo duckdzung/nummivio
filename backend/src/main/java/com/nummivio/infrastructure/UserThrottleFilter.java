@@ -10,14 +10,14 @@ import java.security.Principal;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Limits by signed-in user. Runs inside the security chain, so it is not a component. */
-final class UserThrottleFilter extends OncePerRequestFilter {
+public final class UserThrottleFilter extends OncePerRequestFilter {
   private final RateLimits limits;
 
   UserThrottleFilter(RateLimits limits) {
     this.limits = limits;
   }
 
-  static Rule rule(String method, String path) {
+  public static Rule rule(String method, String path) {
     if (method.equals("GET") || method.equals("HEAD")) {
       if (path.equals("/api/v1/backup")) return Rule.BACKUP_BY_USER;
       return path.startsWith("/api/v1/app-updates/") && path.endsWith("/apk")

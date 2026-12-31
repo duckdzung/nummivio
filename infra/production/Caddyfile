@@ -33,6 +33,13 @@
 		rewrite * /actuator/health/readiness
 		reverse_proxy backend:8080
 	}
+	@nummivio_mcp path /mcp /mcp/login /mcp/consent /mcp/connections /oauth2/authorize /oauth2/token /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource/mcp
+	handle @nummivio_mcp {
+		request_body {
+			max_size 256KB
+		}
+		import backend
+	}
 	# Limits stay close to what each route needs; only a restore uploads a whole ledger.
 	handle /api/v1/auth/* {
 		request_body {

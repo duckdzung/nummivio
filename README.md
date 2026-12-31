@@ -10,6 +10,8 @@ docs/      API contract and architecture
 ```
 
 For design and API decisions, see [architecture](docs/architecture.md), [API contract](docs/api-contract.md), and [backup schema](docs/backup.md), and [v0.1.2 redesign research and UX rules](docs/ux-redesign-v2.md). The approved visual source files and usage guide live in [mobile/assets/brand](mobile/assets/brand).
+
+Connect an AI client to your Nummivio account with the [MCP setup guide](docs/mcp.md).
 - [Owner feedback and interaction acceptance](docs/ux-feedback-v0.1.3.md)
 
 ## Run locally

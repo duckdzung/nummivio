@@ -28,7 +28,8 @@ public final class BudgetTimeline {
       if((term.onlyMonth()?exceptions:base).put(term.month(),term)!=null)
         throw new IllegalArgumentException("Duplicate effective budget term");
     }
-    if(base.isEmpty() || (!exceptions.isEmpty()&&exceptions.firstKey().isBefore(base.firstKey())))
+    // A plan restored from a legacy one-month budget owns only exact-month terms.
+    if(base.isEmpty()&&exceptions.isEmpty() || !base.isEmpty()&&!exceptions.isEmpty()&&exceptions.firstKey().isBefore(base.firstKey()))
       throw new IllegalArgumentException("Invalid budget timeline");
   }
 

@@ -46,7 +46,7 @@ class Backups {
    rows(u,"select id,type,amount,wallet_id as \"walletId\",to_wallet_id as \"toWalletId\",category_id as \"categoryId\",date,note,client_request_id as \"clientRequestId\",created_at as \"createdAt\" from transactions where user_id=?",Tx.class),
    rows(u,"select tt.transaction_id as \"transactionId\",tt.tag_id as \"tagId\" from transaction_tags tt join transactions t on tt.transaction_id=t.id join tags g on tt.tag_id=g.id and g.user_id=t.user_id where t.user_id=?",TxTag.class),
    
-   rows(u,"select b.id,b.category_id as \"categoryId\",array(select bc.category_id from budget_categories bc where bc.budget_id=b.id order by bc.category_id) as \"categoryIds\",b.month,b.amount as \"limit\",b.name,b.icon from budgets b where user_id=?",Budget.class),
+   List.of(),
    rows(u,"select id from budget_plans where user_id=?",Plan.class),
    rows(u,"select t.id,t.plan_id as \"planId\",t.month,t.only_month as \"onlyMonth\",t.active,t.amount as \"limit\",t.name,t.icon,array(select c.category_id from budget_plan_categories c where c.term_id=t.id order by c.category_id) as \"categoryIds\" from budget_plan_terms t where t.user_id=?",PlanTerm.class),
    rows(u,"select id,name,target_amount as \"targetAmount\",target_date as \"targetDate\",icon from goals where user_id=?",Goal.class),
@@ -101,31 +101,28 @@ class Backups {
    s=json.treeToValue(tree,Snapshot.class);
   }catch(Exception e){throw invalid();}
   if(s==null||!Integer.valueOf(1).equals(s.version()))throw invalid();
+  // Legacy one-month budgets retire: each becomes a plan whose single only-month
+  // term preserves the original month, limit, identity and category scope.
+  var plans=new ArrayList<>(req(s.budgetPlans()));var terms=new ArrayList<>(req(s.budgetPlanTerms()));
+  for(Budget x:req(s.budgets())){
+   if(req(x.month()).getDayOfMonth()!=1)throw invalid();
+   positive(x.limit());
+   var scope=BudgetScope.of(x.categoryId(),x.categoryIds());
+   terms.add(new PlanTerm(x.id(),x.id(),x.month(),true,true,x.limit(),
+       x.name()==null?"Ngân sách":x.name(),x.icon()==null?"budget":x.icon(),scope.categoryIds()));
+   plans.add(new Plan(x.id()));
+  }
+  s=new Snapshot(s.version(),s.wallets(),s.categories(),s.tags(),s.transactions(),s.transactionTags(),
+      List.of(),plans,terms,s.goals(),s.contributions(),s.recurring());
   var w=ids(s.wallets(),Wallet::id);var c=ids(s.categories(),Category::id);var t=ids(s.tags(),Tag::id);var tx=ids(s.transactions(),Tx::id);
-  var b=ids(s.budgets(),Budget::id);var ps=ids(s.budgetPlans(),Plan::id);var pts=ids(s.budgetPlanTerms(),PlanTerm::id);var g=ids(s.goals(),Goal::id);var co=ids(s.contributions(),Contribution::id);var r=ids(s.recurring(),Rule::id);
+  var ps=ids(s.budgetPlans(),Plan::id);var pts=ids(s.budgetPlanTerms(),PlanTerm::id);var g=ids(s.goals(),Goal::id);var co=ids(s.contributions(),Contribution::id);var r=ids(s.recurring(),Rule::id);
   req(s.transactionTags());
   Quotas.check(Quotas.Kind.WALLETS,w.size());Quotas.check(Quotas.Kind.CATEGORIES,c.size());Quotas.check(Quotas.Kind.TAGS,t.size());Quotas.check(Quotas.Kind.TRANSACTIONS,tx.size());
-  Quotas.check(Quotas.Kind.BUDGETS,b.size());Quotas.check(Quotas.Kind.BUDGET_PLANS,ps.size());Quotas.check(Quotas.Kind.BUDGET_PLAN_TERMS,pts.size());Quotas.check(Quotas.Kind.GOALS,g.size());Quotas.check(Quotas.Kind.CONTRIBUTIONS,co.size());Quotas.check(Quotas.Kind.RECURRING,r.size());
+  Quotas.check(Quotas.Kind.BUDGET_PLANS,ps.size());Quotas.check(Quotas.Kind.BUDGET_PLAN_TERMS,pts.size());Quotas.check(Quotas.Kind.GOALS,g.size());Quotas.check(Quotas.Kind.CONTRIBUTIONS,co.size());Quotas.check(Quotas.Kind.RECURRING,r.size());
   var cs=index(s.categories(),Category::id);
   var hierarchy=new CategoryTree(s.categories().stream().map(x->new CategoryTree.Node(
       x.id(),req(x.type()),x.parentId(),req(x.archived()))).toList());
   hierarchy.checkSnapshot();
-  // Prevalidate every budget scope before replacing any rows. A snapshot may retain a
-  // redundant parent/child pair created by explicit later regrouping, or archived members.
-  record Allocation(LocalDate month,UUID category){}
-  var scopes=new HashMap<UUID,BudgetScope>();
-  var allocated=new HashSet<Allocation>();
-  var identities=new HashMap<UUID,BudgetIdentity>();
-  for(Budget budget:s.budgets()){
-   if(req(budget.month()).getDayOfMonth()!=1)throw invalid();
-   positive(budget.limit());
-   identities.put(budget.id(),new BudgetIdentity(budget.name(),budget.icon()));
-   var scope=BudgetScope.of(budget.categoryId(),budget.categoryIds());
-   scope.validate(hierarchy,scope.categoryIds());
-   for(UUID category:scope.categoryIds())
-    if(!allocated.add(new Allocation(budget.month(),category)))throw invalid();
-   scopes.put(budget.id(),scope);
-  }
   // Validate all plan revisions, exception dates and cross-period category conflicts before replacement.
   var timelines=new HashMap<UUID,List<BudgetTimeline.Term>>();
   for(PlanTerm term:s.budgetPlanTerms()){
@@ -139,7 +136,6 @@ class Backups {
   for(Plan plan:s.budgetPlans()){
    allocations.addAll(new BudgetTimeline(req(timelines.get(plan.id()))).allocations());
   }
-  for(var allocation:allocated)allocations.add(new BudgetTimeline.Allocation(allocation.category(),allocation.month(),allocation.month().plusMonths(1)));
   BudgetTimeline.validateNoConflicts(allocations);
   var wallets=index(s.wallets(),Wallet::id);
   // Do not silently pause or remap future postings. Inactive historical rules may keep their group.
@@ -152,7 +148,7 @@ class Backups {
   JdbcCategoryTree.lock(db,u,true);
   // Account lock serializes replacement and prevents deletion during restoration.
   if(db.queryForList("select id from users where id=? for update",u).isEmpty())throw invalid();
-  for(String table:List.of("recurring","budget_plans","budgets","goals","transactions","tags","categories","wallets"))
+  for(String table:List.of("recurring","budget_plans","goals","transactions","tags","categories","wallets"))
    db.update("delete from "+table+" where user_id=?",u);
   for(Wallet x:s.wallets())db.update("insert into wallets(id,user_id,name,type,opening_balance,icon,archived) values(?,?,?,?,?,?,?)",get(w,x.id()),u,string(x.name()),req(x.type()),signed(x.openingBalance()),icon(x.icon()),req(x.archived()));
   for(Category x:s.categories())db.update("insert into categories(id,user_id,name,type,icon,archived) values(?,?,?,?,?,?)",get(c,x.id()),u,string(x.name()),req(x.type()),icon(x.icon()),req(x.archived()));
@@ -163,15 +159,6 @@ class Backups {
    db.update("insert into transactions(id,user_id,type,amount,wallet_id,to_wallet_id,category_id,date,note,client_request_id,created_at) values(?,?,?,?,?,?,?,?,?,?,?)",get(tx,x.id()),u,e.type(),e.amount(),e.walletId(),e.toWalletId(),e.categoryId(),e.date(),e.note(),x.clientRequestId(),OffsetDateTime.ofInstant(req(x.createdAt()),ZoneOffset.UTC));
   }
   for(TxTag x:s.transactionTags())db.update("insert into transaction_tags(transaction_id,tag_id) values(?,?)",get(tx,req(x).transactionId()),get(t,x.tagId()));
-  for(Budget x:s.budgets()){
-   BudgetScope scope=scopes.get(x.id());UUID budget=get(b,x.id());
-   BudgetIdentity identity=identities.get(x.id());
-   db.update("insert into budgets(id,user_id,category_id,month,amount,name,icon) values(?,?,?,?,?,?,?)",
-       budget,u,opt(c,scope.legacyId()),x.month(),positive(x.limit()),identity.name(),identity.icon());
-   for(UUID category:scope.categoryIds())
-    db.update("insert into budget_categories(budget_id,user_id,month,category_id) values(?,?,?,?)",
-        budget,u,x.month(),get(c,category));
-  }
   for(Plan plan:s.budgetPlans())db.update("insert into budget_plans(id,user_id) values(?,?)",get(ps,plan.id()),u);
   for(var plan:timelines.entrySet())for(var term:plan.getValue()){
    UUID termId=get(pts,term.id());

@@ -28,8 +28,6 @@ final class McpOperations {
       "nextDate", DATE, "active", BOOLEAN);
   private static final Map<String, Object> GOAL = Map.of(
       "name", STRING, "targetAmount", MONEY, "targetDate", nullable(DATE), "icon", nullable(STRING));
-  private static final Map<String, Object> BUDGET = Map.of(
-      "limit", MONEY, "name", STRING, "icon", STRING, "categoryIds", UUIDS, "categoryId", UUID);
   private static final Map<String, Object> PLAN = Map.of(
       "limit", MONEY, "name", STRING, "icon", STRING, "categoryIds", UUIDS);
 
@@ -71,12 +69,6 @@ final class McpOperations {
           body(RECURRING, "transaction", "frequency", "nextDate")),
       write("PATCH", "/recurring/{id}", "update_recurring", "Change or pause a recurring transaction rule.", body(RECURRING)),
       write("DELETE", "/recurring/{id}", "delete_recurring", "Delete a recurring rule; posted transactions are preserved.", null),
-      get("/budgets", "list_budgets", "List one-month budgets for the selected month (YYYY-MM)."),
-      write("POST", "/budgets", "create_budget", "Set a one-month limit. Supply categoryIds or a single categoryId.",
-          body(plus(BUDGET, "month", MONTH), "month", "limit")),
-      write("PATCH", "/budgets/{k}", "update_budget", "Edit a one-month limit or its category membership.",
-          body(BUDGET)),
-      write("DELETE", "/budgets/{k}", "delete_budget", "Delete a one-month limit; transactions are preserved.", null),
       get("/goals", "list_goals", "List savings goals and their progress."),
       write("POST", "/goals", "create_goal", "Create a savings goal.", body(GOAL, "name", "targetAmount")),
       write("PATCH", "/goals/{k}", "update_goal", "Edit a savings goal.", body(GOAL)),
@@ -88,8 +80,6 @@ final class McpOperations {
       get("/budget-plans", "list_budget_plans", "List monthly plans for the selected month (YYYY-MM)."),
       write("POST", "/budget-plans", "create_budget_plan", "Create a recurring monthly limit from the given month.",
           body(plus(PLAN, "month", MONTH), "month", "limit", "categoryIds")),
-      write("POST", "/budget-plans/from-budget/{id}", "promote_budget", "Convert a one-month budget to a recurring plan.",
-          body(PLAN)),
       write("PATCH", "/budget-plans/{id}/periods/{month}", "update_budget_period", "Apply a monthly plan change to this month or from this month.",
           body(plus(PLAN, "apply", APPLY), "apply")),
       write("DELETE", "/budget-plans/{id}/periods/{month}", "stop_budget_period", "Skip this month or end the plan from this month.", null),

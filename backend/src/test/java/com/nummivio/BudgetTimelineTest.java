@@ -22,6 +22,15 @@ class BudgetTimelineTest {
   assertThat(timeline.effective(LocalDate.of(2050,1,1)).orElseThrow().limit()).isEqualTo(200);
   assertThat(timeline.allocations()).hasSize(4);
  }
+ @Test void legacyOneMonthBudgetsAreExceptionsWithoutABaseTerm(){
+  UUID c=UUID.randomUUID();
+  var timeline=new BudgetTimeline(List.of(term(9,true,true,500,c)));
+  assertThat(timeline.effective(month(8))).isEmpty();
+  assertThat(timeline.effective(month(9)).orElseThrow().limit()).isEqualTo(500);
+  assertThat(timeline.effective(month(10))).isEmpty();
+  assertThat(timeline.allocations()).hasSize(1);
+  assertThatThrownBy(()->new BudgetTimeline(List.of())).isInstanceOf(IllegalArgumentException.class);
+ }
  @Test void detectsConflictWithFutureOrOverridePeriodButAllowsAdjacent(){
   UUID c=UUID.randomUUID();
   var a=new BudgetTimeline(List.of(term(1,false,true,100,c),term(3,false,false,100,c)));

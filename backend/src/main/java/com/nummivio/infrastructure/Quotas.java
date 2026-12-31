@@ -17,7 +17,6 @@ public final class Quotas {
     CATEGORIES(1000, "danh mục", "select count(*) from categories where user_id=?"),
     TAGS(1000, "nhãn", "select count(*) from tags where user_id=?"),
     TRANSACTIONS(50_000, "giao dịch", "select count(*) from transactions where user_id=?"),
-    BUDGETS(5000, "ngân sách", "select count(*) from budgets where user_id=?"),
     BUDGET_PLANS(200, "ngân sách xuyên kỳ", "select count(*) from budget_plans where user_id=?"),
     BUDGET_PLAN_TERMS(5000, "thay đổi hạn mức", "select count(*) from budget_plan_terms where user_id=?"),
     GOALS(200, "mục tiêu", "select count(*) from goals where user_id=?"),

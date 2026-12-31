@@ -78,16 +78,16 @@ class FeatureIntegrationTest {
         String token=account(), other=account();
         String a=wallet(token,"Cash",10000), b=wallet(token,"Bank",20000), c=category(token,"Coffee","EXPENSE");
         LocalDate now=LocalDate.now(); String date=now.toString(), month=YearMonth.from(now).toString();
-        post(token,"budgets",Map.of("categoryId",c,"month",month,"limit",1000));
+        var budget=post(token,"budget-plans",Map.of("categoryId",c,"month",month,"limit",1000,"name","Coffee","icon","coffee"));
         post(token,"transactions",Map.of("type","EXPENSE","amount",200,"walletId",a,"categoryId",c,"date",date));
         post(token,"transactions",Map.of("type","TRANSFER","amount",300,"walletId",b,"toWalletId",a,"date",date));
         post(token,"transactions",Map.of("type","ADJUSTMENT","amount",100,"walletId",a,"date",date));
-        var list=exchange(token,HttpMethod.GET,"budgets?month="+month,null,List.class).getBody();
+        var list=exchange(token,HttpMethod.GET,"budget-plans?month="+month,null,List.class).getBody();
         assertThat(list).hasSize(1);
-        var budget=(Map<?,?>) list.get(0); assertThat(number(budget,"spent")).isEqualTo(200); assertThat(number(budget,"remaining")).isEqualTo(800);
+        var row=(Map<?,?>) list.get(0); assertThat(number(row,"spent")).isEqualTo(200); assertThat(number(row,"remaining")).isEqualTo(800);
         var report=summary(token,date,date); assertThat(number(report,"expense")).isEqualTo(200); assertThat(number(report,"income")).isZero(); assertThat(number(report,"balance")).isEqualTo(29900);
-        assertThat(exchange(other,HttpMethod.GET,"budgets?month="+month,null,List.class).getBody()).isEmpty();
-        assertThat(exchange(other,HttpMethod.PATCH,"budgets/"+budget.get("id"),Map.of("limit",900),Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        assertThat(exchange(other,HttpMethod.GET,"budget-plans?month="+month,null,List.class).getBody()).isEmpty();
+        assertThat(exchange(other,HttpMethod.PATCH,"budget-plans/"+budget.get("id")+"/periods/"+month,Map.of("limit",900),Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
     @Test void savingsContributionsDoNotAlterLedgerAndAreOwnerScoped() {
         String token=account(), other=account(); wallet(token,"Cash",10000); String date=LocalDate.now().toString();
@@ -148,7 +148,7 @@ class FeatureIntegrationTest {
         assertThat(categoryNamed(rows(other,"categories"),"Cà phê")).isNotEqualTo(coffee);
         assertThat(rows(me,"wallets")).isEmpty();
         assertThat(rows(me,"transactions")).isEmpty();
-        assertThat(rows(me,"budgets?month=2026-12")).isEmpty();
+        assertThat(rows(me,"budget-plans?month=2026-12")).isEmpty();
         assertThat(rows(me,"recurring")).isEmpty();
         assertThat(number(summary(me,"2026-12-01","2026-12-31"),"balance")).isZero();
     }
@@ -187,9 +187,9 @@ class FeatureIntegrationTest {
         post(me,"transactions",Map.of("type","TRANSFER","walletId",cash,"toWalletId",bank,"amount",100000,"date",date));
         post(me,"transactions",Map.of("type","ADJUSTMENT","walletId",bank,"amount",9000,"date",date));
         status(me,HttpMethod.POST,"transactions",line(cash,root,1,date,"Group"),HttpStatus.BAD_REQUEST);
-        assertThat(number(post(me,"budgets",Map.of("categoryId",root,"month","2026-12","limit",90000)),"spent")).isEqualTo(60000);
-        assertThat(number(post(me,"budgets",Map.of("categoryId",leaf2,"month","2026-12","limit",50000)),"spent")).isEqualTo(35000);
-        assertThat(number(post(me,"budgets",Map.of("categoryId",root,"month","2027-01","limit",90000)),"spent")).isZero();
+        assertThat(number(post(me,"budget-plans",Map.of("categoryId",root,"month","2026-12","limit",90000,"name","Nhóm thử","icon","food")),"spent")).isEqualTo(60000);
+        assertThat(number(post(me,"budget-plans",Map.of("categoryId",leaf2,"month","2026-12","limit",50000,"name","Cà phê","icon","coffee")),"spent")).isEqualTo(35000);
+        assertThat(rows(me,"budget-plans?month=2027-01")).anyMatch(x->root.equals(x.get("categoryId"))&&number(x,"spent")==0);
         var r=summary(me,date,date);
         assertThat(number(r,"expense")).isEqualTo(60000);assertThat(number(r,"income")).isZero();
         assertThat(r.get("byCategory")).isEqualTo(List.of(Map.of("categoryId",leaf2,"amount",35000),Map.of("categoryId",leaf1,"amount",25000)));
@@ -229,7 +229,7 @@ class FeatureIntegrationTest {
         String rule=post(me,"recurring",Map.of("transaction",old,"frequency","YEARLY","nextDate","2099-01-01","active",false)).get("id").toString();
         String leaf=post(me,"categories",child("Lunch",group)).get("id").toString();
         post(me,"transactions",line(cash,leaf,25000,date,"Child"));
-        var budget=post(me,"budgets",Map.of("categoryId",group,"month","2026-09","limit",40000));
+        var budget=post(me,"budget-plans",Map.of("categoryId",group,"month","2026-09","limit",40000,"name","Family","icon","family"));
         assertThat(number(budget,"spent")).isEqualTo(32000);
         assertThat(number(budget,"remaining")).isEqualTo(8000);
         assertThat(patch(me,"transactions/"+tx,line(cash,group,7000,date,"Edited note")).get("categoryId")).isEqualTo(group);
@@ -259,7 +259,7 @@ class FeatureIntegrationTest {
             .anyMatch(x->"Final note".equals(x.get("note"))&&restoredGroup.equals(x.get("categoryId")));
         assertThat(summary(me,date,date).get("byParentCategory")).isEqualTo(List.of(Map.of("categoryId",restoredGroup,"amount",32000)));
         assertThat(rows(me,"recurring").get(0).get("active")).isEqualTo(false);
-        assertThat(number(rows(me,"budgets?month=2026-09").get(0),"spent")).isEqualTo(32000);
+        assertThat(number(rows(me,"budget-plans?month=2026-09").get(0),"spent")).isEqualTo(32000);
         // A v1 file from a flat installation may omit the optional parentId key entirely.
         for(var c:snap.path("categories"))((com.fasterxml.jackson.databind.node.ObjectNode)c).remove("parentId");
         status(me,HttpMethod.POST,"backup/restore",snap,HttpStatus.NO_CONTENT);
@@ -378,7 +378,7 @@ class FeatureIntegrationTest {
         assertThat(number(patch(me,"transactions/"+id,transfer),"amount")).isEqualTo(6000);
     }
 
-    @Test void sharedBudgetCountsDistinctCoverageOnceAndKeepsLegacyScopeEditsAtomic() {
+    @Test void sharedBudgetCountsDistinctCoverageOnceAndRollsBackConflictingEdits() {
         String me=account(),other=account(),cash=wallet(me,"Cash",100000),bank=wallet(me,"Bank",300000);
         String root=category(me,"Meals","EXPENSE"), sibling=category(me,"Music","EXPENSE");
         String extra=category(me,"Bike","EXPENSE"), foreign=category(other,"Foreign","EXPENSE"),income=category(me,"Salary","INCOME");
@@ -392,7 +392,7 @@ class FeatureIntegrationTest {
         post(me,"transactions",line(cash,extra,4000,date,"Bike"));
         post(me,"transactions",Map.of("type","TRANSFER","walletId",bank,"toWalletId",cash,"amount",100000,"date",date));
         post(me,"transactions",Map.of("type","ADJUSTMENT","walletId",cash,"amount",5000,"date",date));
-        var shared=post(me,"budgets",Map.of("month",month,"limit",120000,"categoryIds",List.of(root,sibling),"name","  Chi tiêu gia đình  ","icon","family"));
+        var shared=post(me,"budget-plans",Map.of("month",month,"limit",120000,"categoryIds",List.of(root,sibling),"name","  Chi tiêu gia đình  ","icon","family"));
         String id=shared.get("id").toString();
         assertThat(shared.get("categoryId")).isNull();
         assertThat(shared.get("name")).isEqualTo("Chi tiêu gia đình");
@@ -401,47 +401,45 @@ class FeatureIntegrationTest {
         assertThat(number(shared,"spent")).isEqualTo(77000);
         assertThat(number(shared,"remaining")).isEqualTo(43000);
         assertThat(number(summary(me,date,date),"expense")).isEqualTo(81000);
-        var legacy=post(me,"budgets",Map.of("month",month,"limit",50000,"categoryId",c2));
-        String legacyId=legacy.get("id").toString();
-        assertThat(legacy.get("categoryId")).isEqualTo(c2);
-        assertThat(legacy.get("name")).isNull();assertThat(legacy.get("icon")).isNull();
-        assertThat(legacy.get("categoryIds")).isEqualTo(List.of(c2));
-        assertThat(number(legacy,"spent")).isEqualTo(35000);
+        var coffee=post(me,"budget-plans",Map.of("month",month,"limit",50000,"categoryIds",List.of(c2),"name","Cà phê","icon","coffee"));
+        String coffeeId=coffee.get("id").toString();
+        assertThat(coffee.get("categoryId")).isEqualTo(c2);
+        assertThat(coffee.get("categoryIds")).isEqualTo(List.of(c2));
+        assertThat(number(coffee,"spent")).isEqualTo(35000);
         for(var bad:List.of(List.of(root,c1),List.of(root,root),List.of(root,income),List.of(root,foreign)))
-            status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",bad),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",List.of()),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",List.of(extra),"categoryId",income),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryIds",List.of(extra,sibling)),HttpStatus.CONFLICT);
-        status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryId",root),HttpStatus.CONFLICT);
-        assertThat(rows(me,"budgets?month="+month)).hasSize(2);
-        assertThat(rows(other,"budgets?month="+month)).isEmpty();
-        status(other,HttpMethod.PATCH,"budgets/"+id,Map.of("name","Foreign rename","icon","gift"),HttpStatus.NOT_FOUND);
-        status(me,HttpMethod.PATCH,"budgets/"+id,Map.of("categoryIds",List.of(extra,c2),"name","Must roll back","icon","gift"),HttpStatus.CONFLICT);
-        var unchanged=rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow();
+            status(me,HttpMethod.POST,"budget-plans",Map.of("month",month,"limit",100000,"categoryIds",bad,"name","Bad","icon","gift"),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budget-plans",Map.of("month",month,"limit",100000,"categoryIds",List.of(),"name","Bad","icon","gift"),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budget-plans",Map.of("month",month,"limit",100000,"categoryIds",List.of(extra),"categoryId",income,"name","Bad","icon","gift"),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budget-plans",Map.of("month",month,"limit",100000,"categoryIds",List.of(extra,sibling),"name","Bad","icon","gift"),HttpStatus.CONFLICT);
+        status(me,HttpMethod.POST,"budget-plans",Map.of("month",month,"limit",100000,"categoryId",root,"name","Bad","icon","gift"),HttpStatus.CONFLICT);
+        assertThat(rows(me,"budget-plans?month="+month)).hasSize(2);
+        assertThat(rows(other,"budget-plans?month="+month)).isEmpty();
+        status(other,HttpMethod.PATCH,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","name","Foreign rename","icon","gift"),HttpStatus.NOT_FOUND);
+        status(me,HttpMethod.PATCH,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","categoryIds",List.of(extra,c2),"name","Must roll back","icon","gift"),HttpStatus.CONFLICT);
+        var unchanged=rows(me,"budget-plans?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow();
         assertThat(unchanged).isEqualTo(shared);
         patch(me,"categories/"+sibling,Map.of("name","Entertainment"));
-        var renamed=patch(me,"budgets/"+id,Map.of("name","Cuối tuần","icon","travel"));
+        var renamed=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","name","Cuối tuần","icon","travel"));
         assertThat(renamed.get("name")).isEqualTo("Cuối tuần");
         assertThat(renamed.get("icon")).isEqualTo("travel");
         assertThat(renamed.get("categoryIds")).isEqualTo(shared.get("categoryIds"));
         assertThat(number(renamed,"spent")).isEqualTo(number(shared,"spent"));
-        var moved=patch(me,"budgets/"+id,Map.of("categoryIds",List.of(root,extra)));
+        var moved=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","categoryIds",List.of(root,extra)));
         assertThat(moved.get("id")).isEqualTo(id);
         assertThat(moved.get("month")).isEqualTo(month);
         assertThat(number(moved,"limit")).isEqualTo(120000);
         assertThat(number(moved,"spent")).isEqualTo(71000);
         assertThat(moved.get("name")).isEqualTo("Cuối tuần");assertThat(moved.get("icon")).isEqualTo("travel");
-        var lowered=patch(me,"budgets/"+id,Map.of("limit",70000));
+        var lowered=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","limit",70000));
         assertThat(lowered.get("categoryIds")).isEqualTo(moved.get("categoryIds"));
         assertThat(number(lowered,"remaining")).isEqualTo(-1000);
-        status(me,HttpMethod.PATCH,"budgets/"+id,Map.of("month","2026-10"),HttpStatus.BAD_REQUEST);
-        var single=patch(me,"budgets/"+id,Map.of("categoryId",extra));
+        var single=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","categoryId",extra));
         assertThat(single.get("categoryId")).isEqualTo(extra);
         assertThat(single.get("categoryIds")).isEqualTo(List.of(extra));
         assertThat(number(single,"spent")).isEqualTo(4000);
         assertThat(single.get("name")).isEqualTo("Cuối tuần");assertThat(single.get("icon")).isEqualTo("travel");
-        status(me,HttpMethod.DELETE,"budgets/"+legacyId,null,HttpStatus.NO_CONTENT);
-        var reallocated=post(me,"budgets",Map.of("categoryId",c2,"categoryIds",List.of(c2),"month",month,"limit",40000));
+        status(me,HttpMethod.DELETE,"budget-plans/"+coffeeId+"/periods/"+month+"?apply=FUTURE",null,HttpStatus.NO_CONTENT);
+        var reallocated=post(me,"budget-plans",Map.of("categoryIds",List.of(c2),"month",month,"limit",40000,"name","Cà phê","icon","coffee"));
         assertThat(number(reallocated,"spent")).isEqualTo(35000);
         assertThat(number(summary(me,date,date),"expense")).isEqualTo(81000);
     }
@@ -452,36 +450,51 @@ class FeatureIntegrationTest {
         String optional=category(me,"Additional","EXPENSE"), solo=category(me,"Legacy solo","EXPENSE");
         post(me,"transactions",line(cash,root,25000,date,"Direct"));
         post(me,"transactions",line(cash,child,35000,date,"Child"));
-        String id=post(me,"budgets",Map.of("categoryIds",List.of(root,child),"month",month,"limit",100000,"name","Quỹ tháng này","icon","gift")).get("id").toString();
-        post(me,"budgets",Map.of("categoryId",solo,"month",month,"limit",50000));
+        String id=post(me,"budget-plans",Map.of("categoryIds",List.of(root,child),"month",month,"limit",100000,"name","Quỹ tháng này","icon","gift")).get("id").toString();
+        post(me,"budget-plans",Map.of("categoryId",solo,"month",month,"limit",50000,"name","Legacy solo","icon","budget"));
         patch(me,"categories/"+child,Map.of("parentId",root));
-        var after=patch(me,"budgets/"+id,Map.of("limit",80000));
+        var after=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","FUTURE","limit",80000));
         assertThat(number(after,"spent")).isEqualTo(60000);
         patch(me,"categories/"+child,Map.of("archived",true));
-        var expanded=patch(me,"budgets/"+id,Map.of("categoryIds",List.of(root,child,optional)));
+        var expanded=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","categoryIds",List.of(root,child,optional)));
         assertThat(number(expanded,"spent")).isEqualTo(60000);
-        status(me,HttpMethod.POST,"budgets",Map.of("categoryIds",List.of(child),"month","2026-12","limit",1000),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"budget-plans",Map.of("categoryIds",List.of(child),"month","2026-12","limit",1000,"name","Later","icon","gift"),HttpStatus.BAD_REQUEST);
         var snapshot=exchange(me,HttpMethod.GET,"backup",null,com.fasterxml.jackson.databind.node.ObjectNode.class).getBody();
         var bad=snapshot.deepCopy();
-        for(var budget:bad.path("budgets"))
-            if(budget.path("id").asText().equals(id))
-                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).withArray("categoryIds").add(solo);
+        for(var term:bad.path("budgetPlanTerms"))
+            if(term.path("planId").asText().equals(id))
+                ((com.fasterxml.jackson.databind.node.ObjectNode)term).withArray("categoryIds").add(solo);
         status(me,HttpMethod.POST,"backup/restore",bad,HttpStatus.BAD_REQUEST);
         assertThat(rows(me,"transactions")).hasSize(2);
-        assertThat(rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
+        assertThat(rows(me,"budget-plans?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
         var invalidIdentity=snapshot.deepCopy();
-        for(var budget:invalidIdentity.path("budgets"))
-            if(budget.path("id").asText().equals(id))
-                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).put("name"," ");
+        for(var term:invalidIdentity.path("budgetPlanTerms"))
+            if(term.path("planId").asText().equals(id))
+                ((com.fasterxml.jackson.databind.node.ObjectNode)term).put("name"," ");
         status(me,HttpMethod.POST,"backup/restore",invalidIdentity,HttpStatus.BAD_REQUEST);
-        assertThat(rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
-        for(var budget:snapshot.path("budgets"))
-            if(budget.path("categoryIds").size()==1)
-                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).remove(List.of("categoryIds","name","icon"));
+        assertThat(rows(me,"budget-plans?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
+        // A v1 backup stores the solo limit as a legacy one-month budget without optional fields;
+        // restore must convert it back into a plan with a default identity.
+        var legacyBudgets=snapshot.withArray("budgets");
+        var terms=(com.fasterxml.jackson.databind.node.ArrayNode)snapshot.path("budgetPlanTerms");
+        for(int i=terms.size()-1;i>=0;i--){
+            var term=terms.get(i);
+            if(term.path("categoryIds").size()==1){
+                var legacy=legacyBudgets.addObject();
+                legacy.put("id",term.path("id").asText());
+                legacy.put("categoryId",term.path("categoryIds").get(0).asText());
+                legacy.put("month",term.path("month").asText());
+                legacy.put("limit",term.path("limit").asLong());
+                terms.remove(i);
+                var plans=(com.fasterxml.jackson.databind.node.ArrayNode)snapshot.path("budgetPlans");
+                for(int p=plans.size()-1;p>=0;p--)
+                    if(plans.get(p).path("id").asText().equals(term.path("planId").asText()))plans.remove(p);
+            }
+        }
         status(me,HttpMethod.POST,"backup/restore",snapshot,HttpStatus.NO_CONTENT);
         var cats=rows(me,"categories");
         String root2=categoryNamed(cats,"Root"),child2=categoryNamed(cats,"Future child"),optional2=categoryNamed(cats,"Additional"),solo2=categoryNamed(cats,"Legacy solo");
-        var restored=rows(me,"budgets?month="+month);
+        var restored=rows(me,"budget-plans?month="+month);
         assertThat(restored).hasSize(2);
         var shared=restored.stream().filter(b->((List<?>)b.get("categoryIds")).size()==3).findFirst().orElseThrow();
         assertThat(shared.get("categoryId")).isNull();
@@ -489,7 +502,7 @@ class FeatureIntegrationTest {
         assertThat(number(shared,"spent")).isEqualTo(60000);
         assertThat(number(shared,"remaining")).isEqualTo(20000);
         assertThat(shared.get("name")).isEqualTo("Quỹ tháng này");assertThat(shared.get("icon")).isEqualTo("gift");
-        assertThat(restored).anyMatch(b->solo2.equals(b.get("categoryId"))&&List.of(solo2).equals(b.get("categoryIds"))&&b.get("name")==null&&b.get("icon")==null);
+        assertThat(restored).anyMatch(b->solo2.equals(b.get("categoryId"))&&List.of(solo2).equals(b.get("categoryIds"))&&"Ngân sách".equals(b.get("name"))&&"budget".equals(b.get("icon")));
         assertThat(number(summary(me,date,date),"expense")).isEqualTo(60000);
     }
 
@@ -499,21 +512,21 @@ class FeatureIntegrationTest {
         for(String field:List.of("name","icon")){
             for(Object invalid:Arrays.asList(null,"   ","a".repeat(field.equals("name")?129:65),12,List.of("text"),"a\nb")){
                 draft.put(field,invalid);
-                status(me,HttpMethod.POST,"budgets",draft,HttpStatus.BAD_REQUEST);
+                status(me,HttpMethod.POST,"budget-plans",draft,HttpStatus.BAD_REQUEST);
             }
             draft.remove(field);
         }
-        assertThat(rows(me,"budgets?month="+month)).isEmpty();
-        var old=post(me,"budgets",Map.of("categoryIds",List.of(selected),"month",month,"limit",10000));
+        assertThat(rows(me,"budget-plans?month="+month)).isEmpty();
+        var old=post(me,"budget-plans",Map.of("categoryIds",List.of(selected),"month",month,"limit",10000,"name","Sơ khai","icon","gift"));
         String id=old.get("id").toString();
-        var named=patch(me,"budgets/"+id,Map.of("name","Cần thiết","icon","market"));
+        var named=patch(me,"budget-plans/"+id+"/periods/"+month,Map.of("apply","MONTH","name","Cần thiết","icon","market"));
         assertThat(named.get("name")).isEqualTo("Cần thiết");
         assertThat(named.get("icon")).isEqualTo("market");
         for(String field:List.of("name","icon")){
-            var invalid=new HashMap<String,Object>();invalid.put(field,null);invalid.put("limit",1);
-            status(me,HttpMethod.PATCH,"budgets/"+id,invalid,HttpStatus.BAD_REQUEST);
+            var invalid=new HashMap<String,Object>();invalid.put("apply","MONTH");invalid.put(field,null);invalid.put("limit",1);
+            status(me,HttpMethod.PATCH,"budget-plans/"+id+"/periods/"+month,invalid,HttpStatus.BAD_REQUEST);
         }
-        assertThat(rows(me,"budgets?month="+month).getFirst()).isEqualTo(named);
+        assertThat(rows(me,"budget-plans?month="+month).getFirst()).isEqualTo(named);
     }
 
     @Test void concurrentBudgetWritersCannotAllocateTheSameCategoryForOneMonth() throws Exception {
@@ -524,15 +537,15 @@ class FeatureIntegrationTest {
             var results=new ArrayList<java.util.concurrent.Future<HttpStatusCode>>();
             for(String other:List.of(a,b))results.add(pool.submit(()->{
                 gate.await();
-                return exchange(me,HttpMethod.POST,"budgets",Map.of("categoryIds",List.of(common,other),"month",month,"limit",100000),Map.class).getStatusCode();
+                return exchange(me,HttpMethod.POST,"budget-plans",Map.of("categoryIds",List.of(common,other),"month",month,"limit",100000,"name","Share","icon","gift"),Map.class).getStatusCode();
             }));
             gate.countDown();
             assertThat(List.of(results.get(0).get(8,java.util.concurrent.TimeUnit.SECONDS),results.get(1).get(8,java.util.concurrent.TimeUnit.SECONDS)))
                 .containsExactlyInAnyOrder(HttpStatus.OK,HttpStatus.CONFLICT);
         }
-        var budgets=rows(me,"budgets?month="+month);
-        assertThat(budgets).hasSize(1);
-        assertThat((List<?>)budgets.getFirst().get("categoryIds")).hasSize(2);
+        var plans=rows(me,"budget-plans?month="+month);
+        assertThat(plans).hasSize(1);
+        assertThat((List<?>)plans.getFirst().get("categoryIds")).hasSize(2);
     }
 
     @Test void walletIconsRemainUserSelectedAndNewMarketCategoryUsesMarketIcon() {
@@ -559,14 +572,16 @@ class FeatureIntegrationTest {
             sql.execute("insert into categories(id,user_id,name,type) values('"+category+"','"+user+"','Preserve','EXPENSE')");
             sql.execute("insert into budgets(id,user_id,category_id,month,amount) values('"+budget+"','"+user+"','"+category+"','2026-09-01',123456)");
             org.flywaydb.core.Flyway.configure().dataSource(url,"postgres","").schemas(schema).defaultSchema(schema).load().migrate();
-            try(var row=sql.executeQuery("select b.id,b.amount,b.month,b.category_id,c.category_id,b.name,b.icon from budgets b join budget_categories c on c.budget_id=b.id")){
+            try(var row=sql.executeQuery("select p.id,t.amount,t.month,t.only_month,t.active,t.name,t.icon,c.category_id from budget_plans p join budget_plan_terms t on t.plan_id=p.id join budget_plan_categories c on c.term_id=t.id")){
                 assertThat(row.next()).isTrue();
                 assertThat(row.getObject(1,UUID.class)).isEqualTo(budget);
                 assertThat(row.getLong(2)).isEqualTo(123456);
                 assertThat(row.getObject(3,LocalDate.class)).isEqualTo(LocalDate.of(2026,9,1));
-                assertThat(row.getObject(4,UUID.class)).isEqualTo(category);
-                assertThat(row.getObject(5,UUID.class)).isEqualTo(category);
-                assertThat(row.getString(6)).isNull();assertThat(row.getString(7)).isNull();
+                assertThat(row.getBoolean(4)).isTrue();
+                assertThat(row.getBoolean(5)).isTrue();
+                assertThat(row.getString(6)).isEqualTo("Preserve");
+                assertThat(row.getString(7)).isEqualTo("budget");
+                assertThat(row.getObject(8,UUID.class)).isEqualTo(category);
                 assertThat(row.next()).isFalse();
             }
         }
@@ -578,7 +593,6 @@ class FeatureIntegrationTest {
         var plan=post(me,"budget-plans",Map.of("month",jan.toString(),"limit",1000,"name","Every month","icon","food","categoryIds",List.of(cat)));
         String id=plan.get("id").toString();
         assertThat(plan.get("kind")).isEqualTo("MONTHLY");
-        assertThat(rows(me,"budgets?month="+jan)).isEmpty();
         assertThat(rows(me,"budget-plans?month="+jan.minusMonths(1))).isEmpty();
         assertThat(rows(me,"budget-plans?month="+jan.plusYears(3))).hasSize(1).allMatch(x->x.get("id").equals(id)&&number(x,"limit")==1000);
         post(me,"transactions",line(w,cat,200,feb.atDay(8).toString(),"Future"));
@@ -602,53 +616,28 @@ class FeatureIntegrationTest {
           "select count(*) from budget_plan_terms where plan_id=?",Integer.class,UUID.fromString(id))).isEqualTo(3);
     }
 
-    @Test void persistentConflictsAndStopsAreAtomicAcrossLegacyBudgets(){
+    @Test void persistentConflictsAndStopsAreAtomic(){
         String me=account(),cat=category(me,"Travel","EXPENSE");
         YearMonth jan=YearMonth.now().plusMonths(1),feb=jan.plusMonths(1),mar=jan.plusMonths(2),apr=jan.plusMonths(3);
-        var legacy=post(me,"budgets",Map.of("month",mar.toString(),"limit",1000,"name","Travel","icon","travel","categoryIds",List.of(cat)));
+        var blocker=post(me,"budget-plans",Map.of("month",mar.toString(),"limit",1000,"name","Travel","icon","travel","categoryIds",List.of(cat)));
         var params=Map.of("month",jan.toString(),"limit",1000,"name","Forever","icon","travel","categoryIds",List.of(cat));
         status(me,HttpMethod.POST,"budget-plans",params,HttpStatus.CONFLICT);
         assertThat(rows(me,"budget-plans?month="+jan)).isEmpty();
-        assertThat(rows(me,"budgets?month="+mar)).hasSize(1);
-        status(me,HttpMethod.DELETE,"budgets/"+legacy.get("id"),null,HttpStatus.NO_CONTENT);
+        assertThat(rows(me,"budget-plans?month="+mar)).hasSize(1);
+        status(me,HttpMethod.DELETE,"budget-plans/"+blocker.get("id")+"/periods/"+mar+"?apply=FUTURE",null,HttpStatus.NO_CONTENT);
         var plan=post(me,"budget-plans",params);String id=plan.get("id").toString();
-        status(me,HttpMethod.POST,"budgets",Map.of("month",apr.toString(),"limit",1000,"categoryIds",List.of(cat)),HttpStatus.CONFLICT);
-        assertThat(rows(me,"budgets?month="+apr)).isEmpty();
+        status(me,HttpMethod.POST,"budget-plans",Map.of("month",apr.toString(),"limit",1000,"name","Later","icon","travel","categoryIds",List.of(cat)),HttpStatus.CONFLICT);
         status(me,HttpMethod.POST,"budget-plans",params,HttpStatus.CONFLICT);
         status(me,HttpMethod.DELETE,"budget-plans/"+id+"/periods/"+feb+"?apply=MONTH",null,HttpStatus.NO_CONTENT);
         assertThat(rows(me,"budget-plans?month="+feb)).isEmpty();
         assertThat(rows(me,"budget-plans?month="+mar)).hasSize(1);
-        post(me,"budgets",Map.of("month",feb.toString(),"limit",2000,"categoryIds",List.of(cat)));
         status(me,HttpMethod.PATCH,"budget-plans/"+id+"/periods/"+jan,Map.of("apply","FUTURE","limit",1500),HttpStatus.OK);
         assertThat(rows(me,"budget-plans?month="+feb)).isEmpty();
+        assertThat(number(rows(me,"budget-plans?month="+jan).getFirst(),"limit")).isEqualTo(1500);
         status(me,HttpMethod.DELETE,"budget-plans/"+id+"/periods/"+mar+"?apply=FUTURE",null,HttpStatus.NO_CONTENT);
         assertThat(rows(me,"budget-plans?month="+jan)).hasSize(1);
         assertThat(rows(me,"budget-plans?month="+apr)).isEmpty();
-        post(me,"budgets",Map.of("month",apr.toString(),"limit",1000,"categoryIds",List.of(cat)));
-    }
-
-    @Test void explicitPromotionAndBackupRetainPersistentBudgetHistory(){
-        String me=account(),cat=category(me,"Family","EXPENSE");
-        YearMonth jan=YearMonth.now().plusMonths(1),feb=jan.plusMonths(1),mar=jan.plusMonths(2);
-        var legacy=post(me,"budgets",Map.of("month",jan.toString(),"limit",3000,"categoryIds",List.of(cat)));
-        var plan=post(me,"budget-plans/from-budget/"+legacy.get("id"),Map.of("name","Family plan","icon","family"));
-        String id=plan.get("id").toString();
-        assertThat(number(plan,"limit")).isEqualTo(3000);
-        assertThat(rows(me,"budgets?month="+jan)).isEmpty();
-        patch(me,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","MONTH","limit",5000));
-        var snapshot=exchange(me,HttpMethod.GET,"backup",null,com.fasterxml.jackson.databind.node.ObjectNode.class).getBody();
-        assertThat(snapshot.path("budgetPlans").size()).isOne();
-        assertThat(snapshot.path("budgetPlanTerms").size()).isEqualTo(2);
-        var invalid=snapshot.deepCopy();
-        ((com.fasterxml.jackson.databind.node.ObjectNode)invalid.path("budgetPlanTerms").get(0)).put("planId",UUID.randomUUID().toString());
-        status(me,HttpMethod.POST,"backup/restore",invalid,HttpStatus.BAD_REQUEST);
-        assertThat(rows(me,"budget-plans?month="+feb)).hasSize(1);
-        status(me,HttpMethod.POST,"backup/restore",snapshot,HttpStatus.NO_CONTENT);
-        var restored=rows(me,"budget-plans?month="+feb).getFirst();
-        assertThat(restored.get("id")).isNotEqualTo(id);
-        assertThat(restored.get("name")).isEqualTo("Family plan");
-        assertThat(restored.get("icon")).isEqualTo("family");
-        assertThat(number(restored,"limit")).isEqualTo(5000);
-        assertThat(number(rows(me,"budget-plans?month="+mar).getFirst(),"limit")).isEqualTo(3000);
+        // A future stop frees later months for other writers without touching history.
+        post(me,"budget-plans",Map.of("month",apr.toString(),"limit",1000,"name","Later","icon","travel","categoryIds",List.of(cat)));
     }
 }

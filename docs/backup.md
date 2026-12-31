@@ -12,7 +12,7 @@ Arrays contain:
 - tags: id, name
 - transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt
 - transactionTags: transactionId, tagId
-- budgets: id, categoryIds (nonempty list), legacy categoryId (singleton ID or null for shared budgets), month (first day ISO date), limit, nullable name and icon (optional presentation only). Legacy v1 backups with only categoryId or without name/icon are accepted; full membership and supplied presentation metadata are preserved on round-trip. Explicit invalid name/icon values fail validation before the ledger is replaced. The new fields extend v1 for newer servers; older servers that do not recognize them may reject an export from a newer server.
+- budgets: present only in older backups. Restore converts each legacy one-month budget into a plan whose single one-month term preserves the original month, limit and categories; an unnamed singleton keeps its category name/icon, otherwise plain defaults are used. Explicit invalid name/icon values fail validation before the ledger is replaced. New exports emit an empty `budgets` array.
 - goals: id, name, targetAmount, targetDate, icon
 - contributions: id, goalId, amount, date
 - recurring: id, template (transaction write payload), frequency, nextDate, active, anchorDay
@@ -21,4 +21,4 @@ Required nullable fields must be present with null when empty. All dates use ISO
 
 ### Persistent budgets
 
-Version 1 backups can optionally include `budgetPlans` (stable plan IDs) and `budgetPlanTerms` (month, onlyMonth, active, amount, name/icon and categoryIds). Restore remaps IDs, validates every effective interval and one-month exception against other plans and existing one-month budgets before replacing the snapshot. Older v1 backups without these arrays remain valid. New snapshots containing recurring plans require a server that supports these fields; older strict servers cannot restore them safely.
+Version 1 backups can optionally include `budgetPlans` (stable plan IDs) and `budgetPlanTerms` (month, onlyMonth, active, amount, name/icon and categoryIds). Restore remaps IDs and validates every effective interval and one-month exception against all plans before replacing the snapshot; a restored legacy one-month budget is a plan that owns only one-month terms. Older v1 backups without these arrays remain valid. New snapshots containing recurring plans require a server that supports these fields; older strict servers cannot restore them safely.

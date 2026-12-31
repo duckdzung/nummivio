@@ -18,3 +18,7 @@ Arrays contain:
 - recurring: id, template (transaction write payload), frequency, nextDate, active, anchorDay
 
 Required nullable fields must be present with null when empty. All dates use ISO format and all amounts are integer minor units.
+
+### Persistent budgets
+
+Version 1 backups can optionally include `budgetPlans` (stable plan IDs) and `budgetPlanTerms` (month, onlyMonth, active, amount, name/icon and categoryIds). Restore remaps IDs, validates every effective interval and one-month exception against other plans and existing one-month budgets before replacing the snapshot. Older v1 backups without these arrays remain valid. New snapshots containing recurring plans require a server that supports these fields; older strict servers cannot restore them safely.

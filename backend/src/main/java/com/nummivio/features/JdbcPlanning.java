@@ -9,7 +9,7 @@ import org.springframework.jdbc.core.JdbcTemplate;import org.springframework.web
 import static com.nummivio.features.Planning.*;
 @org.springframework.stereotype.Service @Transactional
 class JdbcPlanning implements PlanningOperations {
- final JdbcTemplate j;final Quotas quotas;JdbcPlanning(JdbcTemplate j,Quotas quotas){this.j=j;this.quotas=quotas;}
+ final JdbcTemplate j;final Quotas quotas;final BudgetPlans plans;JdbcPlanning(JdbcTemplate j,Quotas quotas,BudgetPlans plans){this.j=j;this.quotas=quotas;this.plans=plans;}
  static String icon(Object v){String icon=Objects.toString(v,"🎯");check(icon.length()<=64);return icon;}
  static final String B="""
      select b.id,b.name,b.icon,b.category_id as "categoryId",to_char(b.month,'YYYY-MM') as month,b.amount as "limit",
@@ -37,7 +37,7 @@ class JdbcPlanning implements PlanningOperations {
    return rows;
  }
 
- private BudgetScope requestedScope(Map<String,Object> command) {
+ static BudgetScope requestedScope(Map<String,Object> command) {
    Object raw=command.get("categoryIds"), legacy=command.get("categoryId");
    if(raw==null && legacy==null)return null;
    List<UUID> ids=null;
@@ -75,7 +75,7 @@ class JdbcPlanning implements PlanningOperations {
    UUID k=UUID.randomUUID();
    j.update("insert into budgets(id,user_id,category_id,month,amount,name,icon) values(?,?,?,?,?,?,?)",
        k,owner,scope.legacyId(),month,limit,identity.name(),identity.icon());
-   insertScope(owner,k,month,scope);
+   insertScope(owner,k,month,scope);plans.assertNoConflicts(owner);
    return one(budgetRows(B+" and b.id=?",owner,k));
  }
 
@@ -95,7 +95,7 @@ class JdbcPlanning implements PlanningOperations {
      if(!new HashSet<>(old).equals(new HashSet<>(requested.categoryIds()))){
        j.update("update budgets set category_id=?,amount=?,name=?,icon=? where id=? and user_id=?",requested.legacyId(),limit,identity.name(),identity.icon(),k,owner);
        j.update("delete from budget_categories where budget_id=? and user_id=?",k,owner);
-       insertScope(owner,k,month,requested);
+       insertScope(owner,k,month,requested);plans.assertNoConflicts(owner);
        return one(budgetRows(B+" and b.id=?",owner,k));
      }
    }

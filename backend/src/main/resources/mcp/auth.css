@@ -1,0 +1,137 @@
+:root {
+  color-scheme: light dark;
+  --ink: #171b17;
+  --paper: #faf9f5;
+  --surface: #f0f1e9;
+  --soft: #e6e9dc;
+  --accent: #d9e5b6;
+  --dot: #a7b85d;
+  --sub: #73786b;
+  --line: #c6cbba;
+  --muted: #595c55;
+  --control: #85887b;
+  --action: #325d47;
+  --danger: #943528;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f3f3ee;
+    --paper: #10110f;
+    --surface: #1d1e1b;
+    --soft: #30362c;
+    --accent: #44573b;
+    --dot: #bdcfa0;
+    --sub: #abb4a3;
+    --line: #434c3d;
+    --muted: #c8c9c1;
+    --control: #75776e;
+    --action: #b9d9ae;
+    --danger: #ffa99d;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 32px 16px;
+  display: flex;
+  color: var(--ink);
+  background: var(--surface);
+  font: 1rem/1.5 Manrope, system-ui, sans-serif;
+}
+main {
+  width: min(100%, 29rem);
+  margin: auto;
+  padding: 36px;
+  border: 1px solid var(--soft);
+  border-radius: 24px;
+  background: var(--paper);
+  box-shadow: 0 12px 40px #171b170a;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+svg { display: block; margin: auto; }
+.brand svg { width: auto; height: 1.875rem; max-width: 100%; }
+.art svg { width: min(100%, 210px); height: auto; margin: 14px auto; }
+h1 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.3; letter-spacing: -.025em; }
+p, details { margin: 8px 0 0; color: var(--muted); font-size: .9375rem; }
+summary { cursor: pointer; width: fit-content; margin: auto; padding: 4px 8px; color: var(--action); }
+code { display: block; padding: 8px; font-size: .8125rem; }
+.stack, .permissions, .actions, .connection, .button { margin-top: 24px; }
+.stack { display: grid; gap: 20px; text-align: left; }
+label { display: block; font-size: .875rem; font-weight: 600; color: var(--muted); }
+input, button, .button { font: inherit; color: inherit; accent-color: var(--action); }
+input:not([type=checkbox], [type=hidden]), button, .button {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--control);
+  padding: 11px 14px;
+  background: var(--paper);
+  color: var(--ink);
+}
+input:not([type=checkbox], [type=hidden]) {
+  margin-top: 8px;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.password { position: relative; }
+.password #password { padding-right: 52px; }
+.password button {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  width: 48px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+}
+input[type=password] + button path:last-child { display: none; }
+button, .button {
+  background: var(--action);
+  color: var(--paper);
+  border: 0;
+  font-size: .9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.button { display: block; text-decoration: none; }
+.secondary { background: var(--paper); color: var(--ink); border: 1px solid var(--control); }
+:focus-visible { outline: 3px solid var(--action); outline-offset: 3px; }
+button:hover, .button:hover { opacity: .9; }
+button:active { opacity: .75; }
+button:disabled { cursor: wait; }
+.permissions { text-align: left; background: var(--surface); border-radius: 16px; padding: 0 16px; }
+.permission { display: flex; align-items: flex-start; gap: 12px; padding: 16px 0; font-weight: 400; }
+.permission + .permission { border-top: 1px solid var(--line); cursor: pointer; }
+input[type=checkbox] { flex: none; width: 20px; height: 20px; margin: 2px 0 0; cursor: inherit; }
+strong { display: block; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.permission strong { margin-bottom: 3px; }
+small { display: inline-block; color: var(--muted); font-size: .75rem; font-weight: 500; margin-left: 4px; }
+.note { margin-top: 16px; font-size: .875rem; }
+.actions { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.connection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 12px;
+}
+.connection button { color: var(--danger); width: auto; }
+[role=alert] { margin: 0; padding: 12px; background: var(--surface); border-radius: 12px; color: var(--danger); }
+@media (max-width: 520px) {
+  body { padding: 0; background: var(--paper); }
+  main { padding: 24px 20px; border: 0; box-shadow: none; }
+}
+@media (max-height: 740px) {
+  body { padding-block: 0; }
+  main { padding-block: 20px; }
+  .art svg { width: 144px; margin-block: 8px; }
+}
+@media (max-height: 600px) {
+  .art { display: none; }
+  h1 { margin-top: 16px; }
+}

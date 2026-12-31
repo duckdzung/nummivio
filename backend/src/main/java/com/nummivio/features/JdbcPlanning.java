@@ -1,5 +1,6 @@
 package com.nummivio.features;
 import com.nummivio.domain.BudgetScope;
+import com.nummivio.domain.BudgetIdentity;
 import com.nummivio.infrastructure.JdbcCategoryTree;
 import com.nummivio.infrastructure.Quotas;
 import java.time.*;import java.util.*;import java.security.Principal;
@@ -11,7 +12,7 @@ class JdbcPlanning implements PlanningOperations {
  final JdbcTemplate j;final Quotas quotas;JdbcPlanning(JdbcTemplate j,Quotas quotas){this.j=j;this.quotas=quotas;}
  static String icon(Object v){String icon=Objects.toString(v,"🎯");check(icon.length()<=64);return icon;}
  static final String B="""
-     select b.id,b.category_id as "categoryId",to_char(b.month,'YYYY-MM') as month,b.amount as "limit",
+     select b.id,b.name,b.icon,b.category_id as "categoryId",to_char(b.month,'YYYY-MM') as month,b.amount as "limit",
             scope.ids as "categoryIds",s.spent,s.planned,b.amount-s.spent as remaining
      from budgets b cross join lateral (
        select string_agg(bc.category_id::text,',' order by bc.category_id) ids
@@ -66,21 +67,25 @@ class JdbcPlanning implements PlanningOperations {
    check(scope!=null);
    LocalDate month=month(String.valueOf(b.get("month")));
    long limit=money(b.get("limit"));
+   var identity=new BudgetIdentity(b.containsKey("name")?BudgetIdentity.supplied(b.get("name")):null,
+       b.containsKey("icon")?BudgetIdentity.supplied(b.get("icon")):null);
    JdbcCategoryTree.lock(j,owner,true);
    scope.validate(JdbcCategoryTree.load(j,owner,null),List.of());
    quotas.requireRoom(owner,Quotas.Kind.BUDGETS);
    UUID k=UUID.randomUUID();
-   j.update("insert into budgets(id,user_id,category_id,month,amount) values(?,?,?,?,?)",
-       k,owner,scope.legacyId(),month,limit);
+   j.update("insert into budgets(id,user_id,category_id,month,amount,name,icon) values(?,?,?,?,?,?,?)",
+       k,owner,scope.legacyId(),month,limit,identity.name(),identity.icon());
    insertScope(owner,k,month,scope);
    return one(budgetRows(B+" and b.id=?",owner,k));
  }
 
  public Object budget(UUID owner,UUID k,Map<String,Object>b) {
    JdbcCategoryTree.lock(j,owner,true);
-   var original=one(j.queryForList("select month,amount from budgets where id=? and user_id=? for update",k,owner));
+   var original=one(j.queryForList("select month,amount,name,icon from budgets where id=? and user_id=? for update",k,owner));
    LocalDate month=((java.sql.Date)original.get("month")).toLocalDate();
    long limit=b.containsKey("limit")?money(b.get("limit")):((Number)original.get("amount")).longValue();
+   var identity=new BudgetIdentity(b.containsKey("name")?BudgetIdentity.supplied(b.get("name")):(String)original.get("name"),
+       b.containsKey("icon")?BudgetIdentity.supplied(b.get("icon")):(String)original.get("icon"));
    // Editing membership keeps the budget ID/month; changing a period requires a separate budget.
    if(b.containsKey("month"))check(month.equals(month(String.valueOf(b.get("month")))));
    var requested=requestedScope(b);
@@ -88,13 +93,13 @@ class JdbcPlanning implements PlanningOperations {
      var old=scopeIds(owner,k);
      requested.validate(JdbcCategoryTree.load(j,owner,null),old);
      if(!new HashSet<>(old).equals(new HashSet<>(requested.categoryIds()))){
-       j.update("update budgets set category_id=?,amount=? where id=? and user_id=?",requested.legacyId(),limit,k,owner);
+       j.update("update budgets set category_id=?,amount=?,name=?,icon=? where id=? and user_id=?",requested.legacyId(),limit,identity.name(),identity.icon(),k,owner);
        j.update("delete from budget_categories where budget_id=? and user_id=?",k,owner);
        insertScope(owner,k,month,requested);
        return one(budgetRows(B+" and b.id=?",owner,k));
      }
    }
-   j.update("update budgets set amount=? where id=? and user_id=?",limit,k,owner);
+   j.update("update budgets set amount=?,name=?,icon=? where id=? and user_id=?",limit,identity.name(),identity.icon(),k,owner);
    return one(budgetRows(B+" and b.id=?",owner,k));
  }
 

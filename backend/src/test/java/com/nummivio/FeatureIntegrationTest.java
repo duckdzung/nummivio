@@ -392,9 +392,11 @@ class FeatureIntegrationTest {
         post(me,"transactions",line(cash,extra,4000,date,"Bike"));
         post(me,"transactions",Map.of("type","TRANSFER","walletId",bank,"toWalletId",cash,"amount",100000,"date",date));
         post(me,"transactions",Map.of("type","ADJUSTMENT","walletId",cash,"amount",5000,"date",date));
-        var shared=post(me,"budgets",Map.of("month",month,"limit",120000,"categoryIds",List.of(root,sibling)));
+        var shared=post(me,"budgets",Map.of("month",month,"limit",120000,"categoryIds",List.of(root,sibling),"name","  Chi tiêu gia đình  ","icon","family"));
         String id=shared.get("id").toString();
         assertThat(shared.get("categoryId")).isNull();
+        assertThat(shared.get("name")).isEqualTo("Chi tiêu gia đình");
+        assertThat(shared.get("icon")).isEqualTo("family");
         assertThat(((List<?>)shared.get("categoryIds")).stream().map(Object::toString).toList()).containsExactlyInAnyOrder(root,sibling);
         assertThat(number(shared,"spent")).isEqualTo(77000);
         assertThat(number(shared,"remaining")).isEqualTo(43000);
@@ -402,6 +404,7 @@ class FeatureIntegrationTest {
         var legacy=post(me,"budgets",Map.of("month",month,"limit",50000,"categoryId",c2));
         String legacyId=legacy.get("id").toString();
         assertThat(legacy.get("categoryId")).isEqualTo(c2);
+        assertThat(legacy.get("name")).isNull();assertThat(legacy.get("icon")).isNull();
         assertThat(legacy.get("categoryIds")).isEqualTo(List.of(c2));
         assertThat(number(legacy,"spent")).isEqualTo(35000);
         for(var bad:List.of(List.of(root,c1),List.of(root,root),List.of(root,income),List.of(root,foreign)))
@@ -412,15 +415,22 @@ class FeatureIntegrationTest {
         status(me,HttpMethod.POST,"budgets",Map.of("month",month,"limit",100000,"categoryId",root),HttpStatus.CONFLICT);
         assertThat(rows(me,"budgets?month="+month)).hasSize(2);
         assertThat(rows(other,"budgets?month="+month)).isEmpty();
-        status(other,HttpMethod.PATCH,"budgets/"+id,Map.of("limit",500),HttpStatus.NOT_FOUND);
-        status(me,HttpMethod.PATCH,"budgets/"+id,Map.of("categoryIds",List.of(extra,c2)),HttpStatus.CONFLICT);
+        status(other,HttpMethod.PATCH,"budgets/"+id,Map.of("name","Foreign rename","icon","gift"),HttpStatus.NOT_FOUND);
+        status(me,HttpMethod.PATCH,"budgets/"+id,Map.of("categoryIds",List.of(extra,c2),"name","Must roll back","icon","gift"),HttpStatus.CONFLICT);
         var unchanged=rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow();
         assertThat(unchanged).isEqualTo(shared);
+        patch(me,"categories/"+sibling,Map.of("name","Entertainment"));
+        var renamed=patch(me,"budgets/"+id,Map.of("name","Cuối tuần","icon","travel"));
+        assertThat(renamed.get("name")).isEqualTo("Cuối tuần");
+        assertThat(renamed.get("icon")).isEqualTo("travel");
+        assertThat(renamed.get("categoryIds")).isEqualTo(shared.get("categoryIds"));
+        assertThat(number(renamed,"spent")).isEqualTo(number(shared,"spent"));
         var moved=patch(me,"budgets/"+id,Map.of("categoryIds",List.of(root,extra)));
         assertThat(moved.get("id")).isEqualTo(id);
         assertThat(moved.get("month")).isEqualTo(month);
         assertThat(number(moved,"limit")).isEqualTo(120000);
         assertThat(number(moved,"spent")).isEqualTo(71000);
+        assertThat(moved.get("name")).isEqualTo("Cuối tuần");assertThat(moved.get("icon")).isEqualTo("travel");
         var lowered=patch(me,"budgets/"+id,Map.of("limit",70000));
         assertThat(lowered.get("categoryIds")).isEqualTo(moved.get("categoryIds"));
         assertThat(number(lowered,"remaining")).isEqualTo(-1000);
@@ -429,6 +439,7 @@ class FeatureIntegrationTest {
         assertThat(single.get("categoryId")).isEqualTo(extra);
         assertThat(single.get("categoryIds")).isEqualTo(List.of(extra));
         assertThat(number(single,"spent")).isEqualTo(4000);
+        assertThat(single.get("name")).isEqualTo("Cuối tuần");assertThat(single.get("icon")).isEqualTo("travel");
         status(me,HttpMethod.DELETE,"budgets/"+legacyId,null,HttpStatus.NO_CONTENT);
         var reallocated=post(me,"budgets",Map.of("categoryId",c2,"categoryIds",List.of(c2),"month",month,"limit",40000));
         assertThat(number(reallocated,"spent")).isEqualTo(35000);
@@ -441,7 +452,7 @@ class FeatureIntegrationTest {
         String optional=category(me,"Additional","EXPENSE"), solo=category(me,"Legacy solo","EXPENSE");
         post(me,"transactions",line(cash,root,25000,date,"Direct"));
         post(me,"transactions",line(cash,child,35000,date,"Child"));
-        String id=post(me,"budgets",Map.of("categoryIds",List.of(root,child),"month",month,"limit",100000)).get("id").toString();
+        String id=post(me,"budgets",Map.of("categoryIds",List.of(root,child),"month",month,"limit",100000,"name","Quỹ tháng này","icon","gift")).get("id").toString();
         post(me,"budgets",Map.of("categoryId",solo,"month",month,"limit",50000));
         patch(me,"categories/"+child,Map.of("parentId",root));
         var after=patch(me,"budgets/"+id,Map.of("limit",80000));
@@ -458,9 +469,15 @@ class FeatureIntegrationTest {
         status(me,HttpMethod.POST,"backup/restore",bad,HttpStatus.BAD_REQUEST);
         assertThat(rows(me,"transactions")).hasSize(2);
         assertThat(rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
+        var invalidIdentity=snapshot.deepCopy();
+        for(var budget:invalidIdentity.path("budgets"))
+            if(budget.path("id").asText().equals(id))
+                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).put("name"," ");
+        status(me,HttpMethod.POST,"backup/restore",invalidIdentity,HttpStatus.BAD_REQUEST);
+        assertThat(rows(me,"budgets?month="+month).stream().filter(b->id.equals(b.get("id"))).findFirst().orElseThrow()).isEqualTo(expanded);
         for(var budget:snapshot.path("budgets"))
             if(budget.path("categoryIds").size()==1)
-                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).remove("categoryIds");
+                ((com.fasterxml.jackson.databind.node.ObjectNode)budget).remove(List.of("categoryIds","name","icon"));
         status(me,HttpMethod.POST,"backup/restore",snapshot,HttpStatus.NO_CONTENT);
         var cats=rows(me,"categories");
         String root2=categoryNamed(cats,"Root"),child2=categoryNamed(cats,"Future child"),optional2=categoryNamed(cats,"Additional"),solo2=categoryNamed(cats,"Legacy solo");
@@ -471,8 +488,32 @@ class FeatureIntegrationTest {
         assertThat(((List<?>)shared.get("categoryIds")).stream().map(Object::toString).toList()).containsExactlyInAnyOrder(root2,child2,optional2);
         assertThat(number(shared,"spent")).isEqualTo(60000);
         assertThat(number(shared,"remaining")).isEqualTo(20000);
-        assertThat(restored).anyMatch(b->solo2.equals(b.get("categoryId"))&&List.of(solo2).equals(b.get("categoryIds")));
+        assertThat(shared.get("name")).isEqualTo("Quỹ tháng này");assertThat(shared.get("icon")).isEqualTo("gift");
+        assertThat(restored).anyMatch(b->solo2.equals(b.get("categoryId"))&&List.of(solo2).equals(b.get("categoryIds"))&&b.get("name")==null&&b.get("icon")==null);
         assertThat(number(summary(me,date,date),"expense")).isEqualTo(60000);
+    }
+
+    @Test void budgetIdentityRejectsBlankOverlongAndNonTextFieldsWithoutChangingScope() {
+        String me=account(),selected=category(me,"Budget category","EXPENSE"),month="2026-11";
+        var draft=new HashMap<String,Object>(Map.of("categoryIds",List.of(selected),"month",month,"limit",10000));
+        for(String field:List.of("name","icon")){
+            for(Object invalid:Arrays.asList(null,"   ","a".repeat(field.equals("name")?129:65),12,List.of("text"),"a\nb")){
+                draft.put(field,invalid);
+                status(me,HttpMethod.POST,"budgets",draft,HttpStatus.BAD_REQUEST);
+            }
+            draft.remove(field);
+        }
+        assertThat(rows(me,"budgets?month="+month)).isEmpty();
+        var old=post(me,"budgets",Map.of("categoryIds",List.of(selected),"month",month,"limit",10000));
+        String id=old.get("id").toString();
+        var named=patch(me,"budgets/"+id,Map.of("name","Cần thiết","icon","market"));
+        assertThat(named.get("name")).isEqualTo("Cần thiết");
+        assertThat(named.get("icon")).isEqualTo("market");
+        for(String field:List.of("name","icon")){
+            var invalid=new HashMap<String,Object>();invalid.put(field,null);invalid.put("limit",1);
+            status(me,HttpMethod.PATCH,"budgets/"+id,invalid,HttpStatus.BAD_REQUEST);
+        }
+        assertThat(rows(me,"budgets?month="+month).getFirst()).isEqualTo(named);
     }
 
     @Test void concurrentBudgetWritersCannotAllocateTheSameCategoryForOneMonth() throws Exception {
@@ -518,13 +559,14 @@ class FeatureIntegrationTest {
             sql.execute("insert into categories(id,user_id,name,type) values('"+category+"','"+user+"','Preserve','EXPENSE')");
             sql.execute("insert into budgets(id,user_id,category_id,month,amount) values('"+budget+"','"+user+"','"+category+"','2026-09-01',123456)");
             org.flywaydb.core.Flyway.configure().dataSource(url,"postgres","").schemas(schema).defaultSchema(schema).load().migrate();
-            try(var row=sql.executeQuery("select b.id,b.amount,b.month,b.category_id,c.category_id from budgets b join budget_categories c on c.budget_id=b.id")){
+            try(var row=sql.executeQuery("select b.id,b.amount,b.month,b.category_id,c.category_id,b.name,b.icon from budgets b join budget_categories c on c.budget_id=b.id")){
                 assertThat(row.next()).isTrue();
                 assertThat(row.getObject(1,UUID.class)).isEqualTo(budget);
                 assertThat(row.getLong(2)).isEqualTo(123456);
                 assertThat(row.getObject(3,LocalDate.class)).isEqualTo(LocalDate.of(2026,9,1));
                 assertThat(row.getObject(4,UUID.class)).isEqualTo(category);
                 assertThat(row.getObject(5,UUID.class)).isEqualTo(category);
+                assertThat(row.getString(6)).isNull();assertThat(row.getString(7)).isNull();
                 assertThat(row.next()).isFalse();
             }
         }

@@ -12,7 +12,7 @@ import {normalizeSearch,type Category} from "./ledger";
 import {useTheme,font,space,radius} from "./theme";
 
 const glyphs:SelectOption[]=[
- ["food","Ăn uống"],["coffee","Cà phê"],["transport","Di chuyển"],["motorbike","Xe máy"],["shopping","Mua sắm"],["market","Đi chợ"],["utilities","Hóa đơn"],["entertainment","Giải trí"],["health","Sức khỏe"],["salary","Lương"],["work","Công việc"],["housing","Nhà ở"],["gift","Quà tặng"],["education","Học tập"],["fitness","Thể thao"],["pet","Thú cưng"],["travel","Du lịch"],["phone","Điện thoại"],["other","Khác"]
+ ["food","Ăn uống"],["coffee","Cà phê"],["beer","Nhậu"],["transport","Di chuyển"],["motorbike","Xe máy"],["car","Ô tô"],["repair","Sửa chữa"],["shopping","Mua sắm"],["beauty","Làm đẹp"],["market","Đi chợ"],["utilities","Hóa đơn"],["wifi","Internet"],["entertainment","Giải trí"],["game","Game"],["music","Nhạc"],["health","Sức khỏe"],["salary","Lương"],["loan","Vay nợ"],["gold","Vàng"],["work","Công việc"],["housing","Nhà ở"],["gift","Quà tặng"],["education","Học tập"],["fitness","Thể thao"],["pet","Thú cưng"],["baby","Em bé"],["wedding","Đám cưới"],["charity","Từ thiện"],["travel","Du lịch"],["phone","Điện thoại"],["other","Khác"]
  ].map(([id,title])=>({id,title}));
 export function CategoryEditor({api,cats,kind,old,initialParent,initialName="",onClose,onSaved}:{api:ApiClient;cats:Category[];kind:string;old?:Category;initialParent?:string;initialName?:string;onClose:()=>void;onSaved:(cat:Category,message:string)=>void}){
  const c=useTheme(),{width,fontScale}=useWindowDimensions(),wide=width/fontScale>=300;

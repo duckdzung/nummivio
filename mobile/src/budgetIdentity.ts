@@ -9,6 +9,7 @@ export const budgetIcons:{id:IconName;label:string}[]=[
   {id:"health",label:"Sức khỏe"},{id:"education",label:"Học tập"},{id:"family",label:"Gia đình"},{id:"pet",label:"Thú cưng"},
   {id:"gift",label:"Quà tặng"},{id:"fitness",label:"Thể thao"},{id:"work",label:"Công việc"},{id:"phone",label:"Điện thoại"},
   {id:"subscriptions",label:"Đăng ký"},{id:"insurance",label:"Bảo hiểm"},{id:"tax",label:"Thuế"},{id:"savings",label:"Tiết kiệm"},
+  {id:"beauty",label:"Làm đẹp"},{id:"baby",label:"Em bé"},{id:"beer",label:"Nhậu"},{id:"car",label:"Ô tô"},{id:"charity",label:"Từ thiện"},{id:"game",label:"Game"},{id:"gold",label:"Vàng"},{id:"loan",label:"Vay nợ"},{id:"music",label:"Nhạc"},{id:"repair",label:"Sửa chữa"},{id:"wedding",label:"Đám cưới"},{id:"wifi",label:"Internet"},
   {id:"investment",label:"Đầu tư"},{id:"cash",label:"Tiền mặt"},{id:"bank",label:"Ngân hàng"},{id:"wallet",label:"Ví"},
   {id:"card",label:"Thẻ"},{id:"ewallet",label:"Ví điện tử"},{id:"goal",label:"Mục tiêu"},{id:"other",label:"Khác"},
   {id:"expense",label:"Khoản chi"},{id:"income",label:"Khoản thu"},{id:"salary",label:"Lương"},

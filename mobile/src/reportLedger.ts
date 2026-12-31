@@ -23,3 +23,13 @@ export function reportDrilldownEntries(selected:Tx[],cats:Category[],filter:Repo
   }
   return selected.filter(t=>filter.id===null?(t.categoryId??null)===null:!!t.categoryId&&ids.has(t.categoryId));
 }
+
+/** Budget detail matches the union of configured category scopes, inclusive of
+ * future-dated expenses in the selected month, across all wallets. */
+export function budgetPeriodEntries(tx:Tx[],cats:Category[],categoryIds:string[],from:string,to:string){
+  const ids=new Set(categoryIds),children=new Map<string,string[]>();
+  for(const cat of cats)if(cat.parentId)children.set(cat.parentId,[...(children.get(cat.parentId)||[]),cat.id]);
+  const queue=[...ids];
+  for(let i=0;i<queue.length;i++)for(const child of children.get(queue[i])||[])if(!ids.has(child)){ids.add(child);queue.push(child);}
+  return reportPeriodEntries(tx,from,to).filter(t=>t.type==="EXPENSE"&&!!t.categoryId&&ids.has(t.categoryId));
+}

@@ -84,6 +84,13 @@ class PublisherTests(unittest.TestCase):
         self.assertFalse((self.dest / "latest.properties").exists())
 
 class ProvenanceTests(unittest.TestCase):
+    def test_backend_and_publisher_share_root_owned_store(self):
+        store = "/var/lib/nummivio-updates/android"
+        java = ROOT.parent / "backend/src/main/java/com/nummivio/delivery/AppUpdatesApi.java"
+        self.assertIn("app.updates.directory:" + store, java.read_text())
+        self.assertIn("destination=" + store, (ROOT / "publish-android-update.sh").read_text())
+        self.assertNotIn("destination=/var/lib/nummivio/", (ROOT / "publish-android-update.sh").read_text())
+
     def test_only_successful_exact_tag_workflow(self):
         repo, tag, sha = "owner/repo", "v0.1.19", "a" * 40
         r = dict(workflow_id=3, event="push", head_branch=tag, head_sha=sha, conclusion="success",

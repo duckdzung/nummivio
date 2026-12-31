@@ -128,9 +128,9 @@ class McpIntegrationTest {
         Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of(), "clientInfo", Map.of("name", "e2e", "version", "1")));
     assertThat(initialized.path("result").path("protocolVersion").asText()).isEqualTo("2025-11-25");
     var writerTools = rpc(writer.token(), "tools/list", Map.of()).path("result").path("tools");
-    assertThat(writerTools.size()).isEqualTo(42);
+    assertThat(writerTools.size()).isEqualTo(37);
     var readerTools = rpc(reader.token(), "tools/list", Map.of()).path("result").path("tools");
-    assertThat(readerTools.size()).isLessThan(42).isPositive();
+    assertThat(readerTools.size()).isLessThan(37).isPositive();
     for (var tool : readerTools) assertThat(tool.path("annotations").path("readOnlyHint").asBoolean()).isTrue();
 
     Map<String, Object> walletInput = Map.of("body", Map.of("name", "E2E Cash", "type", "CASH", "openingBalance", 200000));
@@ -162,7 +162,7 @@ class McpIntegrationTest {
               "io.modelcontextprotocol/clientCapabilities":{}}}}
             """)));
     assertThat(modern.statusCode()).as(modern.body()).isEqualTo(200);
-    assertThat(json.readTree(modern.body()).path("result").path("tools").size()).isEqualTo(42);
+    assertThat(json.readTree(modern.body()).path("result").path("tools").size()).isEqualTo(37);
 
     var page = send(writer.browser(), request("/mcp/connections").GET());
     assertThat(page.body()).contains("E2E client");

@@ -85,15 +85,11 @@ class BudgetPlans {
     if(list==null)throw missing();
     return new BudgetTimeline(list).effective(selected).filter(Term::active).orElseThrow(Planning::missing);
   }
-  /** Owner advisory lock must be held by callers, so legacy and recurring writes
+  /** Owner advisory lock must be held by callers, so concurrent writes
    * cannot race into duplicate exact-category coverage. */
   void assertNoConflicts(UUID owner){
     var all=new ArrayList<BudgetTimeline.Allocation>();
     for(var terms:byPlan(owner).values())all.addAll(new BudgetTimeline(terms).allocations());
-    all.addAll(j.query("select month,category_id from budget_categories where user_id=?",(r,i)->{
-      var start=r.getObject(1,LocalDate.class);
-      return new BudgetTimeline.Allocation(r.getObject(2,UUID.class),start,start.plusMonths(1));
-    },owner));
     try{BudgetTimeline.validateNoConflicts(all);}
     catch(IllegalArgumentException ex){throw new ResponseStatusException(HttpStatus.CONFLICT,"Conflicting or invalid record");}
   }
@@ -157,18 +153,5 @@ class BudgetPlans {
     // every month before the selected one and retain a disabled term here.
     if(!only)j.update("delete from budget_plan_terms where user_id=? and plan_id=? and (month>? or (month=? and only_month))",owner,plan,date,date);
     saveTerm(owner,plan,new Term(UUID.randomUUID(),date,only,false,old.limit(),old.identity(),old.scope()));
-  }
-  /** Explicitly convert a legacy one-month limit into an ongoing definition.
-   * The selected month keeps its financial values and categories. */
-  public Object promote(UUID owner,UUID budget,Map<String,Object>b){
-    JdbcCategoryTree.lock(j,owner,true);
-    var old=one(j.queryForList("select month,amount,name,icon from budgets where user_id=? and id=? for update",owner,budget));
-    var date=((java.sql.Date)old.get("month")).toLocalDate();
-    var ids=j.queryForList("select category_id from budget_categories where user_id=? and budget_id=?",UUID.class,owner,budget);
-    var scope=scope(b,new BudgetScope(ids));scope.validate(JdbcCategoryTree.load(j,owner,null),ids);
-    var term=new Term(UUID.randomUUID(),date,false,true,b.containsKey("limit")?money(b.get("limit")):((Number)old.get("amount")).longValue(),
-      identity(b,new BudgetIdentity((String)old.get("name"),(String)old.get("icon"))),scope);
-    j.update("delete from budgets where user_id=? and id=?",owner,budget);
-    return row(owner,newPlan(owner,term),date);
   }
 }

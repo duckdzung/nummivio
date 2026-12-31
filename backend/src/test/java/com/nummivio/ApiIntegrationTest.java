@@ -176,7 +176,9 @@ class ApiIntegrationTest {
                 .is2xxSuccessful())
         .isTrue();
     assertThat(
-            post("budgets", Map.of("categoryId", c, "month", "2026-12", "limit", 1000), token)
+            post("budget-plans",
+                    Map.of("categoryIds", List.of(c), "month", "2026-12", "limit", 1000, "name", "Décembre", "icon", "gift"),
+                    token)
                 .getStatusCode()
                 .is2xxSuccessful())
         .isTrue();

@@ -71,7 +71,7 @@ test("ledger search spans history by default and respects explicit period and fi
   assert(!matches(entry,index,{query:"ke sach",year:"2026"}));
   assert(!matches(entry,index,{query:"ke sach",wallet:"other"}));
 });
-const {reportPeriodEntries,reportDrilldownEntries}=load("reportLedger");
+const {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries}=load("reportLedger");
 test("report drill-downs use the identical period and wallet, including future entries",()=>{
   const cats=[{id:"fun",parentId:null},{id:"travel",parentId:"fun"},{id:"movie",parentId:"fun"},{id:"food",parentId:null}];
   const t=(id,categoryId,date="2026-12-30",o={})=>({id,categoryId,date,type:"EXPENSE",walletId:"cash",amount:1000,...o});
@@ -213,4 +213,12 @@ test("budget gauge uses one limit and clamps over-budget arcs",()=>{
  assert.deepEqual(budgetGaugeFractions(120,0,100),{actual:1,forecast:0});
  assert.deepEqual(budgetGaugeFractions(0,0,100),{actual:0,forecast:0});
  assert.deepEqual(budgetGaugeFractions(100,0,0),{actual:0,forecast:0});
+});
+
+test("budget detail includes all expenses covered by selected scopes, once per transaction",()=>{
+  const cats=[{id:"food"},{id:"cafe",parentId:"food"},{id:"fuel"},{id:"unrelated"}];
+  const t=(id,categoryId,date="2027-01-02",type="EXPENSE",walletId="cash")=>({id,categoryId,date,type,walletId,amount:1000});
+  const tx=[t("parent","food"),t("child","cafe"),t("future","fuel","2027-01-31","EXPENSE","bank"),t("unrelated","unrelated"),t("old","food","2026-12-31"),t("next","food","2027-02-01"),t("income","food","2027-01-02","INCOME"),t("transfer","food","2027-01-02","TRANSFER"),t("none",null)];
+  assert.deepEqual(budgetPeriodEntries(tx,cats,["food","cafe","fuel"],"2027-01-01","2027-01-31").map(x=>x.id),["parent","child","future"]);
+  assert.deepEqual(budgetPeriodEntries(tx,cats,["cafe"],"2027-01-01","2027-01-31").map(x=>x.id),["child"]);
 });

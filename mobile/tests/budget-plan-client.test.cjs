@@ -17,7 +17,8 @@ test("create, promote, and edit legacy or persistent definitions independently",
  await saveBudgetPeriod(api,draft,"ONCE",monthBudget);
  await saveBudgetPeriod(api,{...draft,categoryIds:["other"]},"MONTHLY",monthBudget);
  await saveBudgetPeriod(api,draft,"MONTHLY",monthly,"MONTH");
- await saveBudgetPeriod(api,draft,"MONTHLY",monthly,"FUTURE");
+ // The normal editor saves directly from the selected month onward.
+ await saveBudgetPeriod(api,draft,"MONTHLY",monthly);
  assert.equal(budgetKind(monthly),"MONTHLY");assert.equal(budgetKind(monthBudget),"ONCE");
  assert.deepEqual(calls,[
  ["post","/budget-plans",draft],

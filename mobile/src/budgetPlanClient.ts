@@ -19,7 +19,7 @@ export async function listBudgetPeriods<T extends BudgetPeriodRef>(api:Client,mo
 }
 const planPath=(b:BudgetPeriodRef)=>"/budget-plans/"+encodeURIComponent(b.planId||b.id)+"/periods/"+encodeURIComponent(b.month);
 
-export function saveBudgetPeriod(api:Client,draft:BudgetDraft,kind:BudgetKind,item?:BudgetPeriodRef,apply:BudgetApply="MONTH"){
+export function saveBudgetPeriod(api:Client,draft:BudgetDraft,kind:BudgetKind,item?:BudgetPeriodRef,apply:BudgetApply="FUTURE"){
   const {month,categoryIds,...identity}=draft;
   if(!item)return api.post(kind==="MONTHLY"?"/budget-plans":"/budgets",{month,categoryIds,...identity});
   const previous=item.categoryIds?.length?item.categoryIds:item.categoryId?[item.categoryId]:[];

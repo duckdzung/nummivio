@@ -222,3 +222,16 @@ test("budget detail includes all expenses covered by selected scopes, once per t
   assert.deepEqual(budgetPeriodEntries(tx,cats,["food","cafe","fuel"],"2027-01-01","2027-01-31").map(x=>x.id),["parent","child","future"]);
   assert.deepEqual(budgetPeriodEntries(tx,cats,["cafe"],"2027-01-01","2027-01-31").map(x=>x.id),["child"]);
 });
+
+test("budget category summaries keep selected scopes compact",()=>{
+ const {budgetCategorySummary}=load("budgetIdentity");
+ const cats=Array.from({length:30},(_,i)=>({id:String(i),name:["Xăng xe","Gửi xe"][i]||"Mục "+i}));
+ const ids=cats.map(x=>x.id),summary=(n,narrow=false)=>budgetCategorySummary(cats,ids.slice(0,n),narrow);
+ assert.deepEqual(summary(0),{title:"Chọn danh mục",overflow:0});
+ assert.deepEqual(summary(1),{title:"Xăng xe",overflow:0});
+ assert.deepEqual(summary(2),{title:"Xăng xe, Gửi xe",overflow:0});
+ assert.deepEqual(summary(4),{title:"Xăng xe, Gửi xe",overflow:2});
+ assert.deepEqual(summary(30),{title:"Xăng xe, Gửi xe",overflow:28});
+ assert.deepEqual(summary(30,true),{title:"30 danh mục",overflow:0});
+ assert.deepEqual(budgetCategorySummary(cats,["missing"]),{title:"Danh mục",overflow:0});
+});

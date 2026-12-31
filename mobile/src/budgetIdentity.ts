@@ -54,3 +54,13 @@ export function budgetGaugeFractions(spent:number,planned:number,limit:number) {
   const used=Math.min(1,actual/limit);
   return {actual:used,forecast:Math.min(1-used,Math.max(0,planned)/limit)};
 }
+
+/** Show at most two short labels; the picker retains the full selected paths. */
+export function budgetCategorySummary(cats:readonly {id:string;name:string;parentId?:string|null}[],selected:readonly string[],narrow=false) {
+  const count=selected.length;
+  if(!count)return {title:"Chọn danh mục",overflow:0};
+  if(narrow)return {title:count+" danh mục",overflow:0};
+  const labels=selected.slice(0,2).map(id=>cats.find(cat=>cat.id===id)?.name||"Danh mục");
+  // Longer labels remain available in the full picker and accessibility text.
+  return {title:labels.join(", "),overflow:Math.max(0,count-2)};
+}

@@ -7,14 +7,21 @@ export type Session = {
 };
 const key = productionRelease ? "nummivio.session.production.v1" : "nummivio.session.v1";
 const base = normalizeApiBase(process.env.EXPO_PUBLIC_API_URL||devWebOrigin(),productionRelease);
-function validSession(s:any):s is Session {
- return !!s&&typeof s.accessToken==="string"&&s.accessToken.length>0&&typeof s.refreshToken==="string"&&s.refreshToken.length>0&&typeof s.user?.id==="string"&&typeof s.user?.email==="string";
+function validSession(value: unknown): value is Session {
+  if (!value || typeof value !== "object" || !("user" in value)) return false;
+  const { user } = value;
+  return "accessToken" in value && typeof value.accessToken === "string" && value.accessToken.length > 0
+    && "refreshToken" in value && typeof value.refreshToken === "string" && value.refreshToken.length > 0
+    && !!user && typeof user === "object"
+    && "id" in user && typeof user.id === "string"
+    && "email" in user && typeof user.email === "string"
+    && "displayName" in user && typeof user.displayName === "string";
 }
 export class ApiClient {
   session: Session | null = null;
   /** `reason` is set only when the server ended the session, not on logout. */
   onAuth: (s: Session | null, reason?: "expired") => void = () => {};
-  private renewing: Promise<void> | null = null;
+  private renewing: { session: Session; result: Promise<Session> } | null = null;
   private persistence: Promise<void> = Promise.resolve();
   private generation = 0;
   async boot() {
@@ -83,22 +90,51 @@ export class ApiClient {
     if (generation !== this.generation) throw Error("Phiên đăng nhập đã thay đổi.");
     if(mode==="register"&&typeof next?.verificationId==="string"&&next.verificationId)return next.verificationId;
     if(!validSession(next))throw Error("Phiên đăng nhập không hợp lệ.");
+    this.generation++;
     await this.set(next);
     return null;
   }
   async logout() {
     const s = this.session;
     if (!s) return;
+    const pending = this.renewing?.session === s ? this.renewing.result : Promise.resolve(s);
     this.generation++;
     await Promise.all([
-      this.call("/auth/logout", "POST", { refreshToken: s.refreshToken }, s.accessToken),
       this.set(null),
+      pending.catch(() => s).then(async ({ refreshToken }) => {
+        await this.decode<void>(await this.call("/auth/logout", "POST", { refreshToken }));
+      }),
     ]);
   }
   async clear() {
     if (!this.session) return;
     this.generation++;
     await this.set(null);
+  }
+  private async expire(): Promise<never> {
+    this.generation++;
+    await this.set(null, true, "expired");
+    throw Error("Phiên đăng nhập đã hết hạn.");
+  }
+  private refresh(s: Session) {
+    if (this.renewing?.session === s) return this.renewing.result;
+    const result = (async () => {
+      const response = await this.call("/auth/refresh", "POST", { refreshToken: s.refreshToken });
+      if (response.status === 401) {
+        if (this.session === s) await this.expire();
+        throw Error("Phiên đăng nhập đã hết hạn.");
+      }
+      const next = await this.decode<unknown>(response);
+      if (!validSession(next) || next.user.id !== s.user.id)
+        throw Error("Phiên đăng nhập không hợp lệ.");
+      // Return the rotated token to a waiting logout even if the local session was cleared.
+      if (this.session === s) await this.set(next);
+      return next;
+    })().finally(() => {
+      if (this.renewing?.session === s) this.renewing = null;
+    });
+    this.renewing = { session: s, result };
+    return result;
   }
   private async request<T>(
     method: string,
@@ -116,31 +152,13 @@ export class ApiClient {
     let r = await this.call(path, method, body, s?.accessToken);
     checkGeneration();
     if (r.status === 401 && s) {
-      if (this.session === s) {
-        if (!this.renewing)
-          this.renewing = (async () => {
-            const rr = await this.call("/auth/refresh", "POST", {
-              refreshToken: s.refreshToken,
-            });
-            if (rr.status === 401 || rr.status === 403) {
-              if (this.session === s) await this.set(null, true, "expired");
-              throw Error("Phiên đăng nhập đã hết hạn.");
-            }
-            const next = await this.decode<Session>(rr);
-            if(!validSession(next))throw Error("Phiên đăng nhập không hợp lệ.");
-            if (this.session === s) await this.set(next);
-          })().finally(() => {
-            this.renewing = null;
-          });
-        await this.renewing;
-      }
-      if (this.session && generation === this.generation) {
-        const retried = this.session;
+      if (this.renewing?.session === s || this.session === s) await this.refresh(s);
+      checkGeneration();
+      const retried = this.session;
+      if (retried) {
         r = await this.call(path, method, body, retried.accessToken);
-        if (r.status === 401 && this.session === retried) {
-          this.generation++;
-          await this.set(null, true, "expired");
-        }
+        checkGeneration();
+        if (r.status === 401 && this.session === retried) await this.expire();
       }
     }
     const result = await this.decode<T>(r);

@@ -10,8 +10,8 @@ Base path `/api/v1`. JSON camelCase, UUID strings, money as integer VND minor un
 - POST `/auth/register` `{email,password,displayName}` -> `{accessToken,refreshToken,user:{id,email,displayName}}`. With email verification on, it answers 202 `{verificationId}` instead, emails a six-digit code and creates no account. The answer is the same when the email is already registered; its owner gets a notice without a code. Call it again for a new code, which has a new ID.
 - POST `/auth/verify-email` `{verificationId,code}` -> same session as register. A code lasts 15 minutes and five attempts, and works only with its own ID. Every refusal is 400 `Invalid or expired verification code`.
 - POST `/auth/login` `{email,password}` -> same
-- POST `/auth/refresh` `{refreshToken}` -> same
-- POST `/auth/logout` `{refreshToken}` -> 204
+- POST `/auth/refresh` `{refreshToken}` -> same. The access token lasts 15 minutes. A refresh token lasts 30 days from issuance and is replaced on every successful refresh. Used, expired or revoked refresh tokens return 401.
+- POST `/auth/logout` `{refreshToken}` -> 204. Revokes the supplied refresh token; no bearer token is required.
 - GET `/me` -> `{id,email,displayName,currency,locale,timezone}`; PATCH `/me` optional `{displayName,locale,timezone}`; DELETE `/me` -> 204 (confirmed account deletion). Default VND, vi, Asia/Ho_Chi_Minh. Password recovery: POST `/auth/forgot-password` `{email}` -> 202 (503 when disabled); POST `/auth/reset-password` `{token,newPassword}` -> 204. SMTP is optional; single-use 15-minute token is emailed, not returned or logged. Successful reset invalidates access/refresh sessions.
 
 ## Wallets and categories

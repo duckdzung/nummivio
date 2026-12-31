@@ -36,6 +36,7 @@ Use local Docker Compose only for development. Before a production launch, confi
 ## Mobile interface decisions
 
 - **Interrupted entries:** an unsaved entry is held in memory only (`mobile/src/draft.ts`) and belongs to one user ID. It returns after a session expiry with the same `clientRequestId`, and is dropped on logout or when another account signs in.
+- **Session renewal:** a protected request that receives 401 triggers one shared refresh for concurrent requests using the same session. The client stores the rotated pair and retries the original request once. A definitive 401 ends the session; temporary refresh failures keep it for the next request. Logout clears the local session immediately and revokes a rotated token if a refresh was in flight.
 - **App lock:** nothing mounts before the first unlock. Later locks cover the app and any open modal without unmounting them, so forms survive. Covered content is inert and hidden from assistive technology.
 - **Undo after deletion:** the app posts the deleted entry again. The restored entry has a new ID and creation time. Retries reuse one request key. Undo is offered only while its wallets and category still accept entries; otherwise the app asks before deleting.
 - **After an entry changes:** the ledger applies the server's reply locally and reloads only wallets. Reports and Plan reload when opened. A full load that overlaps a change is repeated, so it cannot hide a new entry. Entries created on the server, such as recurring ones, appear at the next full load.

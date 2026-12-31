@@ -166,6 +166,23 @@ jobs:
           done
           echo "Production readiness check failed after deployment." >&2
           exit 1
+      - name: Verify public MCP discovery and authentication
+        run: |
+          set -euo pipefail
+          origin=https://nummivio-api.eastasia.cloudapp.azure.com
+          metadata="$origin/.well-known/oauth-protected-resource/mcp"
+          curl --fail --silent --show-error --max-time 5 "$metadata" |
+            jq -e --arg resource "$origin/mcp" --arg issuer "$origin" \
+              '.resource == $resource and .authorization_servers == [$issuer]' >/dev/null
+          curl --fail --silent --show-error --max-time 5 "$origin/.well-known/oauth-authorization-server" |
+            jq -e --arg issuer "$origin" \
+              '.issuer == $issuer and .client_id_metadata_document_supported and
+                (.code_challenge_methods_supported | index("S256") != null)' >/dev/null
+          headers="$(mktemp)"
+          trap 'rm -f "$headers"' EXIT
+          status="$(curl --silent --show-error --max-time 5 -D "$headers" -o /dev/null -w '%{http_code}' "$origin/mcp")"
+          [[ "$status" == 401 ]]
+          grep -i '^www-authenticate: Bearer' "$headers" | grep -F "$metadata"
   mobile:
     runs-on: ubuntu-latest
     outputs:

@@ -68,15 +68,22 @@ public class JdbcAccounts implements Accounts {
   }
 
   public Map<String, Object> login(String email, String password) {
+    return issue(verifyCredentials(email, password).id());
+  }
+
+  public record VerifiedAccount(UUID id, int version) {}
+
+  public VerifiedAccount verifyCredentials(String email, String password) {
     var rows =
         db.queryForList(
-            "select id,password_hash from users where email=? for share",
+            "select id,password_hash,token_version from users where email=? for share",
             email.trim().toLowerCase(Locale.ROOT));
     String hash = rows.isEmpty() ? dummyHash : (String) rows.get(0).get("password_hash");
     if (password.getBytes(StandardCharsets.UTF_8).length > 72
         || !passwords.matches(password, hash)
         || rows.isEmpty()) throw denied();
-    return issue((UUID) rows.get(0).get("id"));
+    return new VerifiedAccount((UUID) rows.getFirst().get("id"),
+        (Integer) rows.getFirst().get("token_version"));
   }
 
   static ResponseStatusException denied() {

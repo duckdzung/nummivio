@@ -6,6 +6,7 @@ The MVP is a mobile app for an individual user's ledger: onboarding/account; wal
 ## Boundaries
 - React Native/Expo/TypeScript app for Android, iOS and web handles presentation, input and API interaction; no direct database access. Store access/refresh tokens securely; never persist a password.
 - Java 21 Spring Boot backend provides REST `/api/v1`, owns authorization and domain behavior. Domain rules and application services/ports are separated from HTTP and SQL adapters as a pragmatic modular monolith. PostgreSQL/Flyway migration history holds the authoritative record. Authenticated owner ID is derived from JWT, never trusted from client input.
+- The same backend serves [remote MCP](mcp.md) at `/mcp`. Its OAuth grants are separate from app JWT sessions. MCP tools use the existing REST operations with the owner and scopes from the grant.
 - Docker Compose starts backend, Postgres and OpenTelemetry Collector. Mobile connects through an accessible API URL (local dev or HTTPS production). CI verifies backend/tests and mobile types/bundles.
 
 ## Money and data invariants

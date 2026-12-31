@@ -17,5 +17,10 @@ public class TokenCleanup {
     db.update("delete from refresh_tokens where expires_at <= now()");
     db.update("delete from password_resets where expires_at <= now()");
     db.update("delete from pending_registrations where expires_at <= now()");
+    db.update("""
+        delete from oauth2_authorization
+        where coalesce(access_token_expires_at, authorization_code_expires_at,
+                       created_at + interval '15 minutes') <= now()
+        """);
   }
 }

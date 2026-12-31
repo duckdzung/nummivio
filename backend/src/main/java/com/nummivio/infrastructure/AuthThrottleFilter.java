@@ -22,7 +22,9 @@ public final class AuthThrottleFilter extends OncePerRequestFilter {
       "/api/v1/auth/forgot-password", Rule.FORGOT_BY_ADDRESS,
       "/api/v1/auth/reset-password", Rule.RESET_BY_ADDRESS,
       "/api/v1/auth/verify-email", Rule.VERIFY_BY_ADDRESS,
-      "/api/v1/auth/refresh", Rule.REFRESH_BY_ADDRESS);
+      "/api/v1/auth/refresh", Rule.REFRESH_BY_ADDRESS,
+      "/mcp/login", Rule.LOGIN_BY_ADDRESS,
+      "/oauth2/token", Rule.REFRESH_BY_ADDRESS);
   private final RateLimits limits;
   private final ClientAddress clients;
 
@@ -36,7 +38,8 @@ public final class AuthThrottleFilter extends OncePerRequestFilter {
       throws ServletException, IOException {
     String path = request.getServletPath();
     // The proxy and container health checks share one address and must keep working.
-    if (path.startsWith("/api/")) {
+    if (path.startsWith("/api/") || path.equals("/mcp") || path.startsWith("/mcp/")
+        || path.startsWith("/oauth2/") || path.startsWith("/.well-known/oauth-")) {
       String address = clients.key(request);
       long retry = limits.use(Rule.ANY_BY_ADDRESS, address);
       Rule rule = "POST".equals(request.getMethod()) ? RULES.get(path) : null;

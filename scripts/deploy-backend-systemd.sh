@@ -30,9 +30,26 @@ unit_command="$(systemctl show --property=ExecStart --value nummivio.service)"
 pg_isready -q -h /var/run/postgresql -d nummivio
 
 staging="$(mktemp -d /opt/nummivio/.deploy.XXXXXXXX)"
+proxy_staging=""
+proxy_changed=false
+caddyfile=/etc/caddy/Caddyfile
 cleanup() {
+  status=$?
+  if [[ -n "$proxy_staging" ]]; then
+    if (( status != 0 )) && [[ "$proxy_changed" == true ]]; then
+      if mv -Tf -- "$proxy_staging/original" "$caddyfile"; then
+        systemctl restart caddy.service || echo "Caddy did not restart with its previous configuration." >&2
+      else
+        echo "Could not restore Caddy; inspect $proxy_staging and $caddyfile." >&2
+        exit "$status"
+      fi
+    fi
+    rm -f -- "$proxy_staging/original" "$proxy_staging/Caddyfile"
+    rmdir -- "$proxy_staging"
+  fi
   rm -f -- "$staging/backend.jar" "$staging/artifact.zip"
   rmdir -- "$staging"
+  exit "$status"
 }
 trap cleanup EXIT
 
@@ -65,10 +82,68 @@ for _ in {1..30}; do
     && curl --fail --silent --show-error --max-time 3 \
       http://127.0.0.1:8080/actuator/health/readiness 2>/dev/null \
       | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' 2>/dev/null; then
-    printf 'Backend ready: %s\n' "$RELEASE"
-    exit 0
+    break
   fi
   sleep 3
 done
-echo "Backend did not become ready; inspect the service and Flyway before rolling back." >&2
+if ! curl -q --fail --silent --show-error --max-time 3 \
+    http://127.0.0.1:8080/.well-known/oauth-protected-resource/mcp >/dev/null; then
+  echo "Backend MCP discovery is not ready; inspect the service and Flyway before rolling back." >&2
+  exit 1
+fi
+
+# Share Caddy's lock with the web deployer; preserve its live static and TLS settings.
+exec 8>/run/lock/nummivio-web-deploy.lock
+flock -w 60 8
+[[ -f "$caddyfile" && ! -L "$caddyfile" ]]
+caddy_command="$(systemctl show --property=ExecStart --value caddy.service)"
+[[ "$caddy_command" == *" --config $caddyfile "* ]]
+if ! grep -Eq '^[[:space:]]*handle @nummivio_mcp \{' "$caddyfile"; then
+  proxy_staging="$(mktemp -d /etc/caddy/.nummivio-mcp.XXXXXXXX)"
+  cp -p -- "$caddyfile" "$proxy_staging/original"
+  cp -p -- "$caddyfile" "$proxy_staging/Caddyfile"
+  python3 - "$caddyfile" > "$proxy_staging/Caddyfile" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+config = Path(sys.argv[1]).read_text()
+before_api = list(re.finditer(r"(?m)^[ \t]*handle /api/v1/auth/\* \{[ \t]*$", config))
+if len(before_api) != 1:
+    raise SystemExit("Expected exactly one Nummivio authentication handler in Caddy.")
+offset = before_api[0].start()
+routes = """ @nummivio_mcp path /mcp /mcp/login /mcp/consent /mcp/connections /oauth2/authorize /oauth2/token /.well-known/oauth-authorization-server /.well-known/oauth-protected-resource/mcp
+ handle @nummivio_mcp {
+  request_body {
+   max_size 256KB
+  }
+  reverse_proxy 127.0.0.1:8080 {
+   header_up X-Real-IP {remote_host}
+   header_up -Forwarded
+  }
+ }
+"""
+sys.stdout.write(config[:offset] + routes + config[offset:])
+PY
+  /usr/local/bin/caddy validate --config "$proxy_staging/Caddyfile" --adapter caddyfile
+  mv -Tf -- "$proxy_staging/Caddyfile" "$caddyfile"
+  proxy_changed=true
+  systemctl restart caddy.service
+fi
+
+host=nummivio-api.eastasia.cloudapp.azure.com
+origin="https://$host"
+local_https=(curl -q --silent --show-error --max-time 5 --resolve "$host:443:127.0.0.1")
+for _ in {1..12}; do
+  if systemctl is-active --quiet nummivio.service && systemctl is-active --quiet caddy.service &&
+    "${local_https[@]}" --fail "$origin/healthz" \
+      | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "UP")' &&
+    "${local_https[@]}" --fail "$origin/.well-known/oauth-protected-resource/mcp" \
+      | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("resource") != sys.argv[1])' "$origin/mcp"; then
+    printf 'Backend ready: %s\n' "$RELEASE"
+    exit 0
+  fi
+  sleep 2
+done
+echo "Caddy did not serve the healthy API and MCP discovery route." >&2
 exit 1

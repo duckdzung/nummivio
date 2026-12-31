@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.*;
 import com.nummivio.domain.Entry;
 import com.nummivio.domain.CategoryTree;
 import com.nummivio.domain.BudgetScope;
+import com.nummivio.domain.BudgetIdentity;
 import com.nummivio.infrastructure.JdbcCategoryTree;
 import com.nummivio.infrastructure.Quotas;
 import java.time.*;
@@ -23,7 +24,7 @@ class Backups {
  record Tag(UUID id,String name){}
  record Tx(UUID id,String type,Long amount,UUID walletId,UUID toWalletId,UUID categoryId,LocalDate date,String note,UUID clientRequestId,Instant createdAt){}
  record TxTag(UUID transactionId,UUID tagId){}
- record Budget(UUID id,UUID categoryId,List<UUID>categoryIds,LocalDate month,Long limit){}
+ record Budget(UUID id,UUID categoryId,List<UUID>categoryIds,LocalDate month,Long limit,String name,String icon){}
  record Goal(UUID id,String name,Long targetAmount,LocalDate targetDate,String icon){}
  record Contribution(UUID id,UUID goalId,Long amount,LocalDate date){}
  record Rule(UUID id,Entry template,String frequency,LocalDate nextDate,Boolean active,Integer anchorDay){}
@@ -42,7 +43,7 @@ class Backups {
    rows(u,"select id,type,amount,wallet_id as \"walletId\",to_wallet_id as \"toWalletId\",category_id as \"categoryId\",date,note,client_request_id as \"clientRequestId\",created_at as \"createdAt\" from transactions where user_id=?",Tx.class),
    rows(u,"select tt.transaction_id as \"transactionId\",tt.tag_id as \"tagId\" from transaction_tags tt join transactions t on tt.transaction_id=t.id join tags g on tt.tag_id=g.id and g.user_id=t.user_id where t.user_id=?",TxTag.class),
    
-   rows(u,"select b.id,b.category_id as \"categoryId\",array(select bc.category_id from budget_categories bc where bc.budget_id=b.id order by bc.category_id) as \"categoryIds\",b.month,b.amount as \"limit\" from budgets b where user_id=?",Budget.class),
+   rows(u,"select b.id,b.category_id as \"categoryId\",array(select bc.category_id from budget_categories bc where bc.budget_id=b.id order by bc.category_id) as \"categoryIds\",b.month,b.amount as \"limit\",b.name,b.icon from budgets b where user_id=?",Budget.class),
    rows(u,"select id,name,target_amount as \"targetAmount\",target_date as \"targetDate\",icon from goals where user_id=?",Goal.class),
    rows(u,"select c.id,c.goal_id as \"goalId\",c.amount,c.date from contributions c join goals g on c.goal_id=g.id where g.user_id=?",Contribution.class),
    rows(u,"select id,template,frequency,next_date as \"nextDate\",active,anchor_day as \"anchorDay\" from recurring where user_id=?",Rule.class));
@@ -81,6 +82,10 @@ class Backups {
      if(row instanceof com.fasterxml.jackson.databind.node.ObjectNode object){
       if(!object.has("categoryIds"))object.putNull("categoryIds");
       if(!object.has("categoryId"))object.putNull("categoryId");
+      for(String field:List.of("name","icon")){
+       if(!object.has(field))object.putNull(field);
+       else if(!object.get(field).isNull()&&!object.get(field).isTextual())throw invalid();
+      }
      }
    }
    s=json.treeToValue(tree,Snapshot.class);
@@ -100,9 +105,11 @@ class Backups {
   record Allocation(LocalDate month,UUID category){}
   var scopes=new HashMap<UUID,BudgetScope>();
   var allocated=new HashSet<Allocation>();
+  var identities=new HashMap<UUID,BudgetIdentity>();
   for(Budget budget:s.budgets()){
    if(req(budget.month()).getDayOfMonth()!=1)throw invalid();
    positive(budget.limit());
+   identities.put(budget.id(),new BudgetIdentity(budget.name(),budget.icon()));
    var scope=BudgetScope.of(budget.categoryId(),budget.categoryIds());
    scope.validate(hierarchy,scope.categoryIds());
    for(UUID category:scope.categoryIds())
@@ -133,8 +140,9 @@ class Backups {
   for(TxTag x:s.transactionTags())db.update("insert into transaction_tags(transaction_id,tag_id) values(?,?)",get(tx,req(x).transactionId()),get(t,x.tagId()));
   for(Budget x:s.budgets()){
    BudgetScope scope=scopes.get(x.id());UUID budget=get(b,x.id());
-   db.update("insert into budgets(id,user_id,category_id,month,amount) values(?,?,?,?,?)",
-       budget,u,opt(c,scope.legacyId()),x.month(),positive(x.limit()));
+   BudgetIdentity identity=identities.get(x.id());
+   db.update("insert into budgets(id,user_id,category_id,month,amount,name,icon) values(?,?,?,?,?,?,?)",
+       budget,u,opt(c,scope.legacyId()),x.month(),positive(x.limit()),identity.name(),identity.icon());
    for(UUID category:scope.categoryIds())
     db.update("insert into budget_categories(budget_id,user_id,month,category_id) values(?,?,?,?)",
         budget,u,x.month(),get(c,category));

@@ -28,6 +28,8 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 final class McpClients implements RegisteredClientRepository {
   static final String READ = "nummivio.read";
   static final String WRITE = "nummivio.write";
+  private static final String CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
+  private static final String CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect";
   private static final int DOCUMENT_SIZE = 16_384;
   private final JdbcRegisteredClientRepository stored;
   private final Set<String> trustedHosts;
@@ -70,25 +72,39 @@ final class McpClients implements RegisteredClientRepository {
     if (id == null || id.length() > 500) return null;
     var existing = stored.findByClientId(id);
     if (!id.startsWith("https:")) return existing;
-    if (existing != null && existing.getClientIdIssuedAt().isAfter(Instant.now().minusSeconds(3600)))
-      return existing;
-    if (!fetchSlots.tryAcquire()) return null;
     try {
       var uri = URI.create(id);
       if (!trustedHttps(uri) || uri.getRawQuery() != null || uri.getRawPath().length() < 2
           || !uri.normalize().equals(uri)) return null;
-      var client = http.get().uri(uri).exchange((request, response) -> {
-        if (!response.getStatusCode().is2xxSuccessful()) return null;
-        var bytes = response.getBody().readNBytes(DOCUMENT_SIZE + 1);
-        if (bytes.length > DOCUMENT_SIZE) return null;
-        return fromDocument(id, json.readTree(bytes), existing);
-      });
+      RegisteredClient client;
+      if (CHATGPT_CLIENT_ID.equals(id)) {
+        // shortcut: only ChatGPT's documented stable callback is registered here; update if OpenAI changes it.
+        if (existing != null && existing.getRedirectUris().equals(Set.of(CHATGPT_CALLBACK))) return existing;
+        client = publicClient(existing == null ? UUID.randomUUID().toString() : existing.getId(), id, "ChatGPT")
+            .redirectUri(CHATGPT_CALLBACK).build();
+      } else {
+        if (existing != null && existing.getClientIdIssuedAt().isAfter(Instant.now().minusSeconds(3600)))
+          return existing;
+        client = fetchMetadata(uri, existing);
+      }
       if (client != null) stored.save(client);
       return client;
     } catch (DuplicateKeyException e) {
       return stored.findByClientId(id);
     } catch (IllegalArgumentException | org.springframework.web.client.RestClientException e) {
       return null;
+    }
+  }
+
+  private RegisteredClient fetchMetadata(URI uri, RegisteredClient existing) {
+    if (!fetchSlots.tryAcquire()) return null;
+    try {
+      return http.get().uri(uri).exchange((request, response) -> {
+        if (!response.getStatusCode().is2xxSuccessful()) return null;
+        var bytes = response.getBody().readNBytes(DOCUMENT_SIZE + 1);
+        if (bytes.length > DOCUMENT_SIZE) return null;
+        return fromDocument(uri.toString(), json.readTree(bytes), existing);
+      });
     } finally {
       fetchSlots.release();
     }

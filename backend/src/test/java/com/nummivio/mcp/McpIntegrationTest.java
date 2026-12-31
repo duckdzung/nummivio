@@ -1,7 +1,9 @@
 package com.nummivio.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.client.ExpectedCount.manyTimes;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServiceUnavailable;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -53,6 +55,8 @@ class McpIntegrationTest {
   private static final String RESOURCE = ORIGIN + "/mcp";
   private static final String CLIENT = "https://client.example.com/client.json";
   private static final String CALLBACK = "http://127.0.0.1:8876/callback";
+  private static final String CHATGPT_CLIENT = "https://chatgpt.com/oauth/client.json";
+  private static final String CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect";
   private static final String PASSWORD = "example-only-password";
   private static final String VERIFIER = "independent-oauth-integration-test-pkce-verifier-1";
   private static EmbeddedPostgres postgres;
@@ -68,13 +72,15 @@ class McpIntegrationTest {
     @Primary
     McpClients fixtureClients(JdbcTemplate db, ObjectMapper json) {
       var http = RestClient.builder();
-      MockRestServiceServer.bindTo(http).build()
-          .expect(requestTo(CLIENT))
+      var metadata = MockRestServiceServer.bindTo(http).ignoreExpectOrder(true).build();
+      metadata.expect(requestTo(CLIENT))
           .andRespond(withSuccess("""
               {"client_id":"%s","client_name":"E2E client","token_endpoint_auth_method":"none",
                "redirect_uris":["http://127.0.0.1/callback"]}
               """.formatted(CLIENT), MediaType.APPLICATION_JSON));
-      return new McpClients(new JdbcRegisteredClientRepository(db), Set.of("client.example.com"), json, http.build());
+      metadata.expect(manyTimes(), requestTo(CHATGPT_CLIENT)).andRespond(withServiceUnavailable());
+      return new McpClients(new JdbcRegisteredClientRepository(db), Set.of("client.example.com", "chatgpt.com"),
+          json, http.build());
     }
   }
 
@@ -173,18 +179,34 @@ class McpIntegrationTest {
         .statusCode()).isEqualTo(401);
   }
 
+  @Test
+  void connectsChatGptWhenItsMetadataIsUnavailable() throws Exception {
+    var email = "chatgpt-fixture@example.com";
+    register(email);
+    var grant = authorize(email, false, CHATGPT_CLIENT, CHATGPT_CALLBACK, "ChatGPT");
+    assertThat(contents(call(grant.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
+  }
+
   private record Grant(String token, HttpClient browser, Map<String, String> exchange) {}
 
   private Grant authorize(String email, boolean write) throws Exception {
+    return authorize(email, write, CLIENT, CALLBACK, "E2E client");
+  }
+
+  private Grant authorize(String email, boolean write, String client, String callback, String clientName)
+      throws Exception {
     var browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     var pkce = Base64.getUrlEncoder().withoutPadding().encodeToString(
         MessageDigest.getInstance("SHA-256").digest(VERIFIER.getBytes(StandardCharsets.US_ASCII)));
     var state = UUID.randomUUID().toString();
-    var params = new LinkedHashMap<>(Map.of("response_type", "code", "client_id", CLIENT,
-        "redirect_uri", CALLBACK, "state", state, "code_challenge", pkce, "code_challenge_method", "S256"));
+    var params = new LinkedHashMap<>(Map.of("response_type", "code", "client_id", client,
+        "redirect_uri", callback, "state", state, "code_challenge", pkce, "code_challenge_method", "S256"));
     params.put("resource", RESOURCE + "/wrong");
     assertThat(send(browser, request("/oauth2/authorize?" + encode(params)).GET()).statusCode()).isEqualTo(400);
     params.put("resource", RESOURCE);
+    params.put("redirect_uri", callback + "/other");
+    assertThat(send(browser, request("/oauth2/authorize?" + encode(params)).GET()).statusCode()).isEqualTo(400);
+    params.put("redirect_uri", callback);
     var start = send(browser, request("/oauth2/authorize?" + encode(params)).GET());
     assertThat(location(start)).contains("/mcp/login");
     var page = send(browser, request("/mcp/login").GET());
@@ -198,21 +220,22 @@ class McpIntegrationTest {
     var approval = send(browser, request(location(consent)
         + "&redirect_uri=https%3A%2F%2Fexample.invalid%2Fcallback").GET());
     assertThat(approval.statusCode()).as(approval.body()).isEqualTo(200);
-    assertThat(approval.body()).contains("E2E client", "Cho phép chỉnh sửa");
+    assertThat(approval.body()).contains(clientName, "Cho phép chỉnh sửa");
+    var callbackUri = URI.create(callback);
     assertThat(approval.headers().firstValue("Content-Security-Policy"))
         .hasValueSatisfying(policy -> assertThat(policy)
-            .endsWith("form-action 'self' http://" + URI.create(CALLBACK).getAuthority())
+            .endsWith("form-action 'self' " + callbackUri.getScheme() + "://" + callbackUri.getAuthority())
             .doesNotContain("example.invalid"));
 
     var form = new LinkedHashMap<String, String>();
-    form.put("client_id", CLIENT);
+    form.put("client_id", client);
     form.put("state", hidden(approval.body(), "state"));
     form.put("scope", McpClients.READ);
     assertThat(send(browser, form("/oauth2/authorize", form)).statusCode()).isEqualTo(403);
     form.put("_csrf", hidden(approval.body(), "_csrf"));
     var consentBody = encode(form) + (write ? "&scope=" + McpClients.WRITE : "");
     var approved = send(browser, form("/oauth2/authorize", consentBody));
-    assertThat(location(approved)).startsWith(CALLBACK);
+    assertThat(location(approved)).startsWith(callback + "?");
     var stale = send(browser, form("/oauth2/authorize", consentBody).header("Accept", "text/html"));
     assertThat(stale.statusCode()).isEqualTo(400);
     assertThat(stale.body()).contains("bắt đầu kết nối mới").doesNotContain("Whitelabel", form.get("state"));
@@ -222,7 +245,7 @@ class McpIntegrationTest {
     var redirect = query(location(approved));
     assertThat(redirect).containsEntry("state", state).containsEntry("iss", ORIGIN).containsKey("code");
 
-    var token = new LinkedHashMap<>(Map.of("grant_type", "authorization_code", "client_id", CLIENT, "redirect_uri", CALLBACK,
+    var token = new LinkedHashMap<>(Map.of("grant_type", "authorization_code", "client_id", client, "redirect_uri", callback,
         "code", redirect.get("code"), "code_verifier", VERIFIER + "wrong", "resource", RESOURCE));
     assertThat(send(http, form("/oauth2/token", token)).statusCode()).isEqualTo(400);
     token.put("code_verifier", VERIFIER);

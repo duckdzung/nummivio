@@ -1,10 +1,11 @@
 import React from "react";
-import Svg,{Circle} from "react-native-svg";
+import Svg,{Circle,Path} from "react-native-svg";
 import {View,useWindowDimensions} from "react-native";
 import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import { Icon, type IconName } from "./brand";
 import {useTheme,font,space,radius} from "./theme";
+import {budgetBalanceLabel,budgetGaugeFractions} from "./budgetIdentity";
 
 const currency = new Intl.NumberFormat("vi-VN");
 const percent = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
@@ -55,4 +56,49 @@ export function DayBars({values,labels}:{values:number[];labels:string[]}){
   <View style={{height:130,flexDirection:"row",alignItems:"flex-end",gap:space.xxs,borderBottomWidth:1,borderColor:c.border}}>{values.map((v,i)=><View key={i} style={{flex:1,minWidth:0,height:"100%",justifyContent:"flex-end",alignItems:"center"}}><View style={{width:"88%",borderTopLeftRadius:3,borderTopRightRadius:3,backgroundColor:c.positive,height:Math.max(0,v/max*125)}}/></View>)}</View>
   <View style={{flexDirection:"row",gap:space.xxs}}>{labels.map((label,i)=><View key={i} style={{flex:1,minWidth:0,alignItems:"center"}}><Text numberOfLines={1} style={{width:32,maxWidth:32,textAlign:"center",fontSize:font.small,color:c.muted}}>{label||" "}</Text></View>)}</View>
  </View>;
+}
+
+/** A half ring shows budget consumption, not a category distribution.
+ * Numeric labels preserve meaning at zero, over limit and with planned entries. */
+export function BudgetGauge({spent,planned,limit}:{spent:number;planned:number;limit:number}) {
+  const c=useTheme(),{width,fontScale}=useWindowDimensions();
+  const remaining=limit-spent,over=remaining<0,forecast=planned>0,actual=Math.max(0,spent-planned);
+  const fractions=budgetGaugeFractions(spent,planned,limit),label=budgetBalanceLabel(remaining,planned,"overview");
+  // A 180° track; the two arcs share one denominator and never exceed the track.
+  const R=128,X=150,Y=144,point=(fraction:number)=>{
+    const angle=Math.PI*(1+fraction);return [X+R*Math.cos(angle),Y+R*Math.sin(angle)];
+  };
+  const arc=(start:number,end:number)=>{
+    const [x1,y1]=point(start),[x2,y2]=point(end);
+    return `M ${x1} ${y1} A ${R} ${R} 0 0 1 ${x2} ${y2}`;
+  };
+  const actualColor=over?c.danger:c.positive,plannedColor=c.chart[1];
+  const stack=width/fontScale<(forecast?300:245),outside=width/fontScale<260;
+  const totals=[{name:"Đã chi",value:actual,color:actualColor},
+    ...(forecast?[{name:"Dự kiến",value:planned,color:plannedColor}]:[]),
+    {name:"Ngân sách",value:limit,color:undefined}];
+  const amount=<View style={{alignItems:"center",gap:space.xxs}}>
+    <Text style={{fontSize:font.small,color:c.muted,textAlign:"center"}}>{label}</Text>
+    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{fontSize:font.total,letterSpacing:-1,fontWeight:"500",fontVariant:["tabular-nums"],color:over?c.danger:c.ink,width:"100%",textAlign:"center"}}>{money(Math.abs(remaining))}</Text>
+  </View>;
+  return <View accessible accessibilityLabel={`${label} ${money(Math.abs(remaining))}. Đã chi ${money(actual)}${forecast?", dự kiến "+money(planned):""}. Ngân sách ${money(limit)}.`} style={{alignItems:"center",gap:space.sm,paddingTop:space.sm,paddingBottom:space.sm}}>
+    <View style={{width:"100%",maxWidth:300,aspectRatio:300/160,position:"relative"}}>
+      <Svg width="100%" height="100%" viewBox="0 0 300 160" accessible={false} importantForAccessibility="no-hide-descendants">
+        <Path d={arc(0,1)} fill="none" stroke={c.palette.soft} strokeWidth={18} strokeLinecap="round"/>
+        {fractions.actual>0&&<Path d={arc(0,fractions.actual)} fill="none" stroke={actualColor} strokeWidth={18} strokeLinecap="round"/>}
+        {fractions.forecast>0&&<Path d={arc(fractions.actual,fractions.actual+fractions.forecast)} fill="none" stroke={plannedColor} strokeWidth={18} strokeLinecap={fractions.actual===0?"round":"butt"}/>}
+      </Svg>
+      {!outside&&<View style={{position:"absolute",left:"13%",right:"13%",bottom:space.sm}}>{amount}</View>}
+    </View>
+    {outside&&<View style={{width:"100%"}}>{amount}</View>}
+    <View style={{width:"100%",maxWidth:forecast?390:320,flexDirection:stack?"column":"row",gap:space.md,justifyContent:"space-between"}}>
+      {totals.map(x=><View key={x.name} style={{flex:stack?undefined:1,minWidth:0,alignItems:"center",gap:space.xxs}}>
+        <View style={{flexDirection:"row",alignItems:"center",gap:space.xs}}>
+          {forecast&&x.color&&<View style={{width:8,height:8,borderRadius:radius.full,backgroundColor:x.color}}/>}
+          <Text style={{fontSize:font.small,color:c.muted}}>{x.name}</Text>
+        </View>
+        <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{fontSize:font.body,fontWeight:"500",color:c.ink,fontVariant:["tabular-nums"],width:"100%",textAlign:"center"}}>{money(x.value)}</Text>
+      </View>)}
+    </View>
+  </View>;
 }

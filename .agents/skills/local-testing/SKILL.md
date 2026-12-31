@@ -16,6 +16,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 | Change | Directory and command | CI job and expected behavior |
 | --- | --- | --- |
 | Ledger search and arithmetic | mobile · `npm run test:ui` | mobile · search respects filters, calculator uses exact integer VND |
+| Report category drill-downs | mobile · `npm run test:ui` | mobile · parent and child lists use the same period, wallet and type as the breakdown, including future-dated entries |
 | API origins, session storage, update manifests | mobile · `npm run test:release` | mobile · reject unsafe URLs and malformed metadata, isolate sessions by origin |
 | Error copy, drafts, undo, balance preview, session expiry | mobile · `npm run test:ui` | mobile · server text never reaches the user, a draft returns only to its owner, undo is offered only when the entry can be posted again |
 | Web platform files, Escape and Back, keyboard amounts, layout widths | mobile · `npm run test:web` | mobile · platform file pairs share an extension, Escape and Back close the top layer first. Exercise the browser as below |
@@ -25,6 +26,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 | Request limits, account quotas, session cap | backend · `mvn -B -Dtest=AbuseLimitsIntegrationTest,ReleaseSecurityTest test` | backend · guessing stops per account while the owner can still sign in, limits and quotas leave other accounts unaffected |
 | Sign-up, email codes | backend · `mvn -B -Dtest=EmailVerificationIntegrationTest test`; mobile · `npm run test:ui` | both · no account before the code, five attempts, same answer for registered emails |
 | Flyway, budgets, reports, recurring entries | backend · `mvn -B -Dtest=FeatureIntegrationTest test` | backend · preserve migrated budgets, count shared categories once and generate each occurrence once |
+| Budget name and icon | backend · `mvn -B -Dtest=FeatureIntegrationTest test`; mobile · `npm run test:ui` | both · edit title/icon without reassigning categories, validate metadata, preserve old and new backups, reject invalid edits atomically |
 | REST contract or mobile API client | backend · `mvn -B -Dtest=LiveContractIntegrationTest -Dnummivio.mobileContract=true test` | backend · reject anonymous requests and wrong invites, exercise registration, transfers, balances and account isolation |
 | Native configuration or packaging | mobile · follow [native checks](../../../.github/workflows/native-checks.yml) on the matching host | android and ios · release branch pushes or manual dispatch. Check the APK or unsigned simulator build and run the affected native flow |
 

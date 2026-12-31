@@ -71,6 +71,28 @@ test("ledger search spans history by default and respects explicit period and fi
   assert(!matches(entry,index,{query:"ke sach",year:"2026"}));
   assert(!matches(entry,index,{query:"ke sach",wallet:"other"}));
 });
+const {reportPeriodEntries,reportDrilldownEntries}=load("reportLedger");
+test("report drill-downs use the identical period and wallet, including future entries",()=>{
+  const cats=[{id:"fun",parentId:null},{id:"travel",parentId:"fun"},{id:"movie",parentId:"fun"},{id:"food",parentId:null}];
+  const t=(id,categoryId,date="2026-12-30",o={})=>({id,categoryId,date,type:"EXPENSE",walletId:"cash",amount:1000,...o});
+  const tx=[
+    t("direct","fun"),t("future","travel","2026-12-31"),t("child","movie"),t("other","food"),
+    t("no-cat",null),t("no-cat-undefined",undefined),t("other-wallet","travel","2026-12-31",{walletId:"bank"}),
+    t("outside","travel","2027-01-01"),t("income","travel","2026-12-31",{type:"INCOME"}),t("old","travel","2026-11-30")
+  ];
+  const selected=reportPeriodEntries(tx,"2026-12-01","2026-12-31","cash").filter(x=>x.type==="EXPENSE");
+  const filter=f=>reportDrilldownEntries(selected,cats,f).map(x=>x.id);
+  assert.deepEqual(filter({mode:"cat",id:"fun",exact:false}),["direct","future","child"]);
+  assert.deepEqual(filter({mode:"cat",id:"fun",exact:true}),["direct"]);
+  assert.deepEqual(filter({mode:"cat",id:"travel",exact:true}),["future"]);
+  assert.deepEqual(filter({mode:"cat",id:null,exact:true}),["no-cat","no-cat-undefined"]);
+  assert.deepEqual(filter({mode:"wallet",id:"cash"}),["direct","future","child","other","no-cat","no-cat-undefined"]);
+  assert.deepEqual(filter({mode:"day",date:"2026-12-31"}),["future"]);
+  const all=reportPeriodEntries(tx,"2026-01-01","2026-12-31").filter(x=>x.type==="EXPENSE");
+  assert.deepEqual(reportDrilldownEntries(all,cats,{mode:"cat",id:"travel",exact:true}).map(x=>x.id),["future","other-wallet","old"]);
+  const upcoming=reportPeriodEntries([t("future-period","travel","2099-01-23")],"2099-01-01","2099-01-31","cash");
+  assert.deepEqual(reportDrilldownEntries(upcoming,cats,{mode:"cat",id:"fun",exact:false}).map(x=>x.id),["future-period"]);
+});
 const {calculateMoney,moneyKey}=load("moneyMath");
 test("calculator exact integer arithmetic and precedence",()=>{
   assert.equal(calculateMoney(["50000","+","20000","×","3"]),"110000");
@@ -149,4 +171,46 @@ test("a sign-up waiting for an emailed code signs in only after the code",async(
  assert.equal(await api.auth("verify-email",{verificationId:"v1",code:"123456"}),null);assert.deepEqual(events,[["u1",undefined]]);
  assert.deepEqual(sent.at(-1),["verify-email",{verificationId:"v1",code:"123456"}]);
  const other=client(async()=>reply(202,{verificationId:"v2"}));await assert.rejects(()=>other.api.auth("login",{}),/không hợp lệ/);assert.equal(other.api.session,null);
+});
+
+const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetBalanceLabel,budgetSpendLabel,budgetGaugeFractions,BUDGET_NAME_MAX}=load("budgetIdentity");
+test("budget identity stays separate from category labels, with legacy fallback",()=>{
+ assert.equal(budgetName({name:"Gia đình",icon:"family"},"Ăn uống + Mua sắm"),"Gia đình");
+ assert.equal(budgetName({name:"Gia đình",icon:"family"},"Nhóm đổi tên"),"Gia đình");
+ assert.equal(budgetName({name:null,icon:null},"Ăn uống"),"Ăn uống");
+ assert.equal(budgetIcon({icon:"family"},"food"),"family");assert.equal(budgetIcon({icon:null},"coffee"),"coffee");
+ assert.equal(budgetIcon({icon:"unknown"}),"budget");assert.equal(budgetIcon({icon:null},"home"),"budget");
+ assert.equal(new Set(budgetIcons.map(x=>x.id)).size,budgetIcons.length);
+ const manifest=JSON.parse(fs.readFileSync(path.resolve(__dirname,"../assets/brand/soft-icons.json"),"utf8"));
+ assert(budgetIcons.every(x=>Object.prototype.hasOwnProperty.call(manifest,x.id)));
+});
+test("new budget form requires a valid name and keeps chosen glyph",()=>{
+ assert.deepEqual(budgetIdentityPayload("  Chi tiêu gia đình  ","gift"),{name:"Chi tiêu gia đình",icon:"gift"});
+ assert.match(budgetNameProblem("  "),/Nhập tên/);assert.throws(()=>budgetIdentityPayload("  ","budget"));
+ assert(budgetNameProblem("a".repeat(BUDGET_NAME_MAX+1)));
+ assert(budgetNameProblem("a\nb"));
+ const longLegacy=budgetEditorName("a".repeat(127)+"😀"+"a".repeat(30));assert(longLegacy.length<=BUDGET_NAME_MAX);assert.equal(budgetNameProblem(longLegacy),"");
+});
+
+test("budget presentation distinguishes actual and forecast without changing arithmetic",()=>{
+ assert.equal(budgetBalanceLabel(300000,0,"overview"),"Còn lại");
+ assert.equal(budgetBalanceLabel(300000,400000,"overview"),"Dự kiến còn");
+ assert.equal(budgetBalanceLabel(300000,400000,"card"),"Dự kiến còn");
+ assert.equal(budgetBalanceLabel(300000,0,"card"),"Còn");
+ assert.equal(budgetBalanceLabel(10000,0,"card",true),"Sắp hết · còn");
+ assert.equal(budgetBalanceLabel(-10000,40000,"detail"),"Dự kiến vượt");
+ assert.equal(budgetBalanceLabel(-10000,0,"detail"),"Vượt hạn mức");
+ assert.equal(budgetBalanceLabel(0,40000,"card"),"Dự kiến hết hạn mức");
+ assert.equal(budgetBalanceLabel(0,0,"card"),"Đã hết hạn mức");
+ assert.equal(budgetSpendLabel(0),"Đã chi");
+ assert.equal(budgetSpendLabel(400000),"Chi + dự kiến");
+});
+
+test("budget gauge uses one limit and clamps over-budget arcs",()=>{
+ assert.deepEqual(budgetGaugeFractions(180000,0,1800000),{actual:.1,forecast:0});
+ assert.deepEqual(budgetGaugeFractions(700000,400000,1000000),{actual:.3,forecast:.4});
+ assert.deepEqual(budgetGaugeFractions(120,30,100),{actual:.9,forecast:1-.9});
+ assert.deepEqual(budgetGaugeFractions(120,0,100),{actual:1,forecast:0});
+ assert.deepEqual(budgetGaugeFractions(0,0,100),{actual:0,forecast:0});
+ assert.deepEqual(budgetGaugeFractions(100,0,0),{actual:0,forecast:0});
 });

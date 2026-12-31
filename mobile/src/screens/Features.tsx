@@ -5,8 +5,9 @@ import {RouteSwitcher} from "../motion";
 import {DayGroup} from "../TransactionRows";
 import {zoneChoices,zoneId,zoneName} from "../timezones";
 import {makeIndex,groupDays,sortTx,type Books} from "../ledger";
+import {reportPeriodEntries,reportDrilldownEntries} from "../reportLedger";
 import React, { useEffect, useRef, useState } from "react";
-import {Platform,View,useWindowDimensions} from "react-native";
+import {Keyboard,Platform,View,useWindowDimensions} from "react-native";
 import {Pressable} from "../Pressable";
 import {AppText as Text} from "../Typography";
 import {fileText,shareFile} from "../files";
@@ -16,9 +17,10 @@ import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
 import { IconPicker } from "../WalletEditor";
+import { budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, budgetSpendLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
 import { MoneyField } from "../MoneyInput";
-import { CategoryBars, DayBars } from "../ReportVisualization";
-import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow } from "../LedgerUI";
+import { BudgetGauge, CategoryBars, DayBars } from "../ReportVisualization";
+import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow, restoreFocus } from "../LedgerUI";
 import { LockSetting } from "../AppLock";
 import {
   Action, amount, Big, Caption, cleanDate, errorMessage, Empty, fmtSigned, Heading, iso, Label, Line, money, Notice, norm, Option,
@@ -34,7 +36,7 @@ type Profile = {id:string;displayName:string;email:string;timezone:string};
 type Entry = { type:string;amount:number;walletId:string;toWalletId?:string|null;categoryId?:string|null;date:string;note?:string|null;tagIds?:string[] };
 type Tx = Entry & {id:string;clientRequestId?:string|null};
 type EditTx = {id:string;type:string;amount:number;walletId:string;toWalletId?:string;categoryId?:string;date:string;note?:string;tagIds:string[]};
-type Budget = {id:string;categoryId?:string|null;categoryIds?:string[];month:string;limit:number;spent:number;planned?:number;remaining:number};
+type Budget = {id:string;name?:string|null;icon?:string|null;categoryId?:string|null;categoryIds?:string[];month:string;limit:number;spent:number;planned?:number;remaining:number};
 type Goal = {id:string;name:string;targetAmount:number;targetDate:string;savedAmount:number;icon?:IconName};
 type Contribution = {id:string;date:string;amount:number};
 type Frequency = "WEEKLY"|"MONTHLY"|"YEARLY";
@@ -74,27 +76,27 @@ function percent(value:number,max:number) {
   // Don't round 99.6% to "100%" or an overspend of 0.1% to "100%".
   return (pct>0&&pct<1?"<1":pct>100&&pct<101?">100":Math.floor(pct).toLocaleString("vi-VN"))+"%";
 }
-function PlanRow({title,subtitle,numbers,status,icon,pctValue,max,go,inset=0,danger=false,warning=false}:{
-  title:string;subtitle?:string;numbers:string;status:string;icon:IconName;pctValue:number;max:number;go:()=>void;inset?:number;danger?:boolean;warning?:boolean
+function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,go,inset=0,danger=false,warning=false,compactBudget=false}:{
+  title:string;subtitle?:string;numbers:string;numbersLabel?:string;status:string;icon:IconName;pctValue:number;max:number;go:()=>void;inset?:number;danger?:boolean;warning?:boolean;compactBudget?:boolean
 }){
   const c=useTheme(),pct=percent(pctValue,max);
-  return <Pressable accessibilityRole="button" accessibilityLabel={[title,subtitle,pct,numbers,status].filter(Boolean).join(", ")} onPress={go}
+  return <Pressable accessibilityRole="button" accessibilityLabel={[title,subtitle,pct,numbersLabel||numbers,status].filter(Boolean).join(", ")} onPress={go}
     style={({pressed})=>({gap:space.sm,minHeight:85,padding:13,marginBottom:10,borderRadius:radius.group,backgroundColor:c.surface,marginLeft:inset,opacity:pressed?.66:1})}>
     <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={icon} size={21}/><View style={{flex:1}}>
-      <Text style={{color:c.ink,fontSize:font.section,fontWeight:"500"}}>{title}</Text>{subtitle&&<Caption>{subtitle}</Caption>}</View>
+      <Text style={{color:c.ink,fontSize:compactBudget?font.body:font.section,fontWeight:"500"}}>{title}</Text>{subtitle&&<Caption>{subtitle}</Caption>}</View>
       <Icon name="next" size={15} color={c.muted}/>
     </View>
     <View style={{gap:space.sm}}>
       <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"baseline",justifyContent:"space-between",gap:space.xs}}>
         <Text style={{color:danger?c.danger:c.ink,fontSize:font.section,fontVariant:["tabular-nums"],fontWeight:danger||warning?"600":"500",flexShrink:1}}>{status}</Text>
-        <Text style={{color:danger?c.danger:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>
+        {!compactBudget&&<Text style={{color:danger?c.danger:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>}
       </View>
       <Progress max={max} value={pctValue} label={pct+" · "+status} danger={danger}/>
       <Caption>{numbers}</Caption>
     </View>
   </Pressable>
 }
-const budgetStatus=(b:Budget)=>b.remaining<0?"Vượt "+money(-b.remaining):b.remaining===0?"Đã hết hạn mức":(b.spent>=b.limit*.8?"Sắp hết · còn ":"Còn ")+money(b.remaining);
+const budgetStatus=(b:Budget)=>budgetBalanceLabel(b.remaining,b.planned||0,"card",b.spent>=b.limit*.8)+(b.remaining===0?"":" "+money(Math.abs(b.remaining)));
 const goalStatus=(g:Goal)=>g.savedAmount>=g.targetAmount?"Đã đạt mục tiêu":"Còn thiếu "+money(g.targetAmount-g.savedAmount);
 // categoryId is the old single-category response alias. Never use it for a shared budget.
 const budgetIds=(b:Budget):string[]=>b.categoryIds?.length?b.categoryIds:b.categoryId?[b.categoryId]:[];
@@ -103,10 +105,12 @@ const scopeIds=(cats:Cat[],ids:string[])=>{
   for(const c of cats)if(c.parentId&&set.has(c.parentId))set.add(c.id);
   return set;
 };
-const budgetTitle=(cats:Cat[],b:Budget)=>{
+const budgetScopeTitle=(cats:Cat[],b:Budget)=>{
   const names=budgetIds(b).map(id=>pathOf(cats,id));
-  return names.length<3?names.join(" + ")||"Hạn mức":names[0]+" + "+(names.length-1)+" danh mục";
+  return names.length<3?names.join(" + "):names[0]+" + "+(names.length-1)+" danh mục";
 };
+const budgetTitle=(cats:Cat[],b:Budget)=>budgetName(b,budgetIds(b).length===1?catBy(cats,budgetIds(b)[0])?.name||"Danh mục":budgetScopeTitle(cats,b));
+const budgetGlyph=(cats:Cat[],b:Budget)=>budgetIcon(b,budgetIds(b).length===1?catGlyph(cats,budgetIds(b)[0]):"budget");
 const overlapping=(cats:Cat[],ids:string[],others:Budget[])=>{
   const picked=scopeIds(cats,ids);
   return others.some(b=>[...scopeIds(cats,budgetIds(b))].some(id=>picked.has(id)));
@@ -115,17 +119,18 @@ function BudgetOverview({budgets,cats}:{budgets:Budget[];cats:Cat[]}) {
   const c=useTheme(),[info,I]=useState(false),coverage=new Set<string>();
   let overlap=false;
   for(const b of budgets)for(const id of scopeIds(cats,budgetIds(b))){if(coverage.has(id))overlap=true;coverage.add(id)}
-  const total=budgets.reduce((a,b)=>a+Number(b.limit),0),spent=budgets.reduce((a,b)=>a+Number(b.spent),0),left=total-spent;
-  const breaches=budgets.filter(b=>b.remaining<0).length,exhausted=budgets.filter(b=>b.remaining===0).length;
+  const total=budgets.reduce((a,b)=>a+Number(b.limit),0),spent=budgets.reduce((a,b)=>a+Number(b.spent),0);
+  const planned=budgets.reduce((a,b)=>a+Number(b.planned||0),0);
+  const breaches=budgets.filter(b=>b.remaining<0&&!b.planned).length,exhausted=budgets.filter(b=>b.remaining===0&&!b.planned).length;
+  const forecastBreaches=budgets.filter(b=>b.remaining<0&&!!b.planned).length,forecastExhausted=budgets.filter(b=>b.remaining===0&&!!b.planned).length;
   return <View style={{gap:space.xs}}>
     {overlap?<Pressable accessibilityRole="button" accessibilityLabel={budgets.length+" hạn mức, có khoản chi chung. Xem giải thích"} onPress={()=>I(true)}
       style={{minHeight:48,flexDirection:"row",alignItems:"center",gap:space.sm,flexWrap:"wrap"}}>
       <Text style={{fontSize:font.body,color:c.ink,fontWeight:"500",flexGrow:1}}>{budgets.length} hạn mức</Text>
       <Text style={{fontSize:font.small,color:c.muted,flexShrink:1}}>Có khoản chi chung</Text><Icon name="info" size={18} color={c.muted}/>
     </Pressable>:
-      <><Label>{left<0?"Vượt ngân sách":"Còn trong ngân sách"}</Label><Big danger={left<0}>{money(Math.abs(left))}</Big>
-      <Caption>{"Đã chi "+money(spent)+" / "+money(total)+" · "+percent(spent,total)}</Caption></>}
-    {!!(breaches||exhausted)&&<Text style={{fontSize:font.label,fontWeight:"500",color:breaches?c.danger:c.ink}}>{[breaches?breaches+" vượt hạn mức":"",exhausted?exhausted+" đã hết":""].filter(Boolean).join(" · ")}</Text>}
+      <BudgetGauge spent={spent} planned={planned} limit={total}/>}
+    {!!(breaches||exhausted||forecastBreaches||forecastExhausted)&&<Text style={{fontSize:font.label,fontWeight:"500",color:breaches||forecastBreaches?c.danger:c.ink}}>{[breaches?breaches+" vượt hạn mức":"",exhausted?exhausted+" đã hết":"",forecastBreaches?forecastBreaches+" dự kiến vượt":"",forecastExhausted?forecastExhausted+" dự kiến hết":""].filter(Boolean).join(" · ")}</Text>}
     {info&&<Popup title="Khoản chi chung" onClose={()=>I(false)}><Caption>Một khoản chi có thể thuộc nhiều hạn mức. Vì vậy, số tiền còn lại được tính riêng.</Caption><Action label="Đóng" go={()=>I(false)} tone="primary"/></Popup>}
   </View>;
 }
@@ -133,22 +138,16 @@ function BudgetList({budgets,cats,select}:{budgets:Budget[];cats:Cat[];select:(b
   const groups=new Map<string,Budget[]>(),shared=budgets.filter(b=>budgetIds(b).length>1);
   for(const b of budgets.filter(b=>budgetIds(b).length===1)){const id=budgetIds(b)[0],group=catBy(cats,id)?.parentId||id;groups.set(group,[...(groups.get(group)||[]),b])}
   const ordered=[...groups.entries()].sort(([a],[b])=>pathOf(cats,a).localeCompare(pathOf(cats,b),"vi"));
-  const sharedRow=(b:Budget)=><PlanRow key={b.id} title={budgetTitle(cats,b)} subtitle="Hạn mức chung" numbers={(b.planned?"Chi + dự kiến ":"Đã chi ")+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit)}
-        status={budgetStatus(b)} icon="budget" pctValue={b.spent} max={b.limit} danger={b.remaining<0} warning={b.remaining>=0&&b.spent>=b.limit*.8} go={()=>select(b)}/>;
-  return <View>
-    {!!shared.length&&<View>{shared.map(sharedRow)}</View>}
-    {!!shared.length&&!!ordered.length&&<View style={{height:10}}/>}
-    {ordered.map(([root,bs])=>{
-      const parent=bs.find(b=>budgetIds(b)[0]===root),children=bs.filter(b=>budgetIds(b)[0]!==root);
-      const row=(b:Budget,inset:number)=>{
-        const id=budgetIds(b)[0],cat=catBy(cats,id);
-        return <PlanRow key={b.id} inset={inset} title={cat?.name||"Danh mục"} subtitle={hasKids(cats,id)?"Cả nhóm":cat?.archived?"Đã lưu trữ":undefined} numbers={(b.planned?"Chi + dự kiến ":"Đã chi ")+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit)}
-          status={budgetStatus(b)} icon={catGlyph(cats,id)} pctValue={b.spent} max={b.limit} danger={b.remaining<0} warning={b.remaining>=0&&b.spent>=b.limit*.8} go={()=>select(b)}/>;
-      };
-      return <View key={root} style={{gap:space.xxs}}>{parent?row(parent,0):children.length>0&&<View style={{paddingTop:8,paddingBottom:3}}><Label>{pathOf(cats,root)}</Label></View>}
-        {children.map(b=>row(b,parent?18:0))}</View>
-    })}
-  </View>;
+  // Keep the existing shared-first/category order, without exposing category grouping
+  // or labels on a budget card. The linked scope remains visible in details/editor.
+  const rows=[...shared,...ordered.flatMap(([root,bs])=>[
+    ...bs.filter(b=>budgetIds(b)[0]===root),...bs.filter(b=>budgetIds(b)[0]!==root),
+  ])];
+  return <View>{rows.map(b=><PlanRow key={b.id} title={budgetTitle(cats,b)} compactBudget
+    numbers={(b.planned?budgetSpendLabel(b.planned)+" ":"")+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit)}
+    numbersLabel={budgetSpendLabel(b.planned||0)+" "+money(b.spent)+" trên hạn mức "+money(b.limit)}
+    status={budgetStatus(b)} icon={budgetGlyph(cats,b)} pctValue={b.spent} max={b.limit} danger={b.remaining<0}
+    warning={b.remaining>=0&&b.spent>=b.limit*.8} go={()=>select(b)}/>)}</View>;
 }
 const goalIcons:{id:IconName;label:string}[]=[
   {id:"goal",label:"Mục tiêu"},{id:"travel",label:"Du lịch"},{id:"housing",label:"Nhà ở"},{id:"shopping",label:"Mua sắm"},{id:"education",label:"Học tập"},
@@ -212,11 +211,12 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,brows
     ()=>void a.run(()=>api.del((b?"/budgets/":"/goals/")+(b?.id||g?.id)),()=>deleted(b?"Đã xóa hạn mức.":"Đã xóa mục tiêu.")));
   return <Screen title={b?"Chi tiết hạn mức":"Chi tiết mục tiêu"} back={()=>{if(!a.busy)back()}} working={a.busy} footer={<View style={{flexDirection:"row",gap:space.sm}}><Pressable accessibilityRole="button" accessibilityLabel={b?"Xóa hạn mức":"Xóa mục tiêu"} onPress={remove} disabled={a.busy} style={{width:48,minHeight:48,borderRadius:radius.control,borderColor:c.controlBorder,borderWidth:1,justifyContent:"center",alignItems:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Action label={b?"Sửa hạn mức":"Ghi khoản góp"} icon={b?"edit":"plus"} tone="primary" disabled={a.busy} go={b?edit:contribute}/></View>{g&&<IconButton name="edit" label="Sửa mục tiêu" onPress={edit}/>}</View>}>
     <View style={{gap:space.xs}}><Label>{b?prettyMonth(b.month):g?"Đến "+prettyDay(g.targetDate):""}</Label>
-      <Heading>{b?budgetIds(b).map(id=>pathOf(cats,id)).join(" + "):g?.name}</Heading>
+      {b?<View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={budgetGlyph(cats,b)} size={26}/><View style={{flex:1}}><Heading>{budgetTitle(cats,b)}</Heading></View></View>:<Heading>{g?.name}</Heading>}
+      {b&&budgetIds(b).map(id=>pathOf(cats,id)).join(" · ")!==budgetTitle(cats,b)&&<Caption>{budgetIds(b).map(id=>pathOf(cats,id)).join(" · ")}</Caption>}
       {b&&(budgetIds(b).length>1||budgetIds(b).some(id=>hasKids(cats,id)))&&<Caption>{[budgetIds(b).length>1?"Hạn mức chung":undefined,budgetIds(b).some(id=>hasKids(cats,id))?"Gồm cả mục con":undefined].filter(Boolean).join(" · ")}</Caption>}
     </View>
-    {b&&<><View><Label>{b.remaining<0?"Vượt hạn mức":"Còn lại"}</Label><Big danger={b.remaining<0}>{money(Math.abs(b.remaining))}</Big><Caption>{"Hạn mức "+money(b.limit)}</Caption></View>
-      <Progress value={b.spent} max={b.limit} label={budgetStatus(b)} danger={b.remaining<0}/><Caption>{(b.planned?"Chi + dự kiến ":"Đã chi ")+money(b.spent)+" · "+percent(b.spent,b.limit)}</Caption>
+    {b&&<><View><Label>{budgetBalanceLabel(b.remaining,b.planned||0,"detail")}</Label><Big danger={b.remaining<0}>{money(Math.abs(b.remaining))}</Big><Caption>{"Hạn mức "+money(b.limit)}</Caption></View>
+      <Progress value={b.spent} max={b.limit} label={budgetStatus(b)} danger={b.remaining<0}/><Caption>{budgetSpendLabel(b.planned||0)+" "+money(b.spent)+" · "+percent(b.spent,b.limit)}</Caption>
       <Line title="Xem khoản chi" icon="receipt" go={a.busy?undefined:browseBudget}/></>}
     {g&&<><View style={{gap:space.sm,paddingTop:7,paddingBottom:5}}>
       <View style={{gap:space.xs}}>
@@ -280,23 +280,25 @@ function BudgetCategoryPicker({cats,budgets,month,selected,change,query,Q,curren
       return <View key={root.id}>{row(root,children)}{open&&children.map(child=>row(child,[],true))}</View>;
     })}{!matches.length&&<Empty title={query?"Không tìm thấy danh mục":"Chưa có danh mục chi"}/>}</View>
     {!current&&budgets.length>0&&<View><Label>Sửa hạn mức đã có</Label>
-      {budgets.filter(b=>budgetIds(b).some(id=>norm(pathOf(cats,id)).includes(norm(query)))).map(b=><Line key={b.id} title={budgetTitle(cats,b)} icon="edit" amount={money(b.limit)} go={()=>edit(b)}/>)}</View>}
+      {budgets.filter(b=>norm(budgetTitle(cats,b)).includes(norm(query))||budgetIds(b).some(id=>norm(pathOf(cats,id)).includes(norm(query)))).map(b=><Line key={b.id} title={budgetTitle(cats,b)} icon={budgetGlyph(cats,b)} amount={money(b.limit)} go={()=>edit(b)}/>)}</View>}
   </>;
 }
 function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClient;initialDraft:PlanEditor;cats:Cat[];budgets:Budget[];month:string;close:()=>void;saved:(message:string)=>void}){
   const isBudget=initialDraft.kind==="budget",isGoal=initialDraft.kind==="goal",{width,fontScale}=useWindowDimensions(),wide=width/fontScale>=365;
   const [budget,B]=useState<Budget|undefined>(isBudget?initialDraft.item:undefined),g=isGoal?initialDraft.item:undefined;
   const [stage,Stage]=useState<"choose"|"amount">(isBudget&&!initialDraft.item?"choose":"amount"),[query,Q]=useState("");
-  const [selected,C]=useState<string[]>(budget?budgetIds(budget):[]),[name,N]=useState(g?.name||""),[value,V]=useState(budget?String(budget.limit):g?String(g.targetAmount):"");
-  const [goalIcon,GI]=useState<IconName>(g?.icon||"goal"),[iconPicker,IP]=useState(false);
+  const [selected,C]=useState<string[]>(budget?budgetIds(budget):[]),[name,N]=useState(budget?budgetEditorName(budgetTitle(cats,budget)):g?.name||""),[value,V]=useState(budget?String(budget.limit):g?String(g.targetAmount):"");
+  const [goalIcon,GI]=useState<IconName>(g?.icon||"goal"),[chosenBudgetIcon,BI]=useState<IconName>(budget?budgetGlyph(cats,budget):"budget"),[iconPicker,IP]=useState(false),iconRef=useRef<View>(null);
+  const closeIcons=()=>{IP(false);if(isBudget)setTimeout(()=>restoreFocus(iconRef.current),180)};
+  const theme=useTheme(),nameProblem=isBudget?budgetNameProblem(name):"";
   const [day,D]=useState(g?.targetDate||(isGoal?"":iso())),beforeScope=useRef<string[]|null>(null);
   const a=useAction(),{touch,cancel,reset,ask,dialog}=useFormExit(close,a.busy);
   const choosing=isBudget&&stage==="choose",b=budget;
   const other=budgets.filter(x=>x.id!==b?.id),overlap=isBudget&&overlapping(cats,selected,other);
   const change=(ids:string[])=>{touch();C(ids);a.clear()};
   const editExisting=(item:Budget)=>{
-    const go=()=>{B(item);C(budgetIds(item));V(String(item.limit));beforeScope.current=null;Stage("amount");a.clear();reset()};
-    if(selected.length)ask("Sửa hạn mức đã có?","Danh mục đang chọn sẽ không được lưu.",go,"Sửa hạn mức",false);else go()
+    const go=()=>{B(item);C(budgetIds(item));N(budgetEditorName(budgetTitle(cats,item)));BI(budgetGlyph(cats,item));V(String(item.limit));beforeScope.current=null;Stage("amount");a.clear();reset()};
+    if(selected.length||name||value)ask("Sửa hạn mức đã có?","Thông tin đang nhập sẽ không được lưu.",go,"Sửa hạn mức",false);else go()
   };
   const chooseScope=()=>{beforeScope.current=selected;Stage("choose")};
   const done=()=>{if(selected.length){beforeScope.current=null;Stage("amount");a.clear()}};
@@ -308,23 +310,29 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
     if(isBudget) {
       if(!selected.length)throw Error("Chọn ít nhất một danh mục.");
       if(other.some(x=>budgetIds(x).some(id=>selected.includes(id))))throw Error("Danh mục đã có hạn mức tháng này. Chọn danh mục khác hoặc sửa hạn mức đã có.");
+      const identity=budgetIdentityPayload(name,chosenBudgetIcon);
       const previous=b?budgetIds(b):[],same=b&&selected.length===previous.length&&selected.every(id=>previous.includes(id));
-      if(same)return api.patch("/budgets/"+b.id,{limit:sum});
-      return b?api.patch("/budgets/"+b.id,{limit:sum,categoryIds:selected}):api.post("/budgets",{month,limit:sum,categoryIds:selected});
+      if(same)return api.patch("/budgets/"+b.id,{limit:sum,...identity});
+      return b?api.patch("/budgets/"+b.id,{limit:sum,categoryIds:selected,...identity}):api.post("/budgets",{month,limit:sum,categoryIds:selected,...identity});
     }
     if(!name.trim())throw Error("Nhập tên mục tiêu.");
     const data={name:name.trim(),targetAmount:sum,targetDate:cleanDate(day),icon:goalIcon};
     return g?api.patch("/goals/"+g.id,data):api.post("/goals",data);
   },()=>saved(initialDraft.kind==="contribute"?"Đã ghi khoản góp.":isBudget?(b?"Đã cập nhật hạn mức.":"Đã đặt hạn mức."):(g?"Đã cập nhật mục tiêu.":"Đã thêm mục tiêu.")))}
   return <Overlay compact={!choosing} title={title} close={closePicker} pageKey={choosing?"select":"form"} busy={a.busy} dialog={dialog}
-    footer={choosing?<Action label={"Tiếp tục · "+selected.length+" danh mục"} tone="primary" disabled={!selected.length} go={done}/>:<Save action={a} label={initialDraft.kind==="contribute"?"Lưu khoản góp":isGoal?"Lưu mục tiêu":"Lưu hạn mức"} submit={submit} disabled={!value||!Number.isSafeInteger(Number(value))||Number(value)<=0||isGoal&&(!name.trim()||!day)||isBudget&&!selected.length} reason={isGoal&&!name.trim()?"Nhập tên mục tiêu.":isBudget&&!selected.length?"Chọn ít nhất một danh mục.":!Number(value)?"Nhập số tiền lớn hơn 0.":"Chọn ngày đến hạn."}/>}>
+    footer={choosing?<Action label={"Tiếp tục · "+selected.length+" danh mục"} tone="primary" disabled={!selected.length} go={done}/>:<Save action={a} label={initialDraft.kind==="contribute"?"Lưu khoản góp":isGoal?"Lưu mục tiêu":"Lưu hạn mức"} submit={submit} disabled={!value||!Number.isSafeInteger(Number(value))||Number(value)<=0||isGoal&&(!name.trim()||!day)||isBudget&&(!selected.length||!!nameProblem)} reason={isGoal&&!name.trim()?"Nhập tên mục tiêu.":isBudget&&nameProblem?nameProblem:isBudget&&!selected.length?"Chọn ít nhất một danh mục.":!Number(value)?"Nhập số tiền lớn hơn 0.":"Chọn ngày đến hạn."}/>}>
     {choosing?<BudgetCategoryPicker cats={cats} budgets={budgets} month={month} selected={selected} change={change} query={query} Q={Q} current={b} edit={editExisting}/>:<>
-      {isBudget&&<><Caption>{prettyMonth(month)}</Caption><Line title={selected.length?selected.map(id=>pathOf(cats,id)).join(" + "):"Chọn danh mục"} icon="category" go={chooseScope}/>
+      {isBudget&&<><Caption>{prettyMonth(month)}</Caption>
+        <View style={{flexDirection:width/fontScale>=300?"row":"column",alignItems:width/fontScale>=300?"flex-end":"stretch",gap:space.sm}}>
+          <View style={{flex:width/fontScale>=300?1:undefined,minWidth:0}}><Field editable={!a.busy} label="Tên ngân sách" value={name} maxLength={BUDGET_NAME_MAX} onChangeText={x=>{touch();N(x);a.clear()}} placeholder="Ví dụ: Chi tiêu gia đình"/></View>
+          <Pressable ref={iconRef} accessibilityRole="button" accessibilityLabel={"Chọn biểu tượng ngân sách, "+(budgetIcons.find(x=>x.id===chosenBudgetIcon)?.label||"Đã chọn")} disabled={a.busy} onPress={()=>{Keyboard.dismiss();IP(true)}} style={{width:width/fontScale>=300?62:undefined,minHeight:48,alignItems:"center",justifyContent:"center",backgroundColor:theme.surface,borderColor:theme.controlBorder,borderWidth:1,borderRadius:radius.control,paddingHorizontal:12}}><Icon name={chosenBudgetIcon} size={24}/></Pressable>
+        </View>
+        <Line title={selected.length?selected.map(id=>pathOf(cats,id)).join(" + "):"Chọn danh mục"} icon="category" go={a.busy?undefined:chooseScope}/>
         {overlap&&<Caption>Có khoản chi chung với hạn mức khác.</Caption>}</>}
       {isGoal&&<Field editable={!a.busy} label="Tên mục tiêu" value={name} maxLength={128} onChangeText={x=>{touch();N(x)}} placeholder="Ví dụ: Quỹ đi Đà Lạt"/>}
       {initialDraft.kind==="contribute"&&<Heading>{initialDraft.item.name}</Heading>}
       <MoneyField labelMode={initialDraft.kind==="contribute"?"value":"stacked"} disabled={a.busy} label={isBudget?(selected.length>1?"Hạn mức chung":"Hạn mức"):initialDraft.kind==="contribute"?"Số tiền góp":"Số tiền mục tiêu"} value={value} onChange={x=>{if(x!==value){touch();V(x)}}}/>
-      {!isBudget&&<View style={{flexDirection:isGoal&&wide?"row":"column",gap:space.sm,alignItems:"stretch"}}><View style={{flex:isGoal&&wide?1:undefined}}><CalendarField labelMode={isGoal?"inline":"value"} label={isGoal?"Đến hạn":"Ngày góp"} value={day} onChange={s=>{touch();D(s)}}/></View>{isGoal&&<ActionRow label="Biểu tượng" icon={goalIcon} endIcon={null} onPress={()=>IP(true)}/>}</View>}{iconPicker&&<BottomSheet title="Chọn biểu tượng" onClose={()=>IP(false)}><IconPicker choices={goalIcons} value={goalIcon} onChange={x=>{GI(x);touch();IP(false)}}/></BottomSheet>}
+      {!isBudget&&<View style={{flexDirection:isGoal&&wide?"row":"column",gap:space.sm,alignItems:"stretch"}}><View style={{flex:isGoal&&wide?1:undefined}}><CalendarField labelMode={isGoal?"inline":"value"} label={isGoal?"Đến hạn":"Ngày góp"} value={day} onChange={s=>{touch();D(s)}}/></View>{isGoal&&<ActionRow label="Biểu tượng" icon={goalIcon} endIcon={null} onPress={()=>IP(true)}/>}</View>}{iconPicker&&<BottomSheet title="Chọn biểu tượng" onClose={closeIcons}><IconPicker choices={isBudget?budgetIcons:goalIcons} value={isBudget?chosenBudgetIcon:goalIcon} onChange={x=>{isBudget?BI(x):GI(x);touch();closeIcons()}} disabled={a.busy}/></BottomSheet>}
       {initialDraft.kind==="contribute"&&<Caption>Không trừ tiền trong ví.</Caption>}
     </>}
   </Overlay>;
@@ -335,7 +343,7 @@ type WalletSummary={walletId:string;income:number;expense:number;balance:number}
 type Daily={date:string;income:number;expense:number};
 type Summary={income:number;expense:number;net:number;balance:number;byCategory:Break[];byParentCategory?:Break[];byDay:Daily[];byWallet:WalletSummary[]};
 type Filter={mode:"budget";ids:string[];title:string}|{mode:"cat";id:string|null;exact:boolean;title:string}|{mode:"wallet";id:string;title:string}|{mode:"day";date:string;title:string};
-type ReportRoute={page:"summary"}|{page:"parents";id:string}|{page:"wallets"|"days"}|{page:"transactions";filter:Filter}|{page:"entry";tx:Tx;wallet?:string};
+type ReportRoute={page:"summary"}|{page:"parents";id:string}|{page:"wallets"|"days"}|{page:"transactions";filter:Exclude<Filter,{mode:"budget"}>}|{page:"entry";tx:Tx;wallet?:string};
 function scopeRange(s:Scope){
   const year=s.month.slice(0,4),last=new Date(s.month+"-01T12:00:00");last.setMonth(last.getMonth()+1,0);
   return s.kind==="year"?{from:year+"-01-01",to:year+"-12-31"}:{from:s.month+"-01",to:iso(last)};
@@ -352,9 +360,9 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const push=(v:ReportRoute)=>st(xs=>[...xs,v]),pop=()=>st(xs=>xs.length>1?xs.slice(0,-1):xs);useBack(active&&deep,pop);
   const {from,to}=scopeRange(scope),q="?from="+from+"&to="+to;
   const r=useData(async()=>{const [tx,cats,wallets]=await Promise.all([api.get<Tx[]>("/transactions"+q),api.get<Cat[]>("/categories"),api.get<Wallet[]>("/wallets")]);return {tx,cats,wallets}},[api,q,refreshKey],q);
-  const [listFailed,LF]=useState(false),failed=route.page==="transactions"?listFailed:!!r.error;useEffect(()=>{onLoadError?.(failed)},[failed,onLoadError]);
-  const {tx=[],cats=[],wallets=[]}=r.data||{},period=scope.kind==="month"?prettyMonth(scope.month):"Năm "+scope.month.slice(0,4);
-  const eligible=tx.filter(x=>!walletScope||x.walletId===walletScope);
+  const failed=!!r.error;useEffect(()=>{onLoadError?.(failed)},[failed,onLoadError]);
+  const {tx=[],cats=[],wallets=[]}=r.data||{};
+  const eligible=reportPeriodEntries(tx,from,to,walletScope);
   const sum=(type:NormalType)=>eligible.filter(t=>t.type===type).reduce((n,t)=>n+t.amount,0);
   const income=sum("INCOME"),expense=sum("EXPENSE"),flowTotal=kind==="INCOME"?income:expense,flow=kind==="INCOME"?"thu":"chi";
   const selected=eligible.filter(t=>t.type===kind),map=new Map<string|null,number>();for(const x of selected){const id=x.categoryId??null;map.set(id,(map.get(id)||0)+x.amount)}
@@ -363,8 +371,29 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const intoCat=(id:string|null)=>id&&hasKids(cats,id)?push({page:"parents",id}):push({page:"transactions",filter:{mode:"cat",id,exact:true,title:catBy(cats,id)?.name||"Không phân loại"}});
   const inspect=(x:Tx)=>onEditTransaction?.(editModel(x));
   const renderRoute=()=>{
-  if(route.page==="transactions")return <ReportTransactions api={api} filter={route.filter} period={period} from={from} to={to} cats={cats} wallets={wallets} back={pop} edit={inspect} refreshKey={refreshKey} walletScope={walletScope} kind={kind} onRefresh={onRefresh} onLoadError={LF}/>;
-  if(route.page==="parents"){const rows=exact.filter(x=>x.categoryId===route.id||catBy(cats,x.categoryId)?.parentId===route.id),total=rows.reduce((n,x)=>n+Number(x.amount),0),name=catBy(cats,route.id)?.name||"Danh mục";return <Screen title={name} back={pop}><CategoryBars flow={flow} total={total} items={rows.map(x=>({id:x.categoryId||"none",label:x.categoryId===route.id?"Ghi trực tiếp":catBy(cats,x.categoryId)?.name||"Không phân loại",amount:x.amount,icon:catGlyph(cats,x.categoryId),onPress:()=>push({page:"transactions",filter:{mode:"cat",id:x.categoryId,exact:true,title:catBy(cats,x.categoryId)?.name||name}})}))}/><Action label="Xem tất cả giao dịch" go={()=>push({page:"transactions",filter:{mode:"cat",id:route.id,exact:false,title:name}})}/></Screen>}
+  // The drill-down shares the summary's data: the list and breakdown always
+  // use the same period, wallet and transaction type, including future dates.
+  const reportStatus=<><Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}</>;
+  if(route.page==="transactions"){
+    const entries=reportDrilldownEntries(selected,cats,route.filter),wallet=route.filter.mode==="wallet"?route.filter.id:walletScope||undefined;
+    return <Screen title={route.filter.title} back={pop} refresh={r.reload} refreshing={r.loading&&!!r.data}>{reportStatus}
+      {r.data&&<ReportTransactionRows tx={entries} cats={cats} wallets={wallets} wallet={wallet} edit={inspect}/>}
+    </Screen>;
+  }
+  if(route.page==="parents"){
+    const entries=reportDrilldownEntries(selected,cats,{mode:"cat",id:route.id,exact:false}),name=catBy(cats,route.id)?.name||"Danh mục";
+    const amounts=new Map<string|null,number>();for(const x of entries){const id=x.categoryId??null;amounts.set(id,(amounts.get(id)||0)+x.amount)}
+    const total=entries.reduce((n,x)=>n+x.amount,0);
+    return <Screen title={name} back={pop} refresh={r.reload} refreshing={r.loading&&!!r.data}>{reportStatus}
+      {r.data&&<>
+        {total>0&&<CategoryBars flow={flow} total={total} items={[...amounts].map(([id,amount])=>({
+          id:id||"none",label:id===route.id?"Ghi trực tiếp":catBy(cats,id)?.name||"Không phân loại",amount,icon:catGlyph(cats,id),
+          onPress:()=>push({page:"transactions",filter:{mode:"cat",id,exact:true,title:id===route.id?"Ghi trực tiếp":catBy(cats,id)?.name||name}})
+        }))}/>}
+        <View><Heading>Giao dịch</Heading><ReportTransactionRows tx={entries} cats={cats} wallets={wallets} wallet={walletScope||undefined} edit={inspect}/></View>
+      </>}
+    </Screen>;
+  }
   const days=new Map<string,number>();for(const x of selected)days.set(x.date,(days.get(x.date)||0)+x.amount);
   const byWallet=new Map<string,number>();for(const x of selected)byWallet.set(x.walletId,(byWallet.get(x.walletId)||0)+x.amount);
   const dates=scope.kind==="month"?Array.from({length:Number(to.slice(8,10))},(_,i)=>scope.month+"-"+String(i+1).padStart(2,"0")):Array.from({length:12},(_,i)=>scope.month.slice(0,4)+"-"+String(i+1).padStart(2,"0"));
@@ -389,8 +418,15 @@ function ReportTransactions({api,filter,period,from,to,cats,wallets,back,edit,re
  const q="?from="+(date||from)+"&to="+(date||to)+(wallet?"&walletId="+encodeURIComponent(wallet):"")+"&type="+(filter.mode==="budget"?"EXPENSE":kind)+(cat?"&categoryId="+encodeURIComponent(cat):"");
  const r=useData(async()=>{const tx=await api.get<Tx[]>("/transactions"+q);return sortTx(tx.filter(t=>t.type===(filter.mode==="budget"?"EXPENSE":kind)&&(coverage?!!t.categoryId&&coverage.has(t.categoryId):cat===undefined||!exact||(t.categoryId??null)===cat)))},[api,q,cat,exact,budgetKey,cats,refreshKey],q+"|"+String(cat)+"|"+budgetKey);
  const failed=!!r.error;useEffect(()=>{onLoadError?.(failed);return()=>onLoadError?.(false)},[failed,onLoadError]);
- const index=makeIndex({wallets:wallets as Books["wallets"],categories:cats,transactions:r.data||[]});
- return <Screen title={filter.title} back={back} refresh={r.reload} refreshing={r.loading&&!!r.data}><Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{!r.data&&r.loading&&<Pending art/>}{r.data&&(r.data.length?groupDays(r.data,wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} showPlanned={filter.mode==="budget"} open={x=>edit?.(x,wallet)}/>):<Empty title="Không có giao dịch trong kỳ"/>)}</Screen>
+ return <Screen title={filter.title} back={back} refresh={r.reload} refreshing={r.loading&&!!r.data}><Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{!r.data&&r.loading&&<Pending art/>}{r.data&&<ReportTransactionRows tx={r.data} cats={cats} wallets={wallets} wallet={wallet} showPlanned={filter.mode==="budget"} edit={edit}/>}</Screen>
+}
+/** Shared ledger rows for report/budget transaction lists, not a second
+ * presentation of the same transaction fields. */
+function ReportTransactionRows({tx,cats,wallets,wallet,showPlanned=false,edit}:{
+  tx:Tx[];cats:Cat[];wallets:Wallet[];wallet?:string;showPlanned?:boolean;edit?:((x:Tx,wallet?:string)=>void)
+}){
+ const index=makeIndex({wallets:wallets as Books["wallets"],categories:cats,transactions:tx});
+ return tx.length?<>{groupDays(sortTx(tx),wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} showPlanned={showPlanned} open={x=>edit?.(x,wallet)}/>)}</>:<Empty title="Không có giao dịch trong kỳ"/>;
 }
 function BudgetTxPage({api,cats,budget:b,range,back,refreshKey,edit,onRefresh,onLoadError}:{onRefresh?:()=>void;onLoadError?:(failed:boolean)=>void;api:ApiClient;cats:Cat[];budget:Budget;range:{from:string;to:string};back:()=>void;refreshKey:number;edit?:(t:Tx)=>void}){
   const w=useData(()=>api.get<Wallet[]>("/wallets"),[api,refreshKey]);

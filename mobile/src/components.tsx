@@ -22,7 +22,7 @@ export function Btn({title,onPress,primary=false,disabled=false,icon,selected,se
   title:string;onPress:()=>void;primary?:boolean;disabled?:boolean;icon?:IconName;selected?:boolean;secondary?:boolean;danger?:boolean;accessibilityLabel?:string;
 }) {
   const c=useTheme();
-  const bg=selected?c.highlight:primary?c.ink:secondary?c.bg:c.surface;
+  const bg=selected?c.highlight:primary?c.action:secondary?c.bg:c.surface;
   const fg=danger?c.danger:primary&&!selected?c.white:c.ink;
   return <Pressable
     accessibilityRole="button" accessibilityLabel={accessibilityLabel||title} accessibilityState={{disabled,selected}}

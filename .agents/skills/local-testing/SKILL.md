@@ -28,7 +28,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 | Sign-up, email codes | backend · `mvn -B -Dtest=EmailVerificationIntegrationTest test`; mobile · `npm run test:ui` | both · no account before the code, five attempts, same answer for registered emails |
 | Flyway, budgets, reports, recurring entries | backend · `mvn -B -Dtest=FeatureIntegrationTest test` | backend · preserve migrated budgets, count shared categories once and generate each occurrence once |
 | Budget name and icon | backend · `mvn -B -Dtest=FeatureIntegrationTest test`; mobile · `npm run test:ui` | both · edit title/icon without reassigning categories, validate metadata, preserve old and new backups, reject invalid edits atomically |
-| REST contract or mobile API client | backend · `mvn -B -Dtest=LiveContractIntegrationTest -Dnummivio.mobileContract=true test` | backend · reject anonymous requests and wrong invites, exercise registration, transfers, balances and account isolation |
+| REST contract or mobile API client | backend · `mvn -B -Dtest=LiveContractIntegrationTest -Dnummivio.mobileContract=true test` | backend · reject anonymous requests and wrong invites, exercise registration, transfers, balances and account isolation; recover from a rejected saved access token and verify rotation and logout revocation |
 | Native configuration or packaging | mobile · follow [native checks](../../../.github/workflows/native-checks.yml) on the matching host | android and ios · release branch pushes or manual dispatch. Check the APK or unsigned simulator build and run the affected native flow |
 
 ## CI gates

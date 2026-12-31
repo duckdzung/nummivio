@@ -76,12 +76,28 @@ const iso=d=>d.toISOString().slice(0,10);
  assert.equal((await listBudgetPeriods(api,later)).filter(x=>x.planId===persisted.id).length,0);
 
  assert.equal((await api.get("/wallets")).reduce((n,w)=>n+w.balance,0),150000);
- const restored=fixture(a.memory).api;await restored.boot();assert.equal((await restored.get("/me")).id,account.id);
- await restored.logout();assert.equal(restored.session,null);
+  const [sessionKey]=a.memory.keys();
+  const savedSession=JSON.parse(a.memory.get(sessionKey));
+  a.memory.set(sessionKey,JSON.stringify({...savedSession,accessToken:"rejected-fixture-token"}));
+  const restored=fixture(a.memory).api;
+  await restored.boot();
+  const [profile,restoredWallets]=await Promise.all([restored.get("/me"),restored.get("/wallets")]);
+  assert.equal(profile.id,account.id);
+  assert.equal(restoredWallets.length,2);
+  const rotated=JSON.parse(a.memory.get(sessionKey));
+  assert.deepEqual(rotated,restored.session);
+  assert.notEqual(rotated.refreshToken,savedSession.refreshToken);
+  const refresh=refreshToken=>fetch(new URL("/api/v1/auth/refresh",url),{
+    method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({refreshToken}),
+  });
+  assert.equal((await refresh(savedSession.refreshToken)).status,401);
+  await restored.logout();assert.equal(restored.session,null);
+  assert.equal(a.memory.has(sessionKey),false);
+  assert.equal((await refresh(rotated.refreshToken)).status,401);
  await restored.auth("login",{email,password});assert.equal((await restored.get("/me")).id,account.id);
  await restored.del("/me");await restored.clear();await other.del("/me");await other.clear();
  const resetURL=new URL("/api/v1/auth/forgot-password",url);
  for(let i=0;i<5;i++){const response=await fetch(resetURL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:"none@example.invalid"})});assert.equal(response.status,503);}
  const throttled=await fetch(resetURL,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:"none@example.invalid"})});assert.equal(throttled.status,429);assert(throttled.headers.get("retry-after"));
- console.log("Live mobile ApiClient ↔ Spring Boot ↔ PostgreSQL contract PASS: invite, auth, wallets, hierarchy, transfers, planned dates, budget, reports, isolation, backup/restore, session restart.");
+  console.log("Live mobile ApiClient ↔ Spring Boot ↔ PostgreSQL contract PASS: invite, auth, wallets, hierarchy, transfers, planned dates, budget, reports, isolation, backup/restore, session restart and rotation.");
 })().catch(e=>{console.error(e.stack||e.message);process.exit(1)});

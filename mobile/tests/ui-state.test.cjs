@@ -144,6 +144,67 @@ test("logging out discards a pending ledger response",async()=>{
   resolveRead(reply(200,[{id:"old-wallet"}]));
   await assert.rejects(pending,/Phiên đăng nhập đã thay đổi/);
 });
+test("concurrent 401s share one refresh and retry with the rotated session",async()=>{
+  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
+  const rotated={...session,accessToken:"b",refreshToken:"s"};
+  const refreshes=[], writes=[];
+  const {api}=client(async (url,request)=>{
+    if(url.endsWith("/auth/login"))return reply(200,session);
+    if(url.endsWith("/auth/refresh")){
+      refreshes.push([JSON.parse(request.body),request.headers.Authorization]);
+      return reply(200,rotated);
+    }
+    if(request.method==="POST")writes.push(JSON.parse(request.body));
+    return request.headers.Authorization==="Bearer b"?reply(200,{ok:true}):reply(401);
+  });
+  await api.auth("login",{});
+  const entry={clientRequestId:"same-on-retry",amount:15000};
+  assert.deepEqual(await Promise.all([api.post("/transactions",entry),api.get("/wallets")]),[{ok:true},{ok:true}]);
+  assert.deepEqual(refreshes,[[{refreshToken:"r"},undefined]]);
+  assert.deepEqual(writes,[entry,entry]);
+  assert.deepEqual(api.session,rotated);
+});
+test("logout during refresh revokes the rotated token without restoring the session",async()=>{
+  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
+  let startRefresh, finishRefresh;
+  const started=new Promise(resolve=>{startRefresh=resolve;});
+  const response=new Promise(resolve=>{finishRefresh=resolve;});
+  const revocations=[];
+  const {api,events}=client(async (url,request)=>{
+    if(url.endsWith("/auth/login"))return reply(200,session);
+    if(url.endsWith("/auth/refresh")){startRefresh();return response;}
+    if(url.endsWith("/auth/logout")){
+      revocations.push([JSON.parse(request.body),request.headers.Authorization]);
+      return reply(204);
+    }
+    return reply(401);
+  });
+  await api.auth("login",{});
+  const pending=assert.rejects(api.get("/wallets"),/Phiên đăng nhập đã thay đổi/);
+  await started;
+  const logout=api.logout();
+  assert.equal(api.session,null);
+  finishRefresh(reply(200,{...session,accessToken:"b",refreshToken:"s"}));
+  await Promise.all([logout,pending]);
+  assert.deepEqual(revocations,[[{refreshToken:"s"},undefined]]);
+  assert.deepEqual(events,[["u1",undefined],[null,undefined]]);
+});
+test("a throttled refresh keeps the session for the next request",async()=>{
+  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
+  const rotated={...session,accessToken:"b",refreshToken:"s"};
+  let attempts=0;
+  const {api,events}=client(async (url,request)=>{
+    if(url.endsWith("/auth/login"))return reply(200,session);
+    if(url.endsWith("/auth/refresh"))return ++attempts===1?reply(429):reply(200,rotated);
+    return request.headers.Authorization==="Bearer b"?reply(200,[]):reply(401);
+  });
+  await api.auth("login",{});
+  await assert.rejects(api.get("/wallets"),/Quá nhiều yêu cầu/);
+  assert.deepEqual(api.session,session);
+  assert.deepEqual(events,[["u1",undefined]]);
+  assert.deepEqual(await api.get("/wallets"),[]);
+  assert.deepEqual(api.session,rotated);
+});
 test("only a session the server ended reports expiry",async()=>{
  process.env.EXPO_PUBLIC_API_URL="http://localhost:8080";
  let mode="ok";

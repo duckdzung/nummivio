@@ -54,7 +54,7 @@ The Caddy files in `infra/production` do not serve the web files yet; they answe
 
 ## Private release (no app store)
 
-See [GO-LIVE](docs/GO-LIVE.md). The Android production workflow requires HTTPS and a production keystore. The iOS workflow supports an unsigned native simulator check and an Ad Hoc signed IPA for registered devices. Both return private Actions artifacts; they do not submit to stores or create tags automatically. GitHub production environment secrets and approval rules must be configured before dispatch.
+See [GO-LIVE](docs/GO-LIVE.md). The Android production workflow requires HTTPS and a production keystore. The iOS workflow supports an unsigned native simulator check and an Ad Hoc signed IPA for registered devices. Both return private Actions artifacts; they do not submit to stores or create tags or GitHub Releases automatically. Push a stable version tag (for example `v0.1.19`) to publish a release for an exact, successful main commit. The tag must match `mobile/app.json`; the release workflow reuses its signed Android and unsigned iPhone artifacts without changing signing access. See [versioned release workflow](docs/VERSION-RELEASE.md). GitHub production environment secrets and approval rules must be configured before dispatch.
 
 The Azure production VM runs the JAR with systemd, PostgreSQL and Caddy. `compose.production.yaml` defines an alternative container deployment with a Caddy HTTPS gateway, non-public PostgreSQL/backend, file-mounted secrets and encrypted backup tooling. Do not use the development Compose file for real financial data.
 

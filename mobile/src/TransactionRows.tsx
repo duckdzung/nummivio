@@ -20,7 +20,7 @@ export function EntryRow({entry:t,index:i,open,wallet}:{entry:Tx;index:Index;ope
         {!!category&&<Words size={font.small} muted numberOfLines={2}>{category}</Words>}
       </View>
       <View style={{maxWidth:stack?"100%":"48%",alignSelf:stack?"flex-end":"flex-start",alignItems:"flex-end",gap:space.xs}}>
-        <Text style={{fontWeight:"500",fontVariant:["tabular-nums"],fontSize:font.body,color:t.type==="INCOME"?c.positive:c.ink,textAlign:"right"}}>{display}</Text>
+        <Text style={{fontWeight:"500",fontVariant:["tabular-nums"],fontSize:font.body,color:t.type==="INCOME"?c.income:t.type==="EXPENSE"?c.expense:t.type==="TRANSFER"?c.transfer:c.ink,textAlign:"right"}}>{display}</Text>
         {!!walletLabel&&<Words size={font.small} muted numberOfLines={2} style={{textAlign:"right"}}>{walletLabel}</Words>}
       </View>
     </View>

@@ -1,15 +1,17 @@
 import {BudgetRemoveSheet} from "../BudgetPeriodControls";
 import {listBudgetPeriods,saveBudgetPeriod,removeBudgetPeriod,type BudgetApply,type BudgetPeriodRef} from "../budgetPlanClient";
 import {AppUpdateSetting} from "../AppUpdate";
+import {CategoryList} from "../CategoryList";
+import {CategorySheet} from "../CategorySheet";
 import {CategoryEditor} from "../CategoryEditor";
 import {SelectField,SelectionSheet} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {DayGroup} from "../TransactionRows";
 import {zoneChoices,zoneId,zoneName} from "../timezones";
-import {makeIndex,groupDays,sortTx,type Books} from "../ledger";
+import {categoryIndex,searchWords,makeIndex,groupDays,sortTx,type Books,type Category as Cat} from "../ledger";
 import {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries} from "../reportLedger";
 import React, { useEffect, useRef, useState } from "react";
-import {Keyboard,Platform,View,useWindowDimensions} from "react-native";
+import {Keyboard,Platform,ScrollView,View,useWindowDimensions} from "react-native";
 import {Pressable} from "../Pressable";
 import {AppText as Text} from "../Typography";
 import {fileText,shareFile} from "../files";
@@ -19,19 +21,18 @@ import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
 import { IconPicker } from "../WalletEditor";
-import { budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, budgetSpendLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
+import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, budgetSpendLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
 import { MoneyField } from "../MoneyInput";
 import { BudgetGauge, CategoryBars, DayBars } from "../ReportVisualization";
 import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow, restoreFocus } from "../LedgerUI";
 import { LockSetting } from "../AppLock";
 import {
-  Action, amount, Big, Caption, cleanDate, errorMessage, Empty, fmtSigned, Heading, iso, Label, Line, money, Notice, norm, Option,
+  Action, amount, Big, Caption, cleanDate, errorMessage, Empty, fmtSigned, Heading, iso, Label, Line, money, Notice,
   Overlay, Pending, Scene, PeriodChoice, PickerField, prettyDay, prettyMonth, Progress, Scope, Screen, useAction, useBack, useConfirmDialog, useData,
 } from "../secondary";
 
 type Props = { api: ApiClient; onChanged?:(message?:string)=>void; onFeedback?:(message:string)=>void; onLogout?:()=>void; onClose?:()=>void; active?:boolean; refreshKey?:number; onDepthChange?:(deep:boolean)=>void; onSignedOutFeedback?:(message:string)=>void; onRefresh?:()=>void; onLoadError?:(failed:boolean)=>void; };
 type NormalType = "EXPENSE"|"INCOME";
-type Cat = { id:string; name:string; type:NormalType; icon?:string; parentId?:string|null; archived:boolean };
 type Wallet = { id:string; name:string; type:string; icon?:string; archived:boolean };
 type Tag = { id:string; name:string };
 type Profile = {id:string;displayName:string;email:string;timezone:string};
@@ -55,10 +56,14 @@ function pathOf(cats:Cat[],id?:string|null) {
   return root?root.name+" › "+cat.name:cat.name;
 }
 function catGlyph(cats:Cat[],id?:string|null) {const c=catBy(cats,id);return categoryIcon(c?.name||"",c?.type||"EXPENSE",c?.icon)}
-function catChoices(cats:Cat[],type:NormalType,includeParents:boolean): Option[] {
-  return cats.filter(c=>c.type===type&&!c.archived&&(!c.parentId||!catBy(cats,c.parentId)?.archived)&&(includeParents||!hasKids(cats,c.id)))
-    .map(c=>({id:c.id,title:pathOf(cats,c.id),meta:hasKids(cats,c.id)?"Cả nhóm":undefined,icon:catGlyph(cats,c.id)}))
-    .sort((a,b)=>a.title.localeCompare(b.title,"vi"));
+// Category creation commits separately. Keep the draft mounted until its own save or cancel.
+function useDraftCategories({cats,close,saved}:{cats:Cat[];close:()=>void;saved:(message:string)=>void}){
+  const [created,update]=useState<Cat[]>([]);
+  return {
+    categories:created.length?[...cats,...created.filter(cat=>!cats.some(existing=>existing.id===cat.id))]:cats,
+    addCategory:(cat:Cat)=>update(list=>[...list,cat]),
+    exit:()=>created.length?saved("Đã lưu danh mục mới."):close()
+  };
 }
 function signedTx(x:Entry,walletId?:string) {
   if(x.type==="TRANSFER")return walletId?fmtSigned(x.walletId===walletId?-x.amount:x.amount):"↔ "+money(x.amount);
@@ -252,67 +257,88 @@ function BudgetScopeSheet({cats,budget,close}:{cats:Cat[];budget:Budget;close:()
   for(const id of budgetIds(budget)){const cat=catBy(cats,id);if(!cat){missing.push(id);continue;}const root=cat.parentId||cat.id;groups.set(root,[...(groups.get(root)||[]),cat]);}
   return <BottomSheet title={budgetIds(budget).length+" danh mục"} onClose={close}>
     {[...groups.entries()].map(([root,items])=><View key={root} style={{gap:space.xxs}}>{items.some(x=>x.parentId)&&<Caption>{catBy(cats,root)?.name||"Danh mục"}</Caption>}
-      {items.map(x=><Line key={x.id} title={x.name} icon={catGlyph(cats,x.id)} meta={hasKids(cats,x.id)?"Cả nhóm":undefined}/>)}
+      {items.map(x=><Line key={x.id} title={x.name} icon={catGlyph(cats,x.id)} meta={[hasKids(cats,x.id)?"Cả nhóm":"",x.archived?"Đã lưu trữ":""].filter(Boolean).join(" · ")}/>)}
     </View>)}
     {missing.map(id=><Line key={id} title="Danh mục không còn khả dụng" icon="category"/>)}
   </BottomSheet>
 }
 function BudgetCategorySummary({cats,selected,go,narrow,disabled=false}:{cats:Cat[];selected:string[];go:()=>void;narrow:boolean;disabled?:boolean}){
   const c=useTheme(),count=selected.length;
+  const index=categoryIndex(cats);
   const {title,overflow}=budgetCategorySummary(cats,selected,narrow);
-  return <Pressable accessibilityRole="button" accessibilityLabel={count?count+" danh mục, "+selected.map(id=>pathOf(cats,id)).join(", "):"Chọn danh mục"} disabled={disabled} accessibilityState={{disabled}} onPress={go} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.sm,minHeight:52,borderBottomWidth:.5,borderBottomColor:c.palette.soft,paddingVertical:11,opacity:disabled||pressed?.65:1})}>
-    <Icon name="category" size={21}/><Text numberOfLines={1} style={{flexShrink:1,minWidth:0,fontSize:font.body,color:c.ink}}>{title}</Text>{overflow>0&&<Text style={{fontSize:font.small,color:c.muted,backgroundColor:c.surface,borderRadius:radius.full,paddingHorizontal:8,paddingVertical:4}}>+{overflow}</Text>}<View style={{flex:1}}/><Icon name="next" color={c.muted} size={16}/>
+  return <Pressable accessibilityRole="button" accessibilityLabel={count?count+" danh mục, "+selected.map(index.scopeLabel).join(", "):"Chọn danh mục"} disabled={disabled} accessibilityState={{disabled}} onPress={go} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.sm,minHeight:52,borderBottomWidth:.5,borderBottomColor:c.palette.soft,paddingVertical:11,opacity:disabled||pressed?.65:1})}>
+    <Icon name="category" size={21}/><Text numberOfLines={2} style={{flexShrink:1,minWidth:0,fontSize:font.body,color:c.ink}}>{count===1?index.scopeLabel(selected[0])||title:title}</Text>{overflow>0&&<Text style={{fontSize:font.small,color:c.muted,backgroundColor:c.surface,borderRadius:radius.full,paddingHorizontal:8,paddingVertical:4}}>+{overflow}</Text>}<View style={{flex:1}}/><Icon name="next" color={c.muted} size={16}/>
   </Pressable>
 }
-function BudgetCategoryPicker({cats,budgets,month,selected,change,query,Q,current,edit}:{
+function BudgetCategoryPicker({cats,budgets,month,selected,change,query,Q,current,edit,create}:{
+  create:()=>void;
   cats:Cat[];budgets:Budget[];month:string;selected:string[];change:(ids:string[])=>void;query:string;Q:(s:string)=>void;current?:Budget;edit:(b:Budget)=>void
 }){
   const c=useTheme(),[expanded,E]=useState<Record<string,boolean>>({});
+  const {width}=useWindowDimensions();
   const reserved=new Map<string,Budget>();
   budgets.filter(b=>b.id!==current?.id).forEach(b=>budgetIds(b).forEach(id=>reserved.set(id,b)));
   const retained=new Set(current?budgetIds(current):[]);
-  const active=cats.filter(x=>x.type==="EXPENSE"&&(!x.archived||retained.has(x.id))&&(!x.parentId||!catBy(cats,x.parentId)?.archived||retained.has(x.id)));
+  const index=categoryIndex(cats);
+  const active=cats.filter(x=>x.type==="EXPENSE"&&(retained.has(x.id)||(x.parentId?index.leaf(x):!x.archived)))
+    .sort((a,b)=>a.name.localeCompare(b.name,"vi"));
   const roots=cats.filter(x=>x.type==="EXPENSE"&&!x.parentId&&(!x.archived||active.some(y=>y.parentId===x.id)||retained.has(x.id))).sort((a,b)=>a.name.localeCompare(b.name,"vi"));
-  const find=(x:Cat)=>norm(pathOf(cats,x.id)).includes(norm(query));
+  const find=(x:Cat)=>searchWords({text:index.path(x.id),query});
+  const existing=current?[]:budgets.filter(b=>searchWords({text:budgetTitle(cats,b),query})||
+    budgetIds(b).some(id=>searchWords({text:index.path(id),query})));
   const matches=roots.filter(root=>find(root)||active.some(x=>x.parentId===root.id&&find(x)));
   const coverageWarning=overlapping(cats,selected,budgets.filter(b=>b.id!==current?.id));
   function toggle(cat:Cat){
     const was=selected.includes(cat.id);
     if(was){change(selected.filter(id=>id!==cat.id));return}
     if(reserved.has(cat.id)||cat.archived&&!retained.has(cat.id)||cat.parentId&&selected.includes(cat.parentId))return;
-    // A group already covers its children; normalize selection to avoid charging twice.
-    change([...selected.filter(id=>catBy(cats,id)?.parentId!==cat.id),cat.id]);
+    change(includeBudgetCategory({selected,category:cat,cats}));
   }
   function row(x:Cat,children:Cat[],inset=false){
     const picked=selected.includes(x.id),covered=!!x.parentId&&selected.includes(x.parentId),blocked=reserved.has(x.id)||(!picked&&x.archived&&!retained.has(x.id))||(covered&&!picked);
-    const meta=covered?"Đã gồm trong nhóm":reserved.has(x.id)?"Đã có hạn mức":x.archived?"Đã lưu trữ":children.length||hasKids(cats,x.id)?"Cả nhóm":undefined;
+    const meta=covered?"Đã gồm trong nhóm":reserved.has(x.id)?"Đã có hạn mức":x.archived?"Đã lưu trữ":index.parents.has(x.id)?"Cả nhóm":undefined;
     const open=!!query.trim()||(expanded[x.id]??children.some(k=>selected.includes(k.id)));
     return <View key={x.id} style={{flexDirection:"row",alignItems:"center",marginLeft:inset?26:0,borderBottomWidth:.5,borderBottomColor:c.palette.soft}}>
-      <Pressable accessibilityRole="checkbox" accessibilityLabel={[x.name,meta].filter(Boolean).join(", ")} accessibilityState={{checked:picked||covered,disabled:blocked}} disabled={blocked} onPress={()=>toggle(x)}
+      <Pressable accessibilityRole="checkbox" accessibilityLabel={[index.path(x.id),meta].filter(Boolean).join(", ")} accessibilityState={{checked:picked||covered,disabled:blocked}} disabled={blocked} onPress={()=>toggle(x)}
         style={({pressed})=>({flex:1,minHeight:52,paddingVertical:8,flexDirection:"row",alignItems:"center",gap:space.sm,opacity:pressed?.65:1})}>
         <View style={{width:22,height:22,borderWidth:1.3,borderColor:c.muted,borderRadius:radius.small,backgroundColor:picked||covered?c.highlight:"transparent",justifyContent:"center",alignItems:"center"}}>{(picked||covered)&&<Icon name="check" size={16}/>}</View>
         <Icon name={catGlyph(cats,x.id)} size={20}/>
         <View style={{flex:1,gap:space.xxs}}><Text style={{fontSize:font.body,color:blocked?c.muted:c.ink,fontWeight:"400"}}>{x.name}</Text>{meta&&<Caption>{meta}</Caption>}</View>
       </Pressable>
-      {!!children.length&&<Pressable accessibilityRole="button" accessibilityLabel={(open?"Thu gọn ":"Mở ")+x.name} accessibilityState={{expanded:open}} onPress={()=>E(v=>({...v,[x.id]:!open}))}
+      {!!children.length&&!query.trim()&&<Pressable accessibilityRole="button" accessibilityLabel={(open?"Thu gọn ":"Mở ")+x.name} accessibilityState={{expanded:open}} onPress={()=>E(v=>({...v,[x.id]:!open}))}
         style={{width:48,minHeight:48,alignItems:"center",justifyContent:"center"}}><Icon name={open?"chevron-up":"chevron-down"} size={18}/></Pressable>}
     </View>;
   }
   return <>
-    <Caption>{prettyMonth(month)}</Caption>
+    <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}>
+      <View style={{flex:1}}><Caption>{prettyMonth(month)}</Caption></View>
+      <Action icon="plus" label="Tạo danh mục" go={create}/>
+    </View>
     <SearchBox value={query} onChange={Q} placeholder="Tìm danh mục"/>
-    {!!selected.length&&<Caption>{selected.length+" danh mục đã chọn"}</Caption>}
+    {!!selected.length&&<ScrollView horizontal keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:space.sm}}>
+      {selected.map(id=>{
+        const label=index.scopeLabel(id)||"Danh mục không còn khả dụng";
+        return <Pressable key={id} accessibilityRole="button" accessibilityLabel={"Bỏ chọn "+label}
+          onPress={()=>change(selected.filter(item=>item!==id))} style={{minHeight:48,maxWidth:Math.min(440,width-64),justifyContent:"center"}}>
+          <View style={{flexDirection:"row",alignItems:"center",gap:space.sm,paddingVertical:space.sm,paddingHorizontal:space.md,backgroundColor:c.highlight,borderRadius:radius.full}}>
+            <Words numberOfLines={2} size={font.small} style={{flexShrink:1}} weight="500">{label}</Words><Icon name="close" size={15}/>
+          </View>
+        </Pressable>;
+      })}
+    </ScrollView>}
     {coverageWarning&&<Caption>Có khoản chi chung với hạn mức khác.</Caption>}
     <View>{matches.map(root=>{
       const children=active.filter(x=>x.parentId===root.id&&find(x));
       const open=!!query.trim()||(expanded[root.id]??children.some(k=>selected.includes(k.id)));
       return <View key={root.id}>{row(root,children)}{open&&children.map(child=>row(child,[],true))}</View>;
     })}{!matches.length&&<Empty title={query?"Không tìm thấy danh mục":"Chưa có danh mục chi"}/>}</View>
-    {!current&&budgets.length>0&&<View><Label>Sửa hạn mức đã có</Label>
-      {budgets.filter(b=>norm(budgetTitle(cats,b)).includes(norm(query))||budgetIds(b).some(id=>norm(pathOf(cats,id)).includes(norm(query)))).map(b=><Line key={b.id} title={budgetTitle(cats,b)} icon={budgetGlyph(cats,b)} amount={money(b.limit)} go={()=>edit(b)}/>)}</View>}
+    {existing.length>0&&<View><Label>Sửa hạn mức đã có</Label>
+      {existing.map(b=><Line key={b.id} title={budgetTitle(cats,b)} icon={budgetGlyph(cats,b)} amount={money(b.limit)} go={()=>edit(b)}/>)}</View>}
   </>;
 }
-function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClient;initialDraft:PlanEditor;cats:Cat[];budgets:Budget[];month:string;close:()=>void;saved:(message:string,converted?:boolean)=>void}){
+function PlanForm({api,initialDraft,cats:originalCats,budgets,month,close,saved}:{api:ApiClient;initialDraft:PlanEditor;cats:Cat[];budgets:Budget[];month:string;close:()=>void;saved:(message:string,converted?:boolean)=>void}){
+  const {categories:cats,addCategory,exit}=useDraftCategories({cats:originalCats,close,saved});
+  const [creating,setCreating]=useState(false);
   const isBudget=initialDraft.kind==="budget",isGoal=initialDraft.kind==="goal",{width,fontScale}=useWindowDimensions(),wide=width/fontScale>=365;
   const [budget,B]=useState<Budget|undefined>(isBudget?initialDraft.item:undefined),g=isGoal?initialDraft.item:undefined;
   const [stage,Stage]=useState<"choose"|"amount">(isBudget&&!initialDraft.item?"choose":"amount"),[query,Q]=useState("");
@@ -321,7 +347,7 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
   const closeIcons=()=>{IP(false);if(isBudget)setTimeout(()=>restoreFocus(iconRef.current),180)};
   const theme=useTheme(),nameProblem=isBudget?budgetNameProblem(name):"";
   const [day,D]=useState(g?.targetDate||(isGoal?"":iso())),beforeScope=useRef<string[]|null>(null);
-  const a=useAction(),{touch,cancel,reset,ask,dialog}=useFormExit(close,a.busy);
+  const a=useAction(),{touch,cancel,reset,ask,dialog}=useFormExit(exit,a.busy);
   const choosing=isBudget&&stage==="choose",b=budget;
   const other=budgets.filter(x=>x.id!==b?.id),overlap=isBudget&&overlapping(cats,selected,other);
   const change=(ids:string[])=>{touch();C(ids);a.clear()};
@@ -329,7 +355,7 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
     const go=()=>{B(item);C(budgetIds(item));N(budgetEditorName(budgetTitle(cats,item)));BI(budgetGlyph(cats,item));V(String(item.limit));beforeScope.current=null;Stage("amount");a.clear();reset()};
     if(selected.length||name||value)ask("Sửa hạn mức đã có?","Thông tin đang nhập sẽ không được lưu.",go,"Sửa hạn mức",false);else go()
   };
-  const chooseScope=()=>{beforeScope.current=selected;Stage("choose")};
+  const chooseScope=()=>{beforeScope.current=selected;Q("");Stage("choose")};
   const done=()=>{if(selected.length){beforeScope.current=null;Stage("amount");a.clear()}};
   const closePicker=()=>{if(a.busy)return;if(choosing&&beforeScope.current){C(beforeScope.current);beforeScope.current=null;Stage("amount");return}cancel()};
   const title=initialDraft.kind==="contribute"?"Ghi khoản góp":isBudget?(choosing?"Chọn danh mục":b?"Sửa hạn mức":"Đặt hạn mức"):(g?"Sửa mục tiêu":"Thêm mục tiêu");
@@ -348,7 +374,13 @@ function PlanForm({api,initialDraft,cats,budgets,month,close,saved}:{api:ApiClie
   },()=>saved(initialDraft.kind==="contribute"?"Đã ghi khoản góp.":isBudget?(b?"Đã cập nhật hạn mức.":"Đã đặt hạn mức."):(g?"Đã cập nhật mục tiêu.":"Đã thêm mục tiêu.")))}
   return <Overlay compact={!choosing} title={title} close={closePicker} pageKey={choosing?"select":"form"} busy={a.busy} dialog={dialog}
     footer={choosing?<Action label={"Tiếp tục · "+selected.length+" danh mục"} tone="primary" disabled={!selected.length} go={done}/>:<Save action={a} label={initialDraft.kind==="contribute"?"Lưu khoản góp":isGoal?"Lưu mục tiêu":"Lưu hạn mức"} submit={submit} disabled={!value||!Number.isSafeInteger(Number(value))||Number(value)<=0||isGoal&&(!name.trim()||!day)||isBudget&&(!selected.length||!!nameProblem)} reason={isGoal&&!name.trim()?"Nhập tên mục tiêu.":isBudget&&nameProblem?nameProblem:isBudget&&!selected.length?"Chọn ít nhất một danh mục.":!Number(value)?"Nhập số tiền lớn hơn 0.":"Chọn ngày đến hạn."}/>}>
-    {choosing?<BudgetCategoryPicker cats={cats} budgets={budgets} month={month} selected={selected} change={change} query={query} Q={Q} current={b} edit={editExisting}/>:<>
+    {creating&&<CategoryEditor api={api} cats={cats} kind="EXPENSE" initialName={query.trim()} onClose={()=>setCreating(false)}
+      onSaved={category=>{
+        addCategory(category);
+        change(includeBudgetCategory({selected,category,cats}));
+        Q("");setCreating(false);
+      }}/>}
+    {choosing?<BudgetCategoryPicker create={()=>{Keyboard.dismiss();setCreating(true)}} cats={cats} budgets={budgets} month={month} selected={selected} change={change} query={query} Q={Q} current={b} edit={editExisting}/>:<>
       {isBudget&&<><Caption>{"Lặp lại hàng tháng từ "+prettyMonth(b?.month||month)}</Caption>
         <View style={{flexDirection:width/fontScale>=300?"row":"column",alignItems:width/fontScale>=300?"flex-end":"stretch",gap:space.sm}}>
           <View style={{flex:width/fontScale>=300?1:undefined,minWidth:0}}><Field editable={!a.busy} label="Tên ngân sách" value={name} maxLength={BUDGET_NAME_MAX} onChangeText={x=>{touch();N(x);a.clear()}} placeholder="Ví dụ: Chi tiêu gia đình"/></View>
@@ -396,7 +428,9 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const today=iso(),plannedTotal=selected.filter(t=>t.date>today).reduce((n,t)=>n+t.amount,0),actualTotal=flowTotal-plannedTotal;
   const exact:Break[]=[...map].map(([categoryId,amount])=>({categoryId,amount})),roots=rootSummary(exact,cats);
   const walletName=wallets.find(w=>w.id===walletScope)?.name;
-  const intoCat=(id:string|null)=>id&&hasKids(cats,id)?push({page:"parents",id}):push({page:"transactions",filter:{mode:"cat",id,exact:true,title:catBy(cats,id)?.name||"Không phân loại"}});
+  const index=categoryIndex(cats);
+  const reportName=(id:string|null)=>(id&&index.historyLabel(id))||"Không phân loại";
+  const intoCat=(id:string|null)=>id&&hasKids(cats,id)?push({page:"parents",id}):push({page:"transactions",filter:{mode:"cat",id,exact:true,title:reportName(id)}});
   const inspect=(x:Tx)=>onEditTransaction?.(editModel(x));
   const renderRoute=()=>{
   // The drill-down shares the summary's data: the list and breakdown always
@@ -409,14 +443,14 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
     </Screen>;
   }
   if(route.page==="parents"){
-    const entries=reportDrilldownEntries(selected,cats,{mode:"cat",id:route.id,exact:false}),name=catBy(cats,route.id)?.name||"Danh mục";
+    const entries=reportDrilldownEntries(selected,cats,{mode:"cat",id:route.id,exact:false}),name=reportName(route.id);
     const amounts=new Map<string|null,number>();for(const x of entries){const id=x.categoryId??null;amounts.set(id,(amounts.get(id)||0)+x.amount)}
     const total=entries.reduce((n,x)=>n+x.amount,0);
     return <Screen title={name} back={pop} refresh={r.reload} refreshing={r.loading&&!!r.data}>{reportStatus}
       {r.data&&<>
         {total>0&&<CategoryBars flow={flow} total={total} items={[...amounts].map(([id,amount])=>({
-          id:id||"none",label:id===route.id?"Ghi trực tiếp":catBy(cats,id)?.name||"Không phân loại",amount,icon:catGlyph(cats,id),
-          onPress:()=>push({page:"transactions",filter:{mode:"cat",id,exact:true,title:id===route.id?"Ghi trực tiếp":catBy(cats,id)?.name||name}})
+          id:id||"none",label:id===route.id?"Ghi trực tiếp":id?index.historyLabel(id,"name"):"Không phân loại",amount,icon:catGlyph(cats,id),
+          onPress:()=>push({page:"transactions",filter:{mode:"cat",id,exact:true,title:id===route.id?name+" · Ghi trực tiếp":reportName(id)}})
         }))}/>}
         <View><Heading>Giao dịch</Heading><ReportTransactionRows tx={entries} cats={cats} wallets={wallets} wallet={walletScope||undefined} edit={inspect}/></View>
       </>}
@@ -433,7 +467,7 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
     <Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}
     {r.data&&<><View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:space.sm}}>{income||expense?<View accessible accessibilityLabel={"Thu trừ chi"+(walletName?", "+walletName:"")+", "+fmtSigned(income-expense)} style={{flexGrow:1,flexShrink:1,gap:space.xxs}}><Words muted size={font.small}>{"Thu − chi"+(walletName?" · "+walletName:"")}</Words><Text style={{fontSize:font.body,fontWeight:"600",fontVariant:["tabular-nums"],color:income<expense?theme.danger:theme.ink}}>{fmtSigned(income-expense)}</Text></View>:walletName?<Words muted size={font.small} style={{flex:1}}>{walletName}</Words>:<View/>}<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/></View>
     {plannedTotal>0&&<View accessibilityLabel={`Đã ${flow} ${money(actualTotal)}. Dự kiến ${money(plannedTotal)}.`} style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",gap:space.xs,paddingTop:space.xs}}><Words size={font.small} weight="600" style={{color:kind==="EXPENSE"?theme.expense:theme.income}}>{"Đã "+flow+" "+money(actualTotal)}</Words><Words size={font.small} muted>·</Words><Words size={font.small} weight="600" style={{color:theme.warning}}>Dự kiến {money(plannedTotal)}</Words></View>}
-    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={roots.map(v=>({id:v.categoryId||"none",label:catBy(cats,v.categoryId)?.name||"Không phân loại",amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} plannedValues={dailyPlanned} labels={dailyLabels}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)+(date>today?" · Dự kiến":"")} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
+    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={roots.map(v=>({id:v.categoryId||"none",label:reportName(v.categoryId),amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} plannedValues={dailyPlanned} labels={dailyLabels}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)+(date>today?" · Dự kiến":"")} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
     </>}
     {picker==="wallet"&&<SelectionSheet title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
 
@@ -511,37 +545,33 @@ function ProfileForm({api,profile:p,close,saved}:{api:ApiClient;profile:Profile;
     <PickerField label="Múi giờ" labelMode="stacked" mode="sheet" searchable choices={zones} value={zone} disabled={a.busy} onChange={s=>{if(s!==zone){touch();Z(s)}}}/>
   </Overlay>;
 }
-type CategoryDraft={kind:"new";type:NormalType;parentId?:string}|{kind:"edit";cat:Cat};
+type CategoryDraft={kind:"new";parentId?:string;name?:string}|{kind:"edit";cat:Cat};
 function CategoriesSettings({api,back,changed,refreshKey}:CatalogProps){
-  const r=useData(()=>api.get<Cat[]>("/categories"),[api,refreshKey],"categories"),[type,T]=useState<NormalType>("EXPENSE");
-  const [query,Q]=useState("");
-  const [expanded,E]=useState(""),[archived,A]=useState(false),[form,F]=useState<CategoryDraft|null>(null);
-  const cats=r.data||[], roots=cats.filter(c=>c.type===type&&!c.archived&&!c.parentId),hidden=cats.filter(c=>c.type===type&&c.archived);
-  const changeType=(s:NormalType)=>{T(s);E("");A(false);Q("")};
-  const edit=(cat:Cat)=>F({kind:"edit",cat});
-  const matches=query.trim()?cats.filter(c=>c.type===type&&norm(pathOf(cats,c.id)).includes(norm(query))):[];
-  const add=()=>F({kind:"new",type,parentId:roots.find(c=>c.id===expanded)?.id});
-  return <Screen title="Danh mục" back={back} refresh={r.reload} refreshing={r.loading&&!!r.data}
-    end={r.data&&<Pressable accessibilityRole="button" accessibilityLabel="Thêm danh mục" onPress={add} style={{flexDirection:"row",alignItems:"center",gap:space.xs,minWidth:48,minHeight:48,justifyContent:"center",paddingHorizontal:8}}>
-      <Icon name="plus" size={18}/></Pressable>}>
-    <Segment options={types} value={type} onChange={changeType}/><Notice error={r.error} retry={r.reload}/>{!r.data&&r.loading&&<Pending/>}
-    {r.data&&<>{(r.data.filter(c=>c.type===type).length>7||!!query)&&<SearchBox value={query} onChange={Q} placeholder="Tìm danh mục"/>}
-    {query.trim()?<View>{matches.map(c=><Line key={c.id} title={c.name} meta={[catBy(cats,c.parentId)?.name,c.archived?"Đã lưu trữ":""].filter(Boolean).join(" · ")} icon={catGlyph(cats,c.id)} go={()=>edit(c)}/>)}
-      {!matches.length&&<Empty art="search-empty" title="Không tìm thấy danh mục"/>}</View>:<><View>{roots.map(root=>{
-      const kids=cats.filter(c=>c.parentId===root.id&&!c.archived);
-      if(!hasKids(cats,root.id))return <Line key={root.id} title={root.name} icon={catGlyph(cats,root.id)} go={()=>edit(root)}/>;
-      const open=expanded===root.id;
-      return <View key={root.id}><Line title={root.name} meta={kids.length+" mục con"} icon={catGlyph(cats,root.id)} mark={open?"chevron-up":"chevron-down"} go={()=>E(open?"":root.id)}/>
-        {open&&<><Line inset={30} title="Thông tin nhóm" icon="edit" go={()=>edit(root)}/>
-          {kids.map(c=><Line key={c.id} inset={30} title={c.name} icon={catGlyph(cats,c.id)} go={()=>edit(c)}/>)}</>}</View>
-    })}{!roots.length&&<Empty title={type==="EXPENSE"?"Chưa có danh mục chi":"Chưa có danh mục thu"}/>}</View>
-    {hidden.length>0&&<View><Line title={"Đã lưu trữ ("+hidden.length+")"} icon="archive" mark={archived?"chevron-up":"chevron-down"} go={()=>A(v=>!v)}/>
-      {archived&&hidden.map(c=><Line key={c.id} inset={30} title={pathOf(cats,c.id)} go={()=>edit(c)}/>)}</View>}</>}
-    {form&&<CategoryForm api={api} cats={cats} draft={form} close={()=>F(null)} saved={(message,parent)=>{F(null);if(parent)E(parent);r.reload();changed(message)}}/>}</>}
+  const r=useData(()=>api.get<Cat[]>("/categories"),[api,refreshKey],"categories");
+  const [type,setType]=useState<NormalType>("EXPENSE"),[query,search]=useState("");
+  const [open,expand]=useState(""),[form,setForm]=useState<CategoryDraft|null>(null);
+  const cats=r.data||[];
+  const changeType=(next:NormalType)=>{if(next!==type){setType(next);expand("");search("")}};
+  const addChild=(parentId:string)=>setForm({kind:"new",parentId});
+  const controls=<View style={{gap:space.sm}}>
+    <Segment options={types} value={type} onChange={changeType}/>
+    {r.data&&<SearchBox value={query} onChange={search} placeholder="Tìm danh mục"/>}
+  </View>;
+  return <Screen title="Danh mục" back={back} refresh={r.reload} refreshing={r.loading&&!!r.data} controls={controls}
+    end={r.data&&<IconButton name="plus" label="Thêm danh mục" onPress={()=>setForm({kind:"new",name:query.trim()})}/>}>
+    <Notice error={r.error} retry={r.reload}/>{!r.data&&r.loading&&<Pending/>}
+    {r.data&&<CategoryList mode="manage" key={type} cats={cats} kind={type} query={query}
+      open={open} expand={expand} edit={cat=>setForm({kind:"edit",cat})} addChild={addChild}/>}
+    {form&&<CategoryEditor key={form.kind} api={api} cats={cats} kind={type}
+      initialParent={form.kind==="new"?form.parentId:undefined} initialName={form.kind==="new"?form.name:undefined}
+      old={form.kind==="edit"?form.cat:undefined} onAddChild={form.kind==="edit"?()=>addChild(form.cat.id):undefined}
+      onClose={()=>setForm(null)} onSaved={(cat,message)=>{
+        setForm(null);
+        if(cat.parentId)expand(cat.parentId);
+        if(!searchWords({text:categoryIndex([...cats,cat]).path(cat.id),query}))search("");
+        r.reload();changed(message);
+      }}/>}
   </Screen>;
-}
-function CategoryForm({api,cats,draft,close,saved}:{api:ApiClient;cats:Cat[];draft:CategoryDraft;close:()=>void;saved:(message:string,parent?:string)=>void}){
- return <CategoryEditor api={api} cats={cats} kind={draft.kind==="new"?draft.type:draft.cat.type} initialParent={draft.kind==="new"?draft.parentId:undefined} old={draft.kind==="edit"?draft.cat:undefined} onClose={close} onSaved={(cat,message)=>saved(message,cat.parentId||undefined)}/>;
 }
 function RecurringSettings({api,back,changed,refreshKey}:CatalogProps) {
   const r=useData(async()=>{const [rules,cats,wallets]=await Promise.all([api.get<Rule[]>("/recurring"),api.get<Cat[]>("/categories"),api.get<Wallet[]>("/wallets")]);return {rules,cats,wallets}},[api,refreshKey],"recurring");
@@ -549,29 +579,36 @@ function RecurringSettings({api,back,changed,refreshKey}:CatalogProps) {
   return <Screen title="Giao dịch định kỳ" back={back} refresh={r.reload} refreshing={!!d&&r.loading}
       footer={d&&<Action label="Thêm lịch định kỳ" tone="primary" icon="plus" go={()=>S("new")}/>}>
     <Notice error={r.error} retry={r.reload} art={r.firstError}/>{!d&&r.loading&&<Pending art={r.firstLoad}/>}{d&&<><View>{d.rules.map(x=>{
-      const entry=x.transaction;return <Line key={x.id} title={entry.note?.trim()||(entry.categoryId?pathOf(d.cats,entry.categoryId):typeLabels[entry.type]||"Giao dịch")} icon="recurring"
-        meta={(x.active?"Đang chạy · Lần tới "+prettyDay(x.nextDate):"Đã tạm dừng")+" · "+frequencies[x.frequency]} amount={signedTx(entry)} go={()=>S(x)}/>
+      const entry=x.transaction,category=entry.categoryId?pathOf(d.cats,entry.categoryId):"";
+      const note=entry.note?.trim();
+      return <Line key={x.id} title={note||category||typeLabels[entry.type]||"Giao dịch"} icon={entry.categoryId?catGlyph(d.cats,entry.categoryId):"recurring"}
+        meta={(note&&category?category+" · ":"")+(x.active?"Đang chạy · Lần tới "+prettyDay(x.nextDate):"Đã tạm dừng")+" · "+frequencies[x.frequency]} amount={signedTx(entry)} go={()=>S(x)}/>
     })}{!d.rules.length&&<Empty art="recurring-empty" title="Chưa có lịch định kỳ"/>}</View>
     {selected&&<RuleForm api={api} rule={selected==="new"?undefined:selected} cats={d.cats} wallets={d.wallets} close={()=>S(null)}
       saved={message=>{S(null);r.reload();changed(message)}}/>}</>}
   </Screen>
 }
-function RuleForm({api,rule,cats,wallets,close,saved}:{api:ApiClient;rule?:Rule;cats:Cat[];wallets:Wallet[];close:()=>void;saved:(message:string)=>void}){
+function RuleForm({api,rule,cats:originalCats,wallets,close,saved}:{api:ApiClient;rule?:Rule;cats:Cat[];wallets:Wallet[];close:()=>void;saved:(message:string)=>void}){
   const {width,fontScale}=useWindowDimensions(),wide=width/fontScale>=365;
+  const {categories:cats,addCategory,exit}=useDraftCategories({cats:originalCats,close,saved});
+  const [choosing,setChoosing]=useState(false);
   const prev=rule?.transaction,unknown=!!prev&&!["EXPENSE","INCOME"].includes(prev.type);
   const [type,T]=useState<NormalType>(prev?.type==="INCOME"?"INCOME":"EXPENSE");
   const [sum,V]=useState(prev?String(prev.amount):""),[note,N]=useState(prev?.note||"");
   const [cat,C]=useState(prev?.categoryId||""),[wallet,W]=useState(prev?.walletId||(wallets.filter(w=>!w.archived).length===1?wallets.find(w=>!w.archived)!.id:""));
   const [day,D]=useState(rule?.nextDate||iso()),[frequency,K]=useState<Frequency>(rule?.frequency||"MONTHLY");
-  const a=useAction(),{touch,cancel,ask,dialog}=useFormExit(close,a.busy);
-  const availableCats=catChoices(cats,type,false),availableWallets=wallets.filter(w=>!w.archived);
-  const historicalCat=catBy(cats,cat),historicalWallet=wallets.find(w=>w.id===wallet);
+  const a=useAction(),{touch,cancel,ask,dialog}=useFormExit(exit,a.busy);
+  const availableWallets=wallets.filter(w=>!w.archived),historicalWallet=wallets.find(w=>w.id===wallet);
+  const index=categoryIndex(cats),validCat=index.accepts({id:cat,kind:type});
+  const categoryText=index.historyLabel(cat)||"Chọn danh mục";
+  const templateChanged=!prev||type!==prev.type||sum!==String(prev.amount)||note!==(prev.note||"")||cat!==(prev.categoryId||"")||wallet!==prev.walletId;
+  const needsSave=!!rule&&(!unknown&&templateChanged||day!==rule.nextDate||frequency!==rule.frequency);
+  const blockedResume=!!rule&&!rule.active&&!unknown&&!validCat;
   const submit=()=>void a.run(async()=>{
     const data:{nextDate:string;frequency:Frequency;transaction?:Entry;active?:boolean}={nextDate:cleanDate(day),frequency};
-    const templateChanged=!prev||type!==prev.type||sum!==String(prev.amount)||note!==(prev.note||"")||cat!==(prev.categoryId||"")||wallet!==prev.walletId;
     if(!unknown&&templateChanged) {
       if(!availableWallets.some(w=>w.id===wallet))throw Error("Chọn ví đang hoạt động.");
-      if(!availableCats.some(c=>c.id===cat))throw Error("Chọn một danh mục đang dùng. Nếu nhóm có mục con, hãy chọn mục con.");
+      if(!validCat)throw Error("Chọn một danh mục đang dùng. Nếu nhóm có mục con, hãy chọn mục con.");
       data.transaction={...prev,type,amount:amount(sum),walletId:wallet,toWalletId:null,categoryId:cat,date:day,note:note.trim(),tagIds:prev?.tagIds||[]};
     }
     if(rule)return api.patch("/recurring/"+rule.id,data);
@@ -582,19 +619,23 @@ function RuleForm({api,rule,cats,wallets,close,saved}:{api:ApiClient;rule?:Rule;
     const go=()=>void a.run(()=>api.patch("/recurring/"+rule.id,{active:!rule.active}),()=>saved(rule.active?"Đã tạm dừng lịch.":"Đã tiếp tục lịch."));
     if(!rule.active&&rule.nextDate<=iso())ask("Tiếp tục lịch định kỳ?","Lịch có kỳ đã đến hạn. Máy chủ có thể ghi giao dịch ngay sau khi tiếp tục.",go,"Tiếp tục",false);else go()
   }
-  return <Overlay title={rule?"Lịch định kỳ":"Thêm lịch định kỳ"} close={cancel} busy={a.busy} dialog={dialog} footer={<Save action={a} label="Lưu lịch" submit={submit} disabled={!rule&&(!Number.isSafeInteger(Number(sum))||Number(sum)<=0||!cat||!wallet)} reason={!Number.isSafeInteger(Number(sum))||Number(sum)<=0?"Nhập số tiền lớn hơn 0.":!cat?"Chọn danh mục.":"Chọn ví."}/>}>
+  return <Overlay title={rule?"Lịch định kỳ":"Thêm lịch định kỳ"} close={cancel} busy={a.busy} dialog={dialog} footer={<Save action={a} label="Lưu lịch" submit={submit} disabled={!unknown&&templateChanged&&(!Number.isSafeInteger(Number(sum))||Number(sum)<=0||!validCat||!wallet)} reason={!Number.isSafeInteger(Number(sum))||Number(sum)<=0?"Nhập số tiền lớn hơn 0.":!validCat?"Chọn danh mục đang dùng.":"Chọn ví."}/>}>
     {!!rule&&<Caption>{rule.active?"Đang hoạt động":"Đã tạm dừng"}</Caption>}
     {unknown&&prev?<Line title={prev.note||typeLabels[prev.type]||"Giao dịch"} meta={typeLabels[prev.type]} amount={signedTx(prev)}/>:
       <><Segment options={types} value={type} onChange={v=>{if(type!==v){touch();T(v);C("")}}}/>
         <MoneyField labelMode="value" disabled={a.busy} label="Số tiền" value={sum} onChange={s=>{if(s!==sum){touch();V(s)}}}/>
         <Field editable={!a.busy} label="Ghi chú" maxLength={2000} value={note} onChangeText={s=>{touch();N(s)}} placeholder="Ví dụ: Tiền nhà"/>
-        <PickerField label="Danh mục" mode="sheet" choices={availableCats} displayValue={cat&&historicalCat&&!availableCats.some(c=>c.id===cat)?pathOf(cats,cat)+" (cần đổi)":undefined} value={cat} onChange={s=>{touch();C(s)}} empty="Tạo danh mục phù hợp trong Cài đặt › Danh mục."/>
-        {!!cat&&!availableCats.some(c=>c.id===cat)&&<Caption>Chọn danh mục đang dùng để tiếp tục lịch.</Caption>}
+        <ActionRow label={categoryText} icon={cat?catGlyph(cats,cat):"category"} disabled={a.busy}
+          onPress={()=>{Keyboard.dismiss();setChoosing(true)}}/>
+        {choosing&&<CategorySheet api={api} cats={cats} kind={type} chosen={cat} onCreated={addCategory}
+          onSelect={id=>{if(id!==cat){touch();C(id);a.clear()}}} onClose={()=>setChoosing(false)}/>}
+        {!!cat&&!validCat&&<Caption>Chọn danh mục đang dùng để tiếp tục lịch.</Caption>}
         <PickerField label="Ví" mode="sheet" choices={availableWallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))} displayValue={wallet&&historicalWallet?.archived?historicalWallet.name+" (đã lưu trữ)":undefined} value={wallet} onChange={s=>{touch();W(s)}} empty="Tạo ví đang dùng trước khi đặt lịch."/>
       </>}
     <View style={{flexDirection:wide?"row":"column",gap:space.sm}}><View style={{flex:wide?1:undefined}}><PickerField label="Tần suất" choices={Object.entries(frequencies).map(([id,title])=>({id,title,icon:"repeat"}))} value={frequency} onChange={s=>{touch();K(s as Frequency)}}/></View><View style={{flex:wide?1:undefined}}><CalendarField labelMode="inline" label="Lần tới" value={day} onChange={s=>{touch();D(s)}}/></View></View>
     {(!rule||rule.active)&&day<=iso()&&<Caption>Lịch có thể tự ghi các kỳ đã đến hạn.</Caption>}
-    {rule&&<View><Action label={rule.active?"Tạm dừng lịch":"Tiếp tục lịch"} icon="recurring" disabled={a.busy} go={toggleActive}/>
+    {rule&&<View><Action label={rule.active?"Tạm dừng lịch":"Tiếp tục lịch"} icon="recurring" disabled={a.busy||blockedResume||needsSave} go={toggleActive}/>
+      {needsSave&&<Caption>Lưu thay đổi trước khi {rule.active?"tạm dừng":"tiếp tục"} lịch.</Caption>}
       <Action label="Xóa lịch" icon="trash" tone="danger" disabled={a.busy} go={()=>ask("Xóa lịch định kỳ?","Không tạo thêm kỳ mới. Các giao dịch đã ghi vẫn còn.",()=>void a.run(()=>api.del("/recurring/"+rule.id),()=>saved("Đã xóa lịch định kỳ.")))}/></View>}
   </Overlay>
 }
@@ -613,9 +654,10 @@ function csvRead(s:string){
   if(quoted)throw Error("CSV thiếu dấu ngoặc kép.");
   if(v||row.length)rows.push([...row,v]);return rows;
 }
-type ImportLine={line:number;error?:string;skip?:boolean;data?:Entry&{clientRequestId:string}};
+type ImportLine={line:number;category?:string;error?:string;skip?:boolean;data?:Entry&{clientRequestId:string}};
 function readPreview(raw:string,cats:Cat[],wallets:Wallet[],tags:Tag[],known:Set<string>):ImportLine[]{
   const rows=csvRead(raw.replace(/^\uFEFF/,""));if(rows.shift()?.join(",")!==columns.join(","))throw Error("Đây không phải tệp CSV xuất từ Nummivio. Mở Xuất giao dịch để lấy tệp đúng định dạng.");
+  const indexByCategory=categoryIndex(cats);
   const seen=new Set<string>(),checkWallet=(id:string)=>wallets.some(w=>w.id===id&&!w.archived);
   return rows.map((row,index)=>{
     const line=index+2;
@@ -630,12 +672,13 @@ function readPreview(raw:string,cats:Cat[],wallets:Wallet[],tags:Tag[],known:Set
       cleanDate(day);if(!checkWallet(wid))throw Error("Ví đã lưu trữ hoặc không thuộc tài khoản này.");
       if(type==="TRANSFER"?(wid===to||!checkWallet(to)):!!to)throw Error("Ví đích không hợp lệ.");
       if(type==="INCOME"||type==="EXPENSE"){
-        if(!cats.some(c=>c.id===cid&&c.type===type&&!c.archived&&!hasKids(cats,c.id)))throw Error("Chọn danh mục thu/chi ở cấp cuối đang dùng.");
+        const problem=indexByCategory.postingProblem({id:cid,kind:type});
+        if(problem)throw Error(problem);
       }else if(cid)throw Error("Loại giao dịch này không dùng danh mục.");
       if(note.length>2000)throw Error("Ghi chú dài quá 2.000 ký tự.");
       const tagIds=tids?tids.split(";"):[];
       if(tagIds.length>50||new Set(tagIds).size!==tagIds.length||tagIds.some(id=>!tags.some(t=>t.id===id)))throw Error("Dòng này không thuộc tài khoản hiện tại.");
-      return {line,data:{clientRequestId:id,type,amount:value,walletId:wid,toWalletId:to||undefined,categoryId:cid||undefined,date:day,note,tagIds}};
+      return {line,category:indexByCategory.path(cid),data:{clientRequestId:id,type,amount:value,walletId:wid,toWalletId:to||undefined,categoryId:cid||undefined,date:day,note,tagIds}};
     }catch(e){return {line,error:e instanceof Error?e.message:String(e)}}
   });
 }
@@ -681,7 +724,7 @@ function CsvSettings({api,back,changed,active}:CatalogProps){
     <Notice error={a.error}/>{!!msg&&<Caption>{msg}</Caption>}
     {!preview.length||preview.some(x=>x.error)?<Action label="Kiểm tra trước khi nhập" tone="primary" go={inspect} disabled={a.busy}/>:null}
     {!!preview.length&&<View><Heading>Xem trước</Heading><Caption>{preview.length+" dòng · "+canAdd+" có dữ liệu để nhập"}</Caption>
-      {preview.slice(0,limit).map(x=><Line key={x.line} title={"Dòng "+x.line} meta={x.error||(x.skip?"Đã có · sẽ bỏ qua":x.data?(x.data.note||typeLabels[x.data.type])+" · "+prettyDay(x.data.date):"")} amount={x.data?signedTx(x.data):undefined} danger={!!x.error}/>)}
+      {preview.slice(0,limit).map(x=><Line key={x.line} title={"Dòng "+x.line} meta={x.error||(x.skip?"Đã có · sẽ bỏ qua":x.data?[x.category,x.data.note||typeLabels[x.data.type],prettyDay(x.data.date)].filter(Boolean).join(" · "):"")} amount={x.data?signedTx(x.data):undefined} danger={!!x.error}/>)}
       {limit<preview.length&&<Action label="Xem thêm dòng" go={()=>L(x=>x+30)}/>}
     </View>}
     {!!preview.length&&!preview.some(x=>x.error)&&canAdd>0&&<Action label={"Nhập "+canAdd+" giao dịch"} tone="primary" disabled={a.busy}

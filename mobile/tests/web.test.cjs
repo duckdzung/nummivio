@@ -31,6 +31,20 @@ test("Escape skips browser-only handlers and text composition",()=>{
  b.fire("keydown",{key:"Escape",isComposing:true});assert.equal(sheet,0);
  b.fire("keydown",{key:"Escape"});assert.equal(sheet,1);assert.equal(tab,0);
 });
+test("Escape from a focused category input still reaches only the top sheet",()=>{
+ const listeners=[];
+ const window={addEventListener:(type,run,capture)=>{if(type==="keydown"&&capture===true)listeners.push(run)}};
+ const {BackHandler}=load("back.web",{window});
+ const calls=[];
+ for(const name of ["picker","editor"])BackHandler.addEventListener(event,()=>{calls.push(name);return true},{modal:true});
+ // React Native Web stops keydown at the input. Only capture listeners run.
+ const eventForInput={target:{tagName:"INPUT"},key:"Escape",preventDefault(){this.defaultPrevented=true}};
+ for(const listen of listeners)listen({...eventForInput,isComposing:true});
+ assert.deepEqual(calls,[]);
+ for(const listen of listeners)listen(eventForInput);
+ assert.deepEqual(calls,["editor"]);
+ assert.equal(eventForInput.defaultPrevented,true);
+});
 test("a web session is kept in the tab and removed on logout",async()=>{
  const data=new Map(),sessionStorage={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v),removeItem:k=>data.delete(k)};
  const store=load("sessionStore.web",{window:{sessionStorage}});

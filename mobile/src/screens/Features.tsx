@@ -1,6 +1,6 @@
 import {BudgetRemoveSheet} from "../BudgetPeriodControls";
 import {listBudgetPeriods,saveBudgetPeriod,removeBudgetPeriod,type BudgetApply,type BudgetPeriodRef} from "../budgetPlanClient";
-import {AppUpdateSetting} from "../AppUpdate";
+import {AppUpdateScreen,supportsAppUpdate} from "../AppUpdate";
 import {CategoryList} from "../CategoryList";
 import {CategorySheet} from "../CategorySheet";
 import {CategoryEditor} from "../CategoryEditor";
@@ -480,7 +480,7 @@ function ReportTransactionRows({tx,cats,wallets,wallet,edit}:{
  return tx.length?<>{groupDays(sortTx(tx),wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} open={x=>edit?.(x,wallet)}/>)}</>:<Empty title="Không có giao dịch trong kỳ"/>;
 }
 
-type Dest = "root"|"account"|"theme"|"cats"|"rules"|"data"|"csv"|"backup";
+type Dest = "root"|"account"|"theme"|"cats"|"rules"|"data"|"csv"|"backup"|"update";
 type CatalogProps={api:ApiClient;back:()=>void;changed:(message?:string)=>void;feedback:(message:string)=>void;refreshKey:number;active:boolean};
 export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onLogout,onClose,refreshKey=0,active=true}:Props) {
   const theme=useTheme();
@@ -491,6 +491,7 @@ export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onL
   const renderRoute=()=>{
   if(dest==="account")return <AccountSettings {...p} logout={onLogout} onSignedOutFeedback={onSignedOutFeedback}/>;
   if(dest==="theme")return <ThemeSettings back={back}/>;
+  if(dest==="update")return <AppUpdateScreen api={api} back={back} active={active}/>;
   if(dest==="cats")return <CategoriesSettings {...p}/>;
   if(dest==="rules")return <RecurringSettings {...p}/>;
    if(dest==="csv")return <CsvSettings {...p}/>;
@@ -531,7 +532,8 @@ function SettingsHome({api,refreshKey,open:G,close:onClose}:{api:ApiClient;refre
     <Line title="Giao diện" icon="appearance" go={()=>G("theme")}/>
     <Line title="Danh mục" icon="category" meta={r.data?r.data.expenses+" chi · "+r.data.incomes+" thu":undefined} go={()=>G("cats")}/>
     <Line title="Giao dịch định kỳ" icon="recurring" meta={r.data?.active?r.data.active+" đang chạy":undefined} go={()=>G("rules")}/>
-    <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/><AppUpdateSetting api={api}/></View>
+    <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/>
+    {supportsAppUpdate&&<Line title="Cập nhật ứng dụng" icon="download" go={()=>G("update")}/>}</View>
   </Screen>;
 }
 function AccountSettings({api,back,changed,feedback,refreshKey,logout,active,onSignedOutFeedback}:CatalogProps&{logout?:()=>void;onSignedOutFeedback?:(message:string)=>void}) {

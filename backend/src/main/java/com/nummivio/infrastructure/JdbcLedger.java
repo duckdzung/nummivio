@@ -1,6 +1,7 @@
 package com.nummivio.infrastructure;
 
 import com.nummivio.application.Ledger.Filters;
+import com.nummivio.application.Ledger.Move;
 import com.nummivio.application.Ledger.Posting;
 import com.nummivio.application.port.LedgerStore;
 import com.nummivio.domain.Entry;
@@ -34,7 +35,7 @@ public class JdbcLedger implements LedgerStore {
 
   private static final String POSTINGS =
       """
-      select t.id,t.type,t.amount,t.wallet_id,t.to_wallet_id,t.category_id,t.date,t.note,t.created_at,
+      select t.id,t.type,t.amount,t.wallet_id,t.to_wallet_id,t.category_id,t.date,t.note,t.created_at,t.sort_order,
              (select string_agg(tag_id::text,',' order by tag_id)
               from transaction_tags where transaction_id=t.id) as tags
       from transactions t where t.user_id=?
@@ -57,7 +58,8 @@ public class JdbcLedger implements LedgerStore {
             row.getObject("date", LocalDate.class),
             row.getString("note"),
             row.getTimestamp("created_at"),
-            tagIds);
+            tagIds,
+            row.getObject("sort_order", Integer.class));
       };
 
   private static ResponseStatusException missing() {
@@ -126,7 +128,8 @@ public class JdbcLedger implements LedgerStore {
               + " tt.tag_id=?)";
       args.add(filters.tagId());
     }
-    return db.query(sql + " order by date desc,t.created_at desc,t.id", POSTING, args.toArray());
+    return db.query(sql + " order by t.date desc,t.sort_order asc nulls first,t.created_at desc,t.id",
+        POSTING, args.toArray());
   }
 
   @Override
@@ -170,7 +173,8 @@ public class JdbcLedger implements LedgerStore {
     int updated =
         db.update(
             """
-            update transactions set type=?,amount=?,wallet_id=?,to_wallet_id=?,category_id=?,date=?,note=?
+            update transactions set type=?,amount=?,wallet_id=?,to_wallet_id=?,category_id=?,note=?,
+              sort_order=case when date=? then sort_order else null end,date=?
             where user_id=? and id=?
             """,
             entry.type(),
@@ -178,13 +182,51 @@ public class JdbcLedger implements LedgerStore {
             entry.walletId(),
             entry.toWalletId(),
             entry.categoryId(),
-            entry.date(),
             entry.note(),
+            entry.date(),
+            entry.date(),
             owner,
             id);
     if (updated == 0) throw missing();
     db.update("delete from transaction_tags where transaction_id=?", id);
     addTags(id, entry.tagIds());
+  }
+
+  @Override
+  public List<Posting> move(UUID owner, UUID id, Move move) {
+    // The catalog lock already brackets insert, edit, restore and delete for this owner.
+    JdbcCategoryTree.lockForChange(db, owner);
+    if (db.queryForList("select id from users where id=? for key share", UUID.class, owner).isEmpty())
+      throw missing();
+    var date = dateOf(owner, id);
+    if (!date.equals(dateOf(owner, move.anchorId())))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Transactions must share a date");
+    var filters = new Filters(date, date, null, null, null, null, null);
+    var day = list(owner, filters);
+    var ids = new ArrayList<>(day.stream().map(Posting::id).toList());
+    int original = ids.indexOf(id);
+    ids.remove(original);
+    int destination = ids.indexOf(move.anchorId()) + (move.afterAnchor() ? 1 : 0);
+    if (original == destination) return day;
+    ids.add(destination, id);
+    db.update(connection -> {
+      var statement = connection.prepareStatement(
+          """
+          update transactions t set sort_order=p.rank
+          from unnest(?) with ordinality p(id,rank)
+          where t.id=p.id and t.user_id=? and t.date=? and t.sort_order is distinct from p.rank
+          """);
+      statement.setArray(1, connection.createArrayOf("uuid", ids.toArray()));
+      statement.setObject(2, owner);
+      statement.setObject(3, date);
+      return statement;
+    });
+    return list(owner, filters);
+  }
+
+  private LocalDate dateOf(UUID owner, UUID id) {
+    return db.queryForList("select date from transactions where user_id=? and id=?",
+        LocalDate.class, owner, id).stream().findFirst().orElseThrow(JdbcLedger::missing);
   }
 
   private void addTags(UUID transactionId, List<UUID> tagIds) {
@@ -266,6 +308,7 @@ public class JdbcLedger implements LedgerStore {
 
   @Override
   public void delete(UUID owner, UUID id) {
+    JdbcCategoryTree.lockForValidation(db, owner);
     if (db.update("delete from transactions where user_id=? and id=?", owner, id) == 0)
       throw missing();
   }

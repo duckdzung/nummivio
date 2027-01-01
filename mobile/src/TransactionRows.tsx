@@ -6,13 +6,14 @@ import {Words} from "./LedgerUI";
 import {useTheme,font,space} from "./theme";
 import {Icon,categoryIcon} from "./brand";
 import {money,kindNames,shortDate,walletPath,txAmount,groupDays,dayName,isoLocal,signed,type Tx,type Index} from "./ledger";
-export function EntryRow({entry:t,index:i,open,wallet}:{entry:Tx;index:Index;open:()=>void;wallet?:string}){
+export function EntryRow({entry:t,index:i,open,wallet,reorderHint}:{entry:Tx;index:Index;open?:()=>void;wallet?:string;reorderHint?:boolean}){
   const c=useTheme(),{width,fontScale}=useWindowDimensions(),cat=t.categoryId?i.cats.get(t.categoryId):undefined;
   const note=t.note?.trim(),title=cat?.name||kindNames[t.type],path=i.path(t.categoryId),w=walletPath(t,i);
   const category=note&&note.toLocaleLowerCase("vi")!==title.toLocaleLowerCase("vi")?note:undefined;
   const walletLabel=w;
   const display=txAmount(t,wallet), stack=fontScale>=1.3||width/fontScale<310||display.length>19;
-  return <Pressable accessibilityRole="button" accessibilityLabel={[title,category,display,path,w,shortDate(t.date,true)].filter(Boolean).join(", ")} accessibilityHint="Mở chi tiết giao dịch" onPress={open} style={({pressed})=>({flexDirection:"row",alignItems:"flex-start",gap:space.md,minHeight:60,opacity:pressed?.65:1})}>
+  const style={flexDirection:"row" as const,alignItems:"flex-start" as const,gap:space.md,minHeight:60};
+  const content=<>
     <View style={{width:26,alignItems:"center",paddingTop:13}}><Icon name={categoryIcon(cat?.name||"",t.type,cat?.icon)} size={22}/></View>
     <View style={{flex:1,minHeight:60,paddingVertical:8,justifyContent:"center",flexDirection:stack?"column":"row",alignItems:stack?"stretch":"flex-start",gap:stack?4:10}}>
       <View style={{flex:stack?undefined:1,minWidth:0,gap:space.xs}}>
@@ -24,7 +25,10 @@ export function EntryRow({entry:t,index:i,open,wallet}:{entry:Tx;index:Index;ope
         {!!walletLabel&&<Words size={font.small} muted numberOfLines={2} style={{textAlign:"right"}}>{walletLabel}</Words>}
       </View>
     </View>
-  </Pressable>;
+  </>;
+  return open?<Pressable accessibilityRole="button" accessibilityLabel={[title,category,display,path,w,shortDate(t.date,true)].filter(Boolean).join(", ")}
+    accessibilityHint={reorderHint?"Mở chi tiết hoặc nhấn giữ để kéo trong ngày":"Mở chi tiết giao dịch"} onPress={open}
+    style={({pressed})=>({...style,opacity:pressed?.65:1})}>{content}</Pressable>:<View style={style}>{content}</View>;
 }
 export type Group=ReturnType<typeof groupDays>[number];
 export function DayTitle({g}:{g:Group}){

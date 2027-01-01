@@ -1,0 +1,4 @@
+/* Drax's RNGH 2 adapter sets touch-action:none inline. Let a swipe scroll before the hold starts. */
+[id^="ledger-drag-"] {
+  touch-action: pan-y !important;
+}

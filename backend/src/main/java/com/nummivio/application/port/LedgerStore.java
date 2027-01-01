@@ -1,6 +1,7 @@
 package com.nummivio.application.port;
 
 import com.nummivio.application.Ledger.Filters;
+import com.nummivio.application.Ledger.Move;
 import com.nummivio.application.Ledger.Posting;
 import com.nummivio.domain.Entry;
 import java.util.List;
@@ -29,6 +30,8 @@ public interface LedgerStore {
   UUID insert(UUID owner, Entry entry);
 
   void update(UUID owner, UUID id, Entry entry);
+
+  List<Posting> move(UUID owner, UUID id, Move move);
 
   Posting get(UUID owner, UUID id);
 

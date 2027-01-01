@@ -17,7 +17,19 @@ public interface Ledger {
       LocalDate date,
       String note,
       Date createdAt,
-      List<UUID> tagIds) {}
+      List<UUID> tagIds,
+      Integer sortOrder) {}
+
+  record Move(UUID anchorId, String placement) {
+    public Move {
+      if (anchorId == null || !("BEFORE".equals(placement) || "AFTER".equals(placement)))
+        throw new IllegalArgumentException("Invalid transaction position");
+    }
+
+    public boolean afterAnchor() {
+      return "AFTER".equals(placement);
+    }
+  }
 
   record Filters(
       LocalDate from,
@@ -41,6 +53,8 @@ public interface Ledger {
   Posting create(UUID owner, Entry entry);
 
   Posting update(UUID owner, UUID id, Entry entry);
+
+  List<Posting> move(UUID owner, UUID id, Move move);
 
   Posting get(UUID owner, UUID id);
 

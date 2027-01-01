@@ -41,6 +41,14 @@ class BackupReader {
       if (row instanceof ObjectNode category && !category.has("parentId"))
         category.putNull("parentId");
     }
+    for (var row : root.path("transactions")) {
+      if (row instanceof ObjectNode transaction) {
+        var order = transaction.get("sortOrder");
+        if (order == null) transaction.putNull("sortOrder");
+        else if (!order.isNull() && (!order.isIntegralNumber() || !order.canConvertToInt()))
+          throw new IllegalArgumentException("Invalid backup transaction order");
+      }
+    }
     for (var row : root.path("budgets")) {
       if (row instanceof ObjectNode budget) normalizeBudget(budget);
     }

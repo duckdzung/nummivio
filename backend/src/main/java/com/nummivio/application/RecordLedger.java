@@ -39,6 +39,13 @@ public class RecordLedger implements Ledger {
   }
 
   @Override
+  public List<Posting> move(UUID owner, UUID id, Move move) {
+    if (id.equals(move.anchorId()))
+      throw new IllegalArgumentException("Select a different transaction as anchor");
+    return store.move(owner, id, move);
+  }
+
+  @Override
   public void validate(UUID owner, Entry entry, UUID retainedCategory) {
     store.validateReferences(owner, entry, retainedCategory, null);
   }

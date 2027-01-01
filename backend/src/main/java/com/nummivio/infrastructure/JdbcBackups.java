@@ -60,7 +60,7 @@ class JdbcBackups implements BackupStore {
             """
             select id,type,amount,wallet_id as "walletId",to_wallet_id as "toWalletId",
                    category_id as "categoryId",date,note,client_request_id as "clientRequestId",
-                   created_at as "createdAt"
+                   created_at as "createdAt",sort_order as "sortOrder"
             from transactions where user_id=?
             """,
             Transaction.class),
@@ -203,8 +203,8 @@ class JdbcBackups implements BackupStore {
       db.update(
           """
           insert into transactions(id,user_id,type,amount,wallet_id,to_wallet_id,category_id,date,note,
-                                   client_request_id,created_at)
-          values(?,?,?,?,?,?,?,?,?,?,?)
+                                    client_request_id,created_at,sort_order)
+          values(?,?,?,?,?,?,?,?,?,?,?,?)
           """,
           tx.id(),
           owner,
@@ -216,7 +216,8 @@ class JdbcBackups implements BackupStore {
           tx.date(),
           tx.note(),
           tx.clientRequestId(),
-          OffsetDateTime.ofInstant(tx.createdAt(), ZoneOffset.UTC));
+          OffsetDateTime.ofInstant(tx.createdAt(), ZoneOffset.UTC),
+          tx.sortOrder());
     }
     for (var link : snapshot.transactionTags()) {
       db.update(

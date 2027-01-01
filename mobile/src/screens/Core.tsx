@@ -2,6 +2,9 @@ import {productionRelease,registrationMode,passwordRecoveryEnabled} from "../rel
 import {SelectField,type SelectOption} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {EntryRow,DayTitle,DayFooter,type Group} from "../TransactionRows";
+import {DraggableEntry,LedgerDragScroll,useTransactionReorder} from "../TransactionReorder";
+import type {TransactionPosition} from "../transactionOrder";
+import {DraxProvider} from "react-native-drax";
 import React,{useMemo,useState,useEffect,useRef} from "react";
 import {View,SectionList,ScrollView,RefreshControl,useWindowDimensions,Keyboard} from "react-native";
 import {Pressable} from "../Pressable";
@@ -219,7 +222,7 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
   );
 }
 type Shared={books:Books;onEdit:(route:DraftRoute)=>void;onRefresh:()=>void;refreshing:boolean;active:boolean};
-type LedgerProps=Shared & {onSettings?:()=>void;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
+type LedgerProps=Shared & {onSettings?:()=>void;onMove:(id:string,position:TransactionPosition)=>Promise<boolean>;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
 function Total({n,size=font.total,emphasis=false}:{n:number;size?:number;emphasis?:boolean}){const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontWeight:emphasis?"600":"500",fontSize:size,letterSpacing:-1.15,fontVariant:["tabular-nums"],color:c.ink}}>{money(n)}</Text>;}
 type Filters={kind:string;wallet:string;category:string};
 const blankFilters:Filters={kind:"",wallet:"",category:""};
@@ -279,7 +282,7 @@ function FilterChips({filters,index,onRemove,onClear}:{filters:Filters;index:Ind
     {active.length>1&&<Pressable accessibilityRole="button" accessibilityLabel="Xóa lọc" onPress={onClear} style={{minHeight:48,minWidth:48,paddingHorizontal:6,justifyContent:"center"}}><Words size={font.small} weight="600">Xóa lọc</Words></Pressable>}
   </View>;
 }
-export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDateContext,onCalendarModeChange,revealTx,onRevealDone,active}:LedgerProps){
+export function LedgerScreen({books,onEdit,onMove,onRefresh,refreshing,onSettings,onDateContext,onCalendarModeChange,revealTx,onRevealDone,active}:LedgerProps){
  const c=useTheme(),gutter=useGutter(),desktop=useDesktop(),today=isoLocal(),nowMonth=today.slice(0,7),{width,fontScale}=useWindowDimensions();
  // The short month keeps every ledger control on one row on the smallest phones.
   const narrow=width/fontScale<380;
@@ -310,7 +313,10 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDat
  useEffect(()=>{onCalendarModeChange?.(visibleCalendar||searching);},[visibleCalendar,searching,onCalendarModeChange]);
  // Only a selected calendar day can backdate the global add action. Normal ledger and search default to today.
  useEffect(()=>{onDateContext(visibleCalendar?(day.startsWith(month+"-")?day:null):undefined);},[day,visibleCalendar,month,onDateContext]);
- const list=useRef<SectionList<Tx,Group>>(null);
+  const list=useRef<SectionList<Tx,Group>>(null);
+  const canReorder=!searching&&!visibleCalendar&&!filteredCount;
+   const reorderEnabled=canReorder&&!!active&&!sheet;
+   const reorder=useTransactionReorder(reorderEnabled,grouped,onMove);
  const inView=useRef(new Set<string>()),[viewability]=useState(()=>({viewabilityConfig:{itemVisiblePercentThreshold:100},onViewableItemsChanged:({viewableItems}:{viewableItems:{key:string}[]})=>{inView.current=new Set(viewableItems.map(v=>v.key));}}));
  const revealHandled=useRef<string|undefined>(undefined);
  const [pendingReveal,PR]=useState<string|undefined>(),[clearedFilter,CL]=useState(false);
@@ -380,15 +386,22 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDat
  const noWallet=!hasActiveWallet;
  const clearFilters=filteredCount>0&&<View style={{alignItems:"center"}}><Btn secondary title="Bỏ bộ lọc" onPress={()=>setEffective(blankFilters)}/></View>;
  const empty=!searching&&noWallet&&!filteredCount?<View style={{alignItems:"center"}}><StateArt name="wallet-empty" compact title="Tạo ví để bắt đầu ghi khoản" description="Mỗi khoản thu chi thuộc về một ví, ví dụ Tiền mặt."/><Btn primary title="Tạo ví" onPress={()=>onEdit({})}/></View>:searching?<><StateArt name="search-empty" compact title="Không có kết quả" description={period.kind!=="all"?"Thử đổi kỳ hoặc từ khóa.":"Thử từ khóa khác."}/>{clearFilters}</>:visibleCalendar?<Empty title={!day.startsWith(month+"-")?"Chọn một ngày trong lịch":filteredCount?"Không có kết quả":"Không có giao dịch ngày "+shortDate(day)} body={!day.startsWith(month+"-")?"Chạm ngày để xem giao dịch hoặc ghi khoản.":filteredCount?"Thử bỏ bộ lọc.":"Chọn ngày khác hoặc ghi khoản cho ngày đang xem."}/>:filteredCount?<><StateArt name="search-empty" compact title="Không có kết quả"/>{clearFilters}</>:<StateArt name="transaction-empty" compact title="Tháng này chưa có giao dịch" description={desktop?"Chọn Ghi khoản để bắt đầu.":"Chạm + để ghi khoản."}/>;
- return <View style={{flex:1}}>
-   {toolbar}
-   <SectionList ref={list} {...viewability} sections={grouped} keyExtractor={t=>t.id} onScroll={e=>{scrollOffset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={32} stickySectionHeadersEnabled={false} onScrollToIndexFailed={({index,averageItemLength})=>{list.current?.getScrollResponder()?.scrollTo?.({y:index*averageItemLength,animated:false});}} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingHorizontal:gutter,paddingTop:searching?4:0,paddingBottom:18}}
-   refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink}/>} ListHeaderComponent={sectionHeader} renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>}
-   renderItem={({item})=><EntryRow entry={item} index={index} wallet={effective.wallet||undefined} open={()=>onEdit({tx:item})}/>} ListEmptyComponent={empty}/>
+  return <DraxProvider>
+    {toolbar}
+    <SectionList ref={list} {...viewability} sections={grouped} keyExtractor={t=>t.id} onScroll={e=>{scrollOffset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={16}
+      stickySectionHeadersEnabled={false} onScrollToIndexFailed={({index,averageItemLength})=>{list.current?.getScrollResponder()?.scrollTo?.({y:index*averageItemLength,animated:false});}}
+      keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingHorizontal:gutter,paddingTop:searching?4:0,paddingBottom:18}}
+      renderScrollComponent={LedgerDragScroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink}/>}
+      ListHeaderComponent={sectionHeader} renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>}
+      renderItem={({item,section,index:rowIndex})=>{
+        const open=()=>{if(reorder.canOpen())onEdit({tx:item});};
+        if(!canReorder||section.data.length<2)return <EntryRow entry={item} index={index} wallet={effective.wallet||undefined} open={open}/>;
+        return <DraggableEntry item={item} index={index} rowIndex={rowIndex} open={open} enabled={reorderEnabled} reorder={reorder}/>;
+      }} ListEmptyComponent={empty}/>
    {sheet==="month"&&<BottomSheet title="Chọn kỳ xem sổ" onClose={()=>P(null)}><MonthChooser month={month} max={ledgerMax.slice(0,7)} onSelect={setMonth}/></BottomSheet>}
    {sheet==="search-period"&&<SearchPeriodSheet period={period} month={month} years={years} max={ledgerMax.slice(0,7)} apply={v=>{SP(v);P(null);}} close={()=>P(null)}/>}
    {sheet==="filters"&&<FilterPanel filters={effective} data={books} index={index} apply={f=>{setEffective(f);P(null);}} close={()=>P(null)}/>}
- </View>;
+  </DraxProvider>;
 }
 
 export function WalletsScreen({api,books,onEdit,onRefresh,refreshing,active,onWalletContext,onChanged}:{api:ApiClient;onWalletContext:(id?:string)=>void;onChanged:(msg:string)=>void}&Shared){

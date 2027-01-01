@@ -6,6 +6,8 @@ import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -130,6 +132,92 @@ class ApiIntegrationTest {
                     Map.class)
                 .getStatusCode())
         .isEqualTo(HttpStatus.NOT_FOUND);
+  }
+
+  @Test
+  void movesOnlyTheSameOwnersDayAndPreservesTheOrderThroughRestore() throws Exception {
+    var token = (String) account().get("accessToken");
+    var other = (String) account().get("accessToken");
+    var cash = wallet(token, "Tiền mặt", 100);
+    var bank = wallet(token, "Ngân hàng", 200);
+    var foreignWallet = wallet(other, "Ví khác", 0);
+    var day = "2027-01-01";
+    var nextDay = "2027-01-02";
+    var a = adjustment(token, cash, day, "A");
+    var b = adjustment(token, bank, day, "B");
+    var c = adjustment(token, cash, day, "C");
+    var d = adjustment(token, bank, day, "D");
+    var tomorrow = adjustment(token, cash, nextDay, "Tomorrow");
+    var foreign = adjustment(other, foreignWallet, day, "Foreign");
+    var walletsBefore = rows("wallets", token);
+    var route = "transactions?from=" + day + "&to=" + day;
+    assertThat(notes(rows(route, token))).containsExactly("D", "C", "B", "A");
+
+    assertThat(move(token, a, tomorrow, "BEFORE").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(move(token, a, a, "AFTER").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(move(token, a, d, "ABOVE").getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(move(token, a, foreign, "BEFORE").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(move(other, a, foreign, "BEFORE").getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(notes(rows(route, token))).containsExactly("D", "C", "B", "A");
+    assertThat(notes(move(token, a, d, "BEFORE").getBody())).containsExactly("A", "D", "C", "B");
+    assertThat(notes(move(token, a, d, "BEFORE").getBody())).containsExactly("A", "D", "C", "B");
+    assertThat(notes(move(token, b, d, "AFTER").getBody())).containsExactly("A", "D", "B", "C");
+
+    var first = CompletableFuture.supplyAsync(() -> move(token, c, a, "BEFORE"));
+    var second = CompletableFuture.supplyAsync(() -> move(token, d, b, "AFTER"));
+    assertThat(first.get(10, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(second.get(10, TimeUnit.SECONDS).getStatusCode()).isEqualTo(HttpStatus.OK);
+    assertThat(notes(rows(route, token))).containsExactly("C", "A", "B", "D");
+    assertThat(notes(rows(route + "&walletId=" + bank, token))).containsExactly("B", "D");
+    assertThat(rows("wallets", token)).containsExactlyInAnyOrderElementsOf(walletsBefore);
+
+    var extra = adjustment(token, cash, day, "New");
+    assertThat(notes(rows(route, token))).containsExactly("New", "C", "A", "B", "D");
+    assertThat(editAdjustment(token, a, cash, day, "Edited").get("sortOrder")).isEqualTo(2);
+    assertThat(editAdjustment(token, a, cash, nextDay, "Edited").get("sortOrder")).isNull();
+    assertThat(notes(rows("transactions?from=" + nextDay, token))).containsExactly("Tomorrow", "Edited");
+
+    var backup = http.exchange("/api/v1/backup", HttpMethod.GET, entity(null, token), Map.class).getBody();
+    var transactions = (List<Map>) backup.get("transactions");
+    var unranked = transactions.stream().filter(tx -> tx.get("id").equals(extra)).findFirst().orElseThrow();
+    assertThat(unranked).doesNotContainKey("sortOrder");
+    unranked.put("sortOrder", 1);
+    assertThat(post("backup/restore", backup, token).getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(notes(rows(route, token))).containsExactly("New", "C", "B", "D");
+    unranked.remove("sortOrder");
+    assertThat(post("backup/restore", backup, token).getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+    assertThat(notes(rows(route, token))).containsExactly("New", "C", "B", "D");
+    assertThat(notes(rows("transactions", other))).containsExactly("Foreign");
+  }
+
+  private Map<String, Object> adjustmentBody(String wallet, String date, String note) {
+    return Map.of("type", "ADJUSTMENT", "walletId", wallet, "amount", 10, "date", date, "note", note);
+  }
+
+  private String adjustment(String token, String wallet, String date, String note) {
+    return (String) post("transactions", adjustmentBody(wallet, date, note), token).getBody().get("id");
+  }
+
+  private Map editAdjustment(String token, String id, String wallet, String date, String note) {
+    return http.exchange("/api/v1/transactions/" + id, HttpMethod.PATCH,
+        entity(adjustmentBody(wallet, date, note), token), Map.class).getBody();
+  }
+
+  private ResponseEntity<Object> move(String token, String id, String anchor, String placement) {
+    return http.exchange("/api/v1/transactions/" + id + "/position", HttpMethod.PATCH,
+        entity(Map.of("anchorId", anchor, "placement", placement), token), Object.class);
+  }
+
+  private List<Map> rows(String route, String token) {
+    return http.exchange("/api/v1/" + route, HttpMethod.GET, entity(null, token), List.class).getBody();
+  }
+
+  private List<String> notes(List<Map> rows) {
+    return rows.stream().map(row -> (String) row.get("note")).toList();
+  }
+
+  private List<String> notes(Object responseBody) {
+    return notes((List<Map>) responseBody);
   }
 
   @Test

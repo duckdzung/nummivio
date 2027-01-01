@@ -1,7 +1,7 @@
 /** Read models and display rules shared by the transaction editor and the ledger. */
 export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean};
 export type Category = {id:string; name:string; type:string; icon?:string; parentId?:string|null; archived:boolean};
-export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string; clientRequestId?:string|null};
+export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string; clientRequestId?:string|null; sortOrder?:number|null};
 export type Books = {wallets:Wallet[];categories:Category[];transactions:Tx[]};
 export type DraftRoute = {tx?:Tx; walletId?:string; date?:string; kind?:string};
 export const kindNames:Record<string,string> = {EXPENSE:"Khoản chi",INCOME:"Khoản thu",TRANSFER:"Chuyển ví",ADJUSTMENT:"Điều chỉnh"};
@@ -74,7 +74,12 @@ export function movement(t:Tx,walletId?:string) {
 }
 export function txAmount(t:Tx,walletId?:string){return t.type==="TRANSFER"&&!walletId?"↔ "+money(t.amount):signed(movement(t,walletId));}
 export function walletPath(t:Tx,i:Index){return i.walletName(t.walletId)+(t.type==="TRANSFER"&&t.toWalletId?" → "+i.walletName(t.toWalletId):"");}
-export function sortTx(ts:Tx[]){return [...ts].sort((a,b)=>b.date.localeCompare(a.date)||(b.createdAt||"").localeCompare(a.createdAt||""));}
+export function sortTx(ts:Tx[]){
+  return [...ts].sort((a,b)=>b.date.localeCompare(a.date)
+    ||(a.sortOrder??0)-(b.sortOrder??0)
+    ||(b.createdAt||"").localeCompare(a.createdAt||"")
+    ||a.id.localeCompare(b.id));
+}
 export function groupDays(ts:Tx[],walletId?:string){
   const days=new Map<string,{title:string;data:Tx[];net:number}>();
   for(const t of ts){let day=days.get(t.date);if(!day){day={title:t.date,data:[],net:0};days.set(t.date,day);}day.data.push(t);day.net+=movement(t,walletId);}

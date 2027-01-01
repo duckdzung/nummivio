@@ -25,11 +25,15 @@ support was added must authorize once more to receive a refresh token.
 ## Tools
 
 `tools/list` returns the input schema and description for each available tool.
-The surface corresponds to 42 operations in the [REST API](api-contract.md):
+The surface corresponds to 43 operations in the [REST API](api-contract.md):
 profile, catalog, transactions, recurring entries, budgets, goals,
 contributions, reports, backup and Android updates. Read-only connections list
 fewer tools. Creating a transaction requires a `clientRequestId`; use the same
 ID when retrying the same transaction. Amounts are integer VND.
+
+`move_transaction` requires write access. Supply `id`, `anchorId`, and `placement`
+(`BEFORE` or `AFTER`). Both entries must belong to the same date; the result lists
+that day's transactions in saved order.
 
 The account deletion, backup export, backup restore and APK download tools send
 the user to the app to finish the operation. Sign-up, email verification,

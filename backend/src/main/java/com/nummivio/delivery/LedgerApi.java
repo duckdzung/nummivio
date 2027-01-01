@@ -59,6 +59,11 @@ public class LedgerApi {
     return ledger.update(ownerId(principal), id, entry);
   }
 
+  @PatchMapping("/{id}/position")
+  List<Posting> move(Principal principal, @PathVariable UUID id, @RequestBody Ledger.Move move) {
+    return ledger.move(ownerId(principal), id, move);
+  }
+
   @DeleteMapping("/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void delete(Principal principal, @PathVariable UUID id) {

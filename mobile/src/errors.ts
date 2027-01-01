@@ -27,6 +27,7 @@ const rules:[RegExp,string][]=[
   [/invalid wallet|invalid tags|invalid transaction/i,"Kiểm tra loại giao dịch, số tiền, ví và danh mục."],
   [/invalid backup/i,"Bản sao không hợp lệ. Kiểm tra tệp khác rồi thử lại."],
   [/invalid amount/i,"Số tiền không hợp lệ."],
+  [/transactions must share a date/i,"Giao dịch đã đổi ngày. Đóng bảng và tải lại sổ."],
   [/invalid (?:date|month)/i,"Ngày không hợp lệ."],
   [/email recovery is not configured/i,"Máy chủ chưa hỗ trợ đặt lại mật khẩu qua email."],
   [/invalid or expired (?:reset|verification) code/i,"Mã không đúng hoặc đã hết hạn. Kiểm tra email hoặc gửi mã mới."],

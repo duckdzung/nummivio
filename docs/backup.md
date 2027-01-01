@@ -10,7 +10,7 @@ Arrays contain:
 - wallets: id, name, type, openingBalance, icon, archived
 - categories: id, name, type, icon, parentId, archived
 - tags: id, name
-- transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt
+- transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt, optional sortOrder
 - transactionTags: transactionId, tagId
 - budgets: present only in older backups. Restore converts each legacy one-month budget into a plan whose single one-month term preserves the original month, limit and categories; an unnamed singleton keeps its category name/icon, otherwise plain defaults are used. Explicit invalid name/icon values fail validation before the ledger is replaced. New exports emit an empty `budgets` array.
 - goals: id, name, targetAmount, targetDate, icon
@@ -18,6 +18,8 @@ Arrays contain:
 - recurring: id, template (transaction write payload), frequency, nextDate, active, anchorDay
 
 Required nullable fields must be present with null when empty. All dates use ISO format and all amounts are integer minor units.
+
+`sortOrder` preserves manual order within a date. It must be a positive integer unique in that day's transactions. An absent or null value keeps the transaction unranked. Older v1 snapshots remain valid; snapshots containing ranks require a server that supports this field.
 
 ### Persistent budgets
 

@@ -139,9 +139,9 @@ class McpIntegrationTest {
         Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of(), "clientInfo", Map.of("name", "e2e", "version", "1")));
     assertThat(initialized.path("result").path("protocolVersion").asText()).isEqualTo("2025-11-25");
     var writerTools = rpc(writer.token(), "tools/list", Map.of()).path("result").path("tools");
-    assertThat(writerTools.size()).isEqualTo(37);
+    assertThat(writerTools.size()).isEqualTo(38);
     var readerTools = rpc(reader.token(), "tools/list", Map.of()).path("result").path("tools");
-    assertThat(readerTools.size()).isLessThan(37).isPositive();
+    assertThat(readerTools.size()).isLessThan(38).isPositive();
     for (var tool : readerTools) assertThat(tool.path("annotations").path("readOnlyHint").asBoolean()).isTrue();
 
     Map<String, Object> walletInput = Map.of("body", Map.of("name", "E2E Cash", "type", "CASH", "openingBalance", 200000));
@@ -179,6 +179,15 @@ class McpIntegrationTest {
     var handoff = call(writer.token(), "restore_backup", Map.of());
     assertThat(handoff.path("content").get(0).path("text").asText()).contains("preview", "confirm");
     assertThat(contents(call(writer.token(), "list_transactions", Map.of("from", "2027-01-01"))).size()).isEqualTo(1);
+    var anchor = contents(call(writer.token(), "create_transaction", Map.of("body", Map.of(
+        "type", "ADJUSTMENT", "amount", 500, "walletId", wallet, "date", "2027-01-01",
+        "clientRequestId", UUID.randomUUID().toString()))));
+    var move = Map.of("id", first.path("id").asText(), "body",
+        Map.of("anchorId", anchor.path("id").asText(), "placement", "BEFORE"));
+    assertThat(call(reader.token(), "move_transaction", move).path("isError").asBoolean()).isTrue();
+    var ordered = contents(call(writer.token(), "move_transaction", move));
+    assertThat(ordered.get(0).path("id").asText()).isEqualTo(first.path("id").asText());
+    assertThat(ordered.get(1).path("id").asText()).isEqualTo(anchor.path("id").asText());
 
     var modern = send(http, request("/mcp").header("Authorization", "Bearer " + writer.token())
         .header("Accept", "application/json, text/event-stream").header("Content-Type", "application/json")
@@ -189,7 +198,7 @@ class McpIntegrationTest {
               "io.modelcontextprotocol/clientCapabilities":{}}}}
             """)));
     assertThat(modern.statusCode()).as(modern.body()).isEqualTo(200);
-    assertThat(json.readTree(modern.body()).path("result").path("tools").size()).isEqualTo(37);
+    assertThat(json.readTree(modern.body()).path("result").path("tools").size()).isEqualTo(38);
 
     var page = send(writer.browser(), request("/mcp/connections").GET());
     assertThat(page.body()).contains("E2E client");

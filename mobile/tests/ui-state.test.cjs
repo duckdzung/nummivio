@@ -70,6 +70,24 @@ test("ledger search spans history by default and respects explicit period and fi
   assert(!matches(entry,index,{query:"ke sach",year:"2026"}));
   assert(!matches(entry,index,{query:"ke sach",wallet:"other"}));
 });
+test("manual order stays within its date and new entries remain at the top of that day",()=>{
+  const day="2027-01-01";
+  const ranked=[{id:"a",date:day,sortOrder:2,createdAt:`${day}T14:00:00Z`},
+    {id:"b",date:day,sortOrder:1,createdAt:`${day}T08:00:00Z`},
+    {id:"next",date:"2027-01-02",sortOrder:3}];
+  assert.deepEqual(sortTx(ranked).map(t=>t.id),["next","b","a"]);
+  assert.deepEqual(withEntry(ranked,{id:"new",date:day,sortOrder:null}).map(t=>t.id),["next","new","b","a"]);
+});
+const {dropPosition}=load("transactionOrder");
+test("drop uses the actual row midpoint and only a changed gap in the source day",()=>{
+  const date="2027-01-01";
+  const first={id:"first",date,index:0},source={id:"source",date,index:1},last={id:"last",date,index:2};
+  assert.deepEqual(dropPosition(source,first,.49),{anchorId:"first",placement:"BEFORE"});
+  assert.deepEqual(dropPosition(source,last,.5),{anchorId:"last",placement:"AFTER"});
+  for(const [row,y] of [[first,-.1],[first,.5],[source,.5],[last,.49],[last,1.1],[{...last,date:"2026-12-31"},.8]]){
+    assert.equal(dropPosition(source,row,y),undefined);
+  }
+});
 const {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries}=load("reportLedger");
 const {reportChartColors}=load("reportChartColors");
 test("report slices resolve colliding IDs without changing color when amounts reorder",()=>{

@@ -1,5 +1,6 @@
 import React,{useState,useEffect,useCallback,useRef} from "react";
 import {View,StatusBar,ActivityIndicator,AccessibilityInfo,Keyboard,Platform,StyleSheet,useWindowDimensions} from "react-native";
+import {GestureHandlerRootView} from "react-native-gesture-handler";
 import {Pressable} from "./src/Pressable";
 import {BackHandler} from "./src/back";
 import {SafeAreaProvider,SafeAreaView} from "react-native-safe-area-context";
@@ -19,6 +20,7 @@ import {MotionProvider,MotionPresence,MotionGlyph,MotionMark,TabPager,useIsPrese
 import {AppText as Text,FontLoader,TypographyScope} from "./src/Typography";
 import {TransactionDetail} from "./src/TransactionDetail";
 import {TransactionEditor,type EditResult} from "./src/TransactionEditor";
+import type {TransactionPosition} from "./src/transactionOrder";
 import {randomUUID} from "./src/uuid";
 import {DesktopNav} from "./src/DesktopNav";
 import {GutterProvider,gutterFor,panelWidth,useDesktop,useSplit} from "./src/layout";
@@ -26,7 +28,7 @@ import {sortTx,makeIndex,canRestore,withEntry,withoutEntry,isoLocal,dayDisplay,t
 
 type Tab="ledger"|"wallets"|"plan"|"reports";
 const tabs:readonly [Tab,IconName,string][]=[["ledger","ledger","Sổ"],["wallets","wallet","Ví"],["reports","reports","Báo cáo"],["plan","plan","Kế hoạch"]];
-type Toast=EditResult&{failed?:boolean;undo?:{tx:Tx;key:string}};
+type Toast=EditResult&{failed?:boolean;undo?:{tx:Tx;key:string};undoPosition?:{id:string;position:TransactionPosition}};
 type SessionProps={api:ApiClient;owner:string;drafts:DraftVault;onLogout:()=>void;onSignedOutFeedback:(message:string)=>void;settings:boolean;setSettings:(v:boolean)=>void};
 function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSettings}:SessionProps){
   const c=useTheme(),{fontScale}=useWindowDimensions(),desktop=useDesktop(),split=useSplit(),[pageWidth,PW]=useState(0);
@@ -51,7 +53,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
   useEffect(()=>{if(!notice)return;
     let alive=true;let timer:ReturnType<typeof setTimeout>|undefined;
     if(Platform.OS!=="android")AccessibilityInfo.announceForAccessibility?.(notice.message);
-    const duration=notice.undo?8000:notice.review?5500:3300;
+    const duration=notice.undo||notice.undoPosition?8000:notice.review?5500:3300;
     const schedule=(ms:number)=>{if(alive)timer=setTimeout(()=>N(null),ms);};
     if(Platform.OS==="android"&&AccessibilityInfo.getRecommendedTimeoutMillis)AccessibilityInfo.getRecommendedTimeoutMillis(duration).then(schedule).catch(()=>schedule(duration));else schedule(duration);
     return()=>{alive=false;if(timer)clearTimeout(timer);};
@@ -83,6 +85,32 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
   const calendarChanged=useCallback((value:boolean)=>{CM(value);N(null);},[]);
   const feedback=useCallback((message:string)=>{if(message.trim())N({message});},[]);
   const changed=useCallback((message?:string)=>{refresh();if(message)feedback(message);},[refresh,feedback]);
+  const moving=useRef(false);
+  const moveTransaction=async(id:string,position:TransactionPosition,undoing=false)=>{
+    if(moving.current||!books)return false;
+    const source=books.transactions.find(tx=>tx.id===id);
+    if(!source)return false;
+    const day=books.transactions.filter(tx=>tx.date===source.date);
+    const at=day.findIndex(tx=>tx.id===id);
+    const previous=day[at-1],next=day[at+1];
+    const original:TransactionPosition|undefined=previous?{anchorId:previous.id,placement:"AFTER"}:next?{anchorId:next.id,placement:"BEFORE"}:undefined;
+    moving.current=true;
+    try{
+      const entries=await api.patch<Tx[]>("/transactions/"+id+"/position",position);
+      const positions=new Map(entries.map(entry=>[entry.id,entry]));
+      ++edits.current;
+      B(b=>b&&{...b,transactions:sortTx(b.transactions.map(tx=>{
+        const saved=positions.get(tx.id);
+        return saved?.date===tx.date?{...tx,sortOrder:saved.sortOrder}:tx;
+      }))});
+      refresh();
+      N({message:undoing?"Đã hoàn tác đổi vị trí.":"Đã đổi vị trí giao dịch.",undoPosition:!undoing&&original?{id,position:original}:undefined});
+      return true;
+    }catch(e){
+      N({message:"Chưa đổi được thứ tự. "+errorMessage(e),undoPosition:undoing?{id,position}:undefined,failed:true});
+      return false;
+    }finally{moving.current=false;}
+  };
   /** Reposts the deleted entry under its original key, so a repeated tap or retry cannot duplicate it. */
   const deleted=()=>{const tx=detail,undo=tx&&books&&canRestore(tx,makeIndex(books))?{tx,key:tx.clientRequestId||randomUUID()}:undefined;DT(d=>d?.id===tx?.id?null:d);if(tx)applyEntry(ts=>withoutEntry(ts,tx.id));N({message:"Đã xóa giao dịch.",undo});};
   const restore=async(undo:NonNullable<Toast["undo"]>)=>{
@@ -107,7 +135,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
     {desktop&&<DesktopNav items={tabs.map(([key,icon,label])=>({key,icon,label}))} selected={tab} onSelect={k=>goTo(k as Tab)} addLabel={addDate&&addDate!==isoLocal()?"Ghi khoản "+addDate.slice(8,10)+"/"+addDate.slice(5,7):"Ghi khoản"} addDisabled={!settings&&!!unavailable} onAdd={()=>open({date:addDate})} settings={settings} onSettings={()=>{Keyboard.dismiss();N(null);DT(null);setSettings(true);}} onRefresh={refresh} refreshing={loading} disabled={!!edit}/>}
     <View style={{flex:1,minWidth:0}}>
     <View style={{flex:1,overflow:"hidden"}}><GutterProvider value={desktop?gutterFor(pageWidth):20}><View onLayout={e=>PW(e.nativeEvent.layout.width)} style={{flex:1,marginRight:split&&(detail||edit)?panelWidth:0}}><SwipeIsolationProvider value={()=>{swipeBlock.current=true;}}><TabPager visible={normal} selected={tab} background={c.bg} pages={[
-      panel("ledger",<LedgerScreen books={books} active={visible("ledger")} onRefresh={refresh} refreshing={loading} onEdit={open} onDateContext={dateContext} onCalendarModeChange={calendarChanged} revealTx={reveal} onRevealDone={clearReveal} onSettings={desktop?undefined:()=>{Keyboard.dismiss();N(null);setSettings(true);}}/>),
+       panel("ledger",<LedgerScreen books={books} active={visible("ledger")} onRefresh={refresh} refreshing={loading} onEdit={open} onMove={moveTransaction} onDateContext={dateContext} onCalendarModeChange={calendarChanged} revealTx={reveal} onRevealDone={clearReveal} onSettings={desktop?undefined:()=>{Keyboard.dismiss();N(null);setSettings(true);}}/>),
       panel("wallets",<WalletsScreen api={api} books={books} active={visible("wallets")} onRefresh={refresh} refreshing={loading} onEdit={open} onWalletContext={setWallet} onChanged={changed}/>),
       panel("reports",<ReportsScreen {...shared} refreshKey={changesSeen.current.reports} onDepthChange={RD} onRefresh={refresh} onLoadError={RF} active={visible("reports")} onEditTransaction={tx=>open({tx})}/>),
       panel("plan",<BudgetScreen {...shared} refreshKey={changesSeen.current.plan} onDepthChange={PD} onRefresh={refresh} onLoadError={PF} active={visible("plan")} onEditTransaction={tx=>open({tx})}/>)]}/>
@@ -115,13 +143,14 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
       <MotionPresence kind="screen" interactive={!edit&&!detail} style={[StyleSheet.absoluteFillObject,{backgroundColor:c.bg,zIndex:3}]}>{settings&&<SettingsScreen {...shared} onSignedOutFeedback={onSignedOutFeedback} active={!edit&&present} onClose={()=>setSettings(false)}/>}</MotionPresence>
       </View></GutterProvider>
       {desktop&&edit&&<View style={[StyleSheet.absoluteFillObject,{backgroundColor:"rgba(0,0,0,.12)",zIndex:3}]}/>}
-      <MotionPresence kind="screen" interactive={!edit} style={[side,{zIndex:4}]}>{detail&&<TransactionDetail key={detail.id} api={api} books={books} tx={detail} onBack={()=>{N(null);DT(null);}} onEdit={()=>{N(null);E({tx:detail});}} onDeleted={deleted}/>}</MotionPresence>
+      <MotionPresence kind="screen" interactive={!edit} style={[side,{zIndex:4}]}>{detail&&<TransactionDetail key={detail.id} api={api} books={books} tx={detail} onBack={()=>{N(n=>n?.undoPosition?n:null);DT(null);}} onEdit={()=>{N(null);E({tx:detail});}} onDeleted={deleted} onMove={moveTransaction}/>}</MotionPresence>
       <MotionPresence kind={desktop?"screen":"editor"} style={[side,{zIndex:5}]}>{edit&&<TransactionEditor api={api} books={books} route={edit} resume={resumed?.entry} onDraft={editing} onClose={leaveEditor} onSaved={saved} onCatalogChange={refresh}/>}</MotionPresence>
       <View pointerEvents="box-none" style={{position:"absolute",left:12,right:12,bottom:(detail||settings||deep||tab==="plan"||tab==="reports")?Math.max(94,Math.ceil(56*fontScale+24)):10,alignItems:"center",zIndex:20}}>
         <MotionPresence kind="toast" style={{width:"100%",maxWidth:460}}>{notice&&!edit&&<View accessibilityLiveRegion={Platform.OS==="android"?"polite":"none"} style={{width:"100%",maxWidth:460,backgroundColor:c.ink,borderRadius:radius.control,paddingLeft:13,paddingRight:4,minHeight:48,flexDirection:"row",alignItems:"center",gap:space.sm,elevation:4}}>
           <Icon name={notice.failed?"info":"check"} size={18} color={c.bg}/><Text style={{flex:1,color:c.bg,fontSize:font.small,fontWeight:"500",paddingVertical:9}}>{notice.message}</Text>
           {notice.review&&!detail&&<Pressable accessibilityRole="button" accessibilityLabel="Xem giao dịch vừa lưu" onPress={()=>open({tx:notice.review})} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>Xem lại</Text></Pressable>}
-          {notice.undo&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác xóa giao dịch" accessibilityState={{disabled:restoring,busy:restoring}} disabled={restoring} onPress={()=>void restore(notice.undo!)} style={{minHeight:48,minWidth:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{restoring?"Đang hoàn tác…":notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
+           {notice.undo&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác xóa giao dịch" accessibilityState={{disabled:restoring,busy:restoring}} disabled={restoring} onPress={()=>void restore(notice.undo!)} style={{minHeight:48,minWidth:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{restoring?"Đang hoàn tác…":notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
+           {notice.undoPosition&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác đổi vị trí" onPress={()=>void moveTransaction(notice.undoPosition!.id,notice.undoPosition!.position,true)} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Ẩn thông báo" onPress={()=>N(null)} style={{width:48,height:48,justifyContent:"center",alignItems:"center"}}><Icon name="close" size={19} color={c.bg}/></Pressable>
         </View>}</MotionPresence>
       </View>
@@ -157,5 +186,5 @@ function AppContent(){
       else drafts.clear();
     };
     const start=async()=>{try{await api.boot();}catch{SE("Không thể khôi phục phiên. Vui lòng đăng nhập lại.");}finally{B(false);}};void start();return()=>{api.onAuth=()=>{};};},[api,drafts]);
-  return <FontLoader><TypographyScope><SafeAreaProvider><MotionProvider><SafeAreaView style={{flex:1,backgroundColor:c.bg}}><StatusBar barStyle={c.dark?"light-content":"dark-content"}/><View style={[contentFrame,desktop&&{maxWidth:session?"100%" as const:440}]}>{boot?<View style={{flex:1,alignItems:"center",justifyContent:"center"}}><BrandLoading/></View>:session?<ErrorBoundary key={session.user.id} onLogout={()=>void api.logout().catch(()=>{})}><SessionView drafts={drafts} api={api} session={session} onSessionError={s=>{SS("");SE(s);}} onSignedOutFeedback={s=>{SE("");SS(s);}}/></ErrorBoundary>:<Auth api={api} sessionMessage={sessionError} sessionSuccess={sessionSuccess}/>}</View></SafeAreaView></MotionProvider></SafeAreaProvider></TypographyScope></FontLoader>;
+  return <GestureHandlerRootView style={{flex:1}}><FontLoader><TypographyScope><SafeAreaProvider><MotionProvider><SafeAreaView style={{flex:1,backgroundColor:c.bg}}><StatusBar barStyle={c.dark?"light-content":"dark-content"}/><View style={[contentFrame,desktop&&{maxWidth:session?"100%" as const:440}]}>{boot?<View style={{flex:1,alignItems:"center",justifyContent:"center"}}><BrandLoading/></View>:session?<ErrorBoundary key={session.user.id} onLogout={()=>void api.logout().catch(()=>{})}><SessionView drafts={drafts} api={api} session={session} onSessionError={s=>{SS("");SE(s);}} onSignedOutFeedback={s=>{SE("");SS(s);}}/></ErrorBoundary>:<Auth api={api} sessionMessage={sessionError} sessionSuccess={sessionSuccess}/>}</View></SafeAreaView></MotionProvider></SafeAreaProvider></TypographyScope></FontLoader></GestureHandlerRootView>;
 }

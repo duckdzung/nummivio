@@ -1,5 +1,6 @@
 package com.nummivio.application.backup;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nummivio.domain.Entry;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -38,7 +39,8 @@ public record BackupSnapshot(
       LocalDate date,
       String note,
       UUID clientRequestId,
-      Instant createdAt) {}
+      Instant createdAt,
+      @JsonInclude(JsonInclude.Include.NON_NULL) Integer sortOrder) {}
 
   public record TransactionTag(UUID transactionId, UUID tagId) {}
 

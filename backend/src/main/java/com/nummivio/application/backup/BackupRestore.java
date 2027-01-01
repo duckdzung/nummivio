@@ -17,10 +17,13 @@ import com.nummivio.domain.BudgetTimeline;
 import com.nummivio.domain.CategoryTree;
 import com.nummivio.domain.Entry;
 import com.nummivio.domain.Recurrence.Frequency;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -40,6 +43,7 @@ final class BackupRestore {
   private final Map<UUID, UUID> rules;
   private final CategoryTree hierarchy;
   private final Map<UUID, Wallet> originalWallets = new HashMap<>();
+  private final Map<LocalDate, Set<Integer>> transactionOrders = new HashMap<>();
 
   static BackupSnapshot prepare(BackupSnapshot source) {
     if (!Integer.valueOf(1).equals(required(source).version())) throw invalid();
@@ -154,6 +158,11 @@ final class BackupRestore {
             List.of(),
             null);
     var entry = remapEntry(original);
+    var order = tx.sortOrder();
+    if (order != null
+        && (order <= 0
+            || !transactionOrders.computeIfAbsent(entry.date(), date -> new HashSet<>()).add(order)))
+      throw invalid();
     return new Transaction(
         id(transactions, tx.id()),
         entry.type(),
@@ -164,7 +173,8 @@ final class BackupRestore {
         entry.date(),
         entry.note(),
         tx.clientRequestId(),
-        required(tx.createdAt()));
+        required(tx.createdAt()),
+        order);
   }
 
   private TransactionTag transactionTag(TransactionTag link) {

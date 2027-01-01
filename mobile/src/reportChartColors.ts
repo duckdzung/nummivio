@@ -13,7 +13,7 @@ export function reportChartColors(ids:readonly string[],palette:readonly string[
   let next=0;
   for(const id of ordered){
     if(colors.has(id))continue;
-    // shortcut: reuse colors beyond the palette size; group slices if large charts need unique keys.
+    // shortcut: reuse colors beyond the palette size; revisit if reports add a separate legend.
     colors.set(id,unused[next]??palette[(next-unused.length)%palette.length]);
     next++;
   }

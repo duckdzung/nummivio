@@ -21,9 +21,9 @@ import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
 import { IconPicker } from "../WalletEditor";
-import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetUsage, BUDGET_NAME_MAX, type BudgetTone } from "../budgetIdentity";
+import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetPercent, budgetUsage, BUDGET_NAME_MAX, type BudgetTone } from "../budgetIdentity";
 import { MoneyField } from "../MoneyInput";
-import { BudgetGauge, CategoryBars, DayBars } from "../ReportVisualization";
+import { BudgetSummary, CategoryBars, DayBars } from "../ReportVisualization";
 import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow, restoreFocus } from "../LedgerUI";
 import { LockSetting } from "../AppLock";
 import {
@@ -86,7 +86,7 @@ function percent(value:number,max:number) {
 function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,go,budget}:{
   title:string;subtitle?:string;numbers:string;numbersLabel?:string;status:string;icon:IconName;pctValue:number;max:number;go:()=>void;budget?:{tone:BudgetTone;remaining:number}
 }){
-  const c=useTheme(),pct=percent(pctValue,max);
+  const c=useTheme(),pct=budget?budgetPercent(pctValue,max):percent(pctValue,max);
   const achieved=!budget&&pctValue>=max;
   const progressColor=budget?c[budget.tone]:achieved?c.income:undefined;
   const statusAmount=budget?.remaining?money(Math.abs(budget.remaining)):"";
@@ -106,8 +106,9 @@ function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,g
         <Text style={{color:achieved?progressColor:c.ink,fontSize:font.section,fontVariant:["tabular-nums"],fontWeight:achieved?"600":"500",flexShrink:1}}>{achieved?"✓ "+status:status}</Text>
         <Text style={{color:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>
       </View>}
+      {budget&&<Caption>{numbers}</Caption>}
       <Progress max={max} value={pctValue} label={pct+" · "+statusLabel} color={progressColor}/>
-      <Caption>{numbers}</Caption>
+      {!budget&&<Caption>{numbers}</Caption>}
     </View>
   </Pressable>
 }
@@ -141,8 +142,8 @@ function BudgetOverview({budgets,cats}:{budgets:Budget[];cats:Cat[]}) {
       <Text style={{fontSize:font.body,color:c.ink,fontWeight:"500",flexGrow:1}}>{budgets.length} hạn mức</Text>
       <Text style={{fontSize:font.small,color:c.muted,flexShrink:1}}>Có khoản chi chung</Text><Icon name="info" size={18} color={c.muted}/>
     </Pressable>:
-      <BudgetGauge spent={spent} limit={total}/>}
-    {!!(breaches||exhausted)&&<Text style={{fontSize:font.label,fontWeight:"500",color:breaches?c.danger:c.ink}}>{[breaches?breaches+" vượt hạn mức":"",exhausted?exhausted+" đã hết":""].filter(Boolean).join(" · ")}</Text>}
+      <BudgetSummary spent={spent} limit={total}/>}
+    {budgets.length>1&&!!(breaches||exhausted)&&<Text style={{fontSize:font.label,fontWeight:"500",color:breaches?c.danger:c.ink}}>{[breaches?breaches+" vượt hạn mức":"",exhausted?exhausted+" đã hết":""].filter(Boolean).join(" · ")}</Text>}
     {info&&<Popup title="Khoản chi chung" onClose={()=>I(false)}><Caption>Một khoản chi có thể thuộc nhiều hạn mức. Vì vậy, số tiền còn lại được tính riêng.</Caption><Action label="Đóng" go={()=>I(false)} tone="primary"/></Popup>}
   </View>;
 }
@@ -158,7 +159,7 @@ function BudgetList({budgets,cats,select}:{budgets:Budget[];cats:Cat[];select:(b
   return <View>{rows.map(b=>{
     const {remaining,tone,label}=budgetUsage(b.spent,b.limit,"card");
     return <PlanRow key={b.id} title={budgetTitle(cats,b)} budget={{tone,remaining}}
-      numbers={"Đã chi "+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit).replace(" ₫","\u00a0₫")}
+      numbers={`Đã chi (${budgetPercent(b.spent,b.limit)}) ${money(b.spent).replace(" ₫","\u00a0₫")} / ${money(b.limit).replace(" ₫","\u00a0₫")}`}
       numbersLabel={"Đã chi "+money(b.spent)+" trên hạn mức "+money(b.limit)}
       status={label} icon={budgetGlyph(cats,b)} pctValue={b.spent} max={b.limit} go={()=>select(b)}/>;
   })}</View>;
@@ -234,7 +235,7 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,editT
       ()=>void a.run(()=>api.del("/goals/"+g.id),()=>deleted("Đã xóa mục tiêu.")));};
   return <Screen title={b?budgetTitle(cats,b):"Chi tiết mục tiêu"} back={()=>{if(!a.busy)back()}} working={a.busy} refresh={refresh} refreshing={b?entries.loading&&!!entries.data:hist.loading&&!!hist.data} footer={<View style={{flexDirection:"row",gap:space.sm}}><Pressable accessibilityRole="button" accessibilityLabel={b?"Xóa hạn mức":"Xóa mục tiêu"} onPress={remove} disabled={a.busy} style={{width:48,minHeight:48,borderRadius:radius.control,borderColor:c.controlBorder,borderWidth:1,justifyContent:"center",alignItems:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Action label={b?"Sửa hạn mức":"Ghi khoản góp"} icon={b?"edit":"plus"} tone="primary" disabled={a.busy} go={b?edit:contribute}/></View>{g&&<IconButton name="edit" label="Sửa mục tiêu" onPress={edit}/>}</View>}>
     {b?<><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:space.sm}}><View style={{flexDirection:"row",alignItems:"center",gap:space.sm,flexShrink:1}}><Icon name={budgetGlyph(cats,b)} size={22}/><Label>{prettyMonth(b.month)}</Label></View><Pressable accessibilityRole="button" accessibilityLabel={"Xem "+budgetIds(b).length+" danh mục"} disabled={a.busy} accessibilityState={{disabled:a.busy}} onPress={()=>SO(true)} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:44,opacity:a.busy||pressed?.65:1})}><Text style={{fontSize:font.small,color:c.muted}}>{budgetIds(b).length+" danh mục"}</Text><Icon name="next" size={14} color={c.muted}/></Pressable></View>
-      <BudgetGauge spent={b.spent} limit={b.limit} detail/>
+       <BudgetSummary spent={b.spent} limit={b.limit} detail/>
       <View><Heading>Giao dịch</Heading>
         <Notice error={entries.error} retry={entries.reload} art={entries.firstError}/>
         {!entries.data&&entries.loading&&<Pending art/>}
@@ -455,7 +456,7 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
     return <Screen title={name} back={pop} refresh={r.reload} refreshing={r.loading&&!!r.data}>{reportStatus}
       {r.data&&<>
         {total>0&&<CategoryBars flow={flow} total={total} items={[...amounts].map(([id,amount])=>({
-          id:id||"none",label:id===route.id?"Ghi trực tiếp":id?index.historyLabel(id,"name"):"Không phân loại",amount,icon:catGlyph(cats,id),
+          id:id||"none",label:id===route.id?"Ghi trực tiếp":id?index.historyLabel(id,"name"):"Không phân loại",amount,
           onPress:()=>push({page:"transactions",filter:{mode:"cat",id,exact:true,title:id===route.id?name+" · Ghi trực tiếp":reportName(id)}})
         }))}/>}
         <View><Heading>Giao dịch</Heading><ReportTransactionRows tx={entries} cats={cats} wallets={wallets} wallet={walletScope||undefined} edit={inspect}/></View>
@@ -468,10 +469,23 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const dailyValues=dates.map(d=>scope.kind==="month"?days.get(d)||0:[...days].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0));
   const dailyLabels=dates.map((d,i)=>scope.kind==="year"?String(i+1):[0,7,14,21,28].includes(i)?String(i+1):"");
   const groupLabel=group==="category"?"danh mục":group==="wallet"?"ví":"ngày";
+  const grouping=<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/>;
+  const showBreakdown=flowTotal>0&&group!=="day";
   return <Screen title="Báo cáo" end={<IconButton name="filter" label="Lọc báo cáo theo ví" active={!!walletScope} onPress={()=>P("wallet")}/>} controls={<><Segment options={types} value={kind} onChange={v=>K(v as NormalType)}/><PeriodChoice scope={scope} onChange={S} onOpenChange={PO}/></>} refresh={r.reload} refreshing={r.loading&&!!r.data}>
     <Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}
-    {r.data&&<><View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:space.sm}}>{income||expense?<View accessible accessibilityLabel={"Thu trừ chi"+(walletName?", "+walletName:"")+", "+fmtSigned(income-expense)} style={{flexGrow:1,flexShrink:1,gap:space.xxs}}><Words muted size={font.small}>{"Thu − chi"+(walletName?" · "+walletName:"")}</Words><Text style={{fontSize:font.body,fontWeight:"600",fontVariant:["tabular-nums"],color:income<expense?theme.danger:theme.ink}}>{fmtSigned(income-expense)}</Text></View>:walletName?<Words muted size={font.small} style={{flex:1}}>{walletName}</Words>:<View/>}<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/></View>
-    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} items={roots.map(v=>({id:v.categoryId||"none",label:reportName(v.categoryId),amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} labels={dailyLabels}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
+    {r.data&&<>
+      {(income||expense)?<View accessible accessibilityLabel={"Thu trừ chi"+(walletName?", "+walletName:"")+", "+fmtSigned(income-expense)}>
+        <Words muted size={font.small}>{"Thu − chi"+(walletName?" · "+walletName:"")}: {fmtSigned(income-expense)}</Words>
+      </View>:walletName&&<Words muted size={font.small}>{walletName}</Words>}
+      {!showBreakdown&&<View style={{alignItems:"flex-end"}}>{grouping}</View>}
+      {showBreakdown?<CategoryBars flow={flow} total={flowTotal} grouping={grouping} items={group==="category"
+        ?roots.map(v=>({id:v.categoryId||"none",label:reportName(v.categoryId),amount:v.amount,onPress:()=>intoCat(v.categoryId)}))
+        :[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}
+      />:flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:<>
+        <View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View>
+        <DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} labels={dailyLabels}/>
+        {[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}
+      </>}
     </>}
     {picker==="wallet"&&<SelectionSheet title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
 

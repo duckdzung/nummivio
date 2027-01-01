@@ -248,7 +248,7 @@ test("a sign-up waiting for an emailed code signs in only after the code",async(
  const other=client(async()=>reply(202,{verificationId:"v2"}));await assert.rejects(()=>other.api.auth("login",{}),/không hợp lệ/);assert.equal(other.api.session,null);
 });
 
-const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetUsage,BUDGET_NAME_MAX}=load("budgetIdentity");
+const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetPercent,budgetUsage,BUDGET_NAME_MAX}=load("budgetIdentity");
 test("budget identity stays separate from category labels, with legacy fallback",()=>{
  assert.equal(budgetName({name:"Gia đình",icon:"family"},"Ăn uống + Mua sắm"),"Gia đình");
  assert.equal(budgetName({name:"Gia đình",icon:"family"},"Nhóm đổi tên"),"Gia đình");
@@ -271,7 +271,7 @@ test("budget cards and gauges share spending thresholds and distinguish full fro
   const limit=100_000;
   for(const context of ["card","overview","detail"]){
     const card=context==="card";
-    const excess={card:"Vượt",overview:"Vượt ngân sách",detail:"Vượt hạn mức"}[context];
+    const excess=card?"Vượt":"Vượt hạn mức";
     for(const [spent,tone,label] of [
       [0,"positive",card?"Còn":"Còn lại"],
       [79_999,"positive",card?"Còn":"Còn lại"],
@@ -282,6 +282,13 @@ test("budget cards and gauges share spending thresholds and distinguish full fro
     ]){
       assert.deepEqual(budgetUsage(spent,limit,context),{tone,label,remaining:limit-spent});
     }
+  }
+});
+
+test("budget percentage preserves status boundaries when rounding",()=>{
+  assert.equal(budgetPercent(1_009_000,11_000_000),"9,2%");
+  for(const [spent,pct] of [[0,"0%"],[1,"<0,1%"],[79_999,"<80%"],[80_000,"80%"],[99_999,"<100%"],[100_000,"100%"],[100_001,">100%"],[125_500,"125,5%"]]){
+    assert.equal(budgetPercent(spent,100_000),pct);
   }
 });
 

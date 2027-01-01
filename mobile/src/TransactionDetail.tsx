@@ -29,7 +29,7 @@ export function TransactionDetail({api,books,tx,onBack,onEdit,onDeleted}:{api:Ap
     <ScrollView contentContainerStyle={{paddingHorizontal:20,paddingTop:16,paddingBottom:22,gap:space.sm}}>
       <View style={{alignItems:"center",gap:space.sm,paddingVertical:22}}><Text adjustsFontSizeToFit numberOfLines={1} minimumFontScale={.58} style={{fontSize:fontScale>1.3?font.total:font.amount,fontWeight:"600",fontVariant:["tabular-nums"],color:tx.type==="INCOME"?c.income:tx.type==="EXPENSE"?c.expense:tx.type==="TRANSFER"?c.transfer:c.ink,letterSpacing:-1.5,width:"100%",textAlign:"center"}}>{txAmount(tx)}</Text><Words muted size={font.small}>{dayDisplay(tx.date,true)}{tx.date>isoLocal()?" · Dự kiến":""}</Words></View>
       {!!tx.note?.trim()&&row("Ghi chú",tx.note,"edit")}
-      {!!category&&row("Danh mục",i.path(category.id),categoryIcon(category.name,category.type,category.icon))}
+      {!!category&&row("Danh mục",i.historyLabel(category.id),categoryIcon(category.name,category.type,category.icon))}
       {row(tx.type==="TRANSFER"?"Từ ví":"Ví",(tx.type==="TRANSFER"?"Từ: ":"")+(source?.name||i.walletName(tx.walletId))+(source?.archived?" · Đã lưu trữ":""),walletIcon(source?.type||"OTHER",source?.icon))}
       {target&&row("Đến ví","Đến: "+target.name+(target.archived?" · Đã lưu trữ":""),walletIcon(target.type,target.icon))}
       {!!error&&<Text accessibilityRole="alert" style={{color:c.danger,paddingVertical:12}}>{error}</Text>}

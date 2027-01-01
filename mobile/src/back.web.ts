@@ -16,6 +16,12 @@ function install(){
   if(installed||typeof window==="undefined")return;installed=true;
   // Browsers skip history entries added before the user touches the page.
   window.addEventListener("pointerdown",arm,true);
+  // TextInput stops keydown before it bubbles. Let a focused modal input use the same close guard.
+  window.addEventListener("keydown",e=>{
+    if(e.key!=="Escape"||e.defaultPrevented||e.isComposing||!entries.some(entry=>entry.options.modal))return;
+    const target=e.target as HTMLElement|null;
+    if((target?.tagName==="INPUT"||target?.tagName==="TEXTAREA")&&goBack(true))e.preventDefault();
+  },true);
   window.addEventListener("keydown",e=>{
     if(e.key!=="Escape"){arm();return;}
     if(!e.defaultPrevented&&!e.isComposing&&goBack(true))e.preventDefault();

@@ -65,3 +65,12 @@ export function budgetCategorySummary(cats:readonly {id:string;name:string;paren
   // Longer labels remain available in the full picker and accessibility text.
   return {title:labels.join(", "),overflow:Math.max(0,count-2)};
 }
+
+/** A selected group covers all its children, including a child created mid-draft. */
+export function includeBudgetCategory({selected,category,cats}:{
+  selected:string[];category:{id:string;parentId?:string|null};cats:readonly {id:string;parentId?:string|null}[]
+}){
+  if(selected.includes(category.id)||category.parentId&&selected.includes(category.parentId))return selected;
+  const children=new Set(cats.filter(c=>c.parentId===category.id).map(c=>c.id));
+  return [...selected.filter(id=>!children.has(id)),category.id];
+}

@@ -19,13 +19,53 @@ export function shiftMonth(s:string,n:number){const d=atNoon(s+"-01");d.setMonth
 export function shortDate(s:string,includeYear=false){if(!validDate(s))return "Chọn ngày";return s.slice(8,10)+"/"+s.slice(5,7)+(includeYear?"/"+s.slice(0,4):"");}
 export function dayName(s:string,today=isoLocal()){return s===today?"Hôm nay":s===relativeDay(-1,atNoon(today))?"Hôm qua":"";}
 export function dayDisplay(s:string,year=false,today=isoLocal()){const name=dayName(s,today);return (name?name+", ":"")+shortDate(s,year || s.slice(0,4)!==today.slice(0,4));}
+export function searchWords({text,query}:{text:string;query:string}){
+  const words=normalizeSearch(text);
+  return normalizeSearch(query).split(" ").every(word=>words.includes(word));
+}
+
+export function categoryIndex(categories:readonly Category[]){
+  const cats=new Map(categories.map(c=>[c.id,c]));
+  // Even an archived child keeps a root from accepting direct postings.
+  const parents=new Set(categories.flatMap(c=>c.parentId?[c.parentId]:[]));
+  function path(id?:string|null){
+    const c=id?cats.get(id):undefined;
+    if(!c)return "";
+    const parent=c.parentId?cats.get(c.parentId):undefined;
+    return parent?parent.name+" › "+c.name:c.name;
+  }
+  function historyLabel(id:string,display:"path"|"name"="path"){
+    const cat=cats.get(id);
+    return (display==="path"?path(id):cat?.name||"")+(cat?.archived?" · Đã lưu trữ":"");
+  }
+  function leaf(c:Category){
+    if(c.archived||parents.has(c.id))return false;
+    if(!c.parentId)return true;
+    const parent=cats.get(c.parentId);
+    return !!parent&&!parent.parentId&&!parent.archived&&parent.type===c.type;
+  }
+  function accepts({id,kind}:{id:string;kind:string}){
+    const c=cats.get(id);
+    return !!c&&c.type===kind&&leaf(c);
+  }
+  function postingProblem({id,kind}:{id:string;kind:string}){
+    if(accepts({id,kind}))return "";
+    const cat=cats.get(id);
+    if(!cat)return "Không tìm thấy danh mục trong sổ này.";
+    if(cat.type!==kind)return path(id)+" không đúng loại thu/chi.";
+    if(cat.archived)return path(id)+" đã lưu trữ. Khôi phục danh mục trước khi nhập.";
+    if(parents.has(id))return cat.name+" là nhóm. Chọn một mục con.";
+    return "Kiểm tra nhóm của "+cat.name+" trước khi nhập.";
+  }
+  function scopeLabel(id:string){
+    return historyLabel(id)+(parents.has(id)?" · Cả nhóm":"");
+  }
+  return {cats,parents,path,historyLabel,scopeLabel,leaf,accepts,postingProblem};
+}
 export function makeIndex(books:Books){
-  const cats=new Map(books.categories.map(c=>[c.id,c])), wallets=new Map(books.wallets.map(w=>[w.id,w]));
-  const parents=new Set(books.categories.flatMap(c=>c.parentId?[c.parentId]:[]));
-  const path=(id?:string|null)=>{const c=id?cats.get(id):undefined;if(!c)return ""; const p=c.parentId?cats.get(c.parentId):undefined;return p?p.name+" › "+c.name:c.name;};
-  const leaf=(c:Category)=>!c.archived&&!parents.has(c.id)&&(!c.parentId||!!cats.get(c.parentId)&&!cats.get(c.parentId)?.archived);
+  const wallets=new Map(books.wallets.map(w=>[w.id,w]));
   const walletName=(id?:string|null)=>id?wallets.get(id)?.name||"Ví đã xóa":"";
-  return {cats,wallets,parents,path,leaf,walletName};
+  return {...categoryIndex(books.categories),wallets,walletName};
 }
 export type Index=ReturnType<typeof makeIndex>;
 export function movement(t:Tx,walletId?:string) {

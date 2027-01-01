@@ -12,3 +12,4 @@ Earlier product choices remain in [architecture](../architecture.md), [REST](../
 | --- | --- | --- |
 | 001 | [Keep plans, test evidence and PR drafts local](001-local-working-files.md) | Accepted |
 | 002 | [Check agent instructions separately from deployment](002-agent-checks.md) | Accepted |
+| 003 | [Choose categories according to the action](003-category-selection.md) | Accepted |

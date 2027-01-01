@@ -18,14 +18,17 @@ export function AppUpdateSetting({api}:{api:ApiClient}){
   useEffect(()=>{if(native)native.getVersion().then(B).catch(()=>{});},[]);
   if(!productionRelease||!native)return null;
   async function check(){
-    if(pending.current)return;pending.current=true;S(true);M(null);Q("");O(true);
+    if(pending.current)return;
+    pending.current=true;S(true);M(null);
+    if(!open)Q("");
+    O(true);
     try{
       const installed:Build=await native.getVersion();B(installed);
       const data=await api.get<Manifest>("/app-updates/android");
       if(data?.available===false){Q("Chưa có bản cập nhật được phát hành.");return;}
       if(!validUpdate(data))throw Error("Thông tin bản cập nhật không hợp lệ.");
       if(data.versionCode<=installed.versionCode){Q("Bạn đang dùng phiên bản mới nhất.");return;}
-      M(data);
+      Q("");M(data);
     }catch{Q("Chưa kiểm tra được cập nhật. Vui lòng thử lại sau.");}
     finally{pending.current=false;S(false);}
   }
@@ -43,7 +46,7 @@ export function AppUpdateSetting({api}:{api:ApiClient}){
     {open&&<BottomSheet title="Cập nhật ứng dụng" onClose={()=>{if(!busy)O(false)}}>
       <Words muted size={font.label}>Phiên bản hiện tại {build?.versionName||"—"}</Words>
       {manifest&&<View style={{gap:space.sm}}><Words weight="600" size={font.title}>Nummivio {manifest.versionName}</Words><Caption>{(manifest.size/1000000).toFixed(1)} MB · Cập nhật không xóa dữ liệu.</Caption><Btn primary title={busy?"Đang xử lý…":"Tải và cài đặt"} disabled={busy} onPress={()=>void install()}/></View>}
-      {!!message&&<Words muted>{message}</Words>}{busy&&!message&&<Words muted>Đang kiểm tra…</Words>}
-      {!busy&&!manifest&&<Btn secondary title="Kiểm tra lại" onPress={()=>void check()}/>}
+      {message?<Words muted>{message}</Words>:busy&&!manifest&&<Words muted>Đang kiểm tra…</Words>}
+      {!manifest&&<Btn secondary title={busy&&message?"Đang kiểm tra…":"Kiểm tra lại"} disabled={busy} onPress={()=>void check()}/>}
     </BottomSheet>}</>;
 }

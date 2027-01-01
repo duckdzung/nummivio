@@ -24,7 +24,7 @@ class JdbcBudgetPlans implements BudgetPlanStore {
       """
       with period as (select ?::date as month)
       select p.id,'MONTHLY' as "kind",t.name,t.icon,to_char(r.month,'YYYY-MM') as month,
-             t.amount as "limit",scope.ids as "categoryIds",s.spent,s.planned,t.amount-s.spent as remaining
+             t.amount as "limit",scope.ids as "categoryIds",s.spent,t.amount-s.spent as remaining
       from budget_plans p cross join period r
       cross join lateral (
         select term.* from budget_plan_terms term where term.plan_id=p.id and term.user_id=p.user_id
@@ -40,8 +40,7 @@ class JdbcBudgetPlans implements BudgetPlanStore {
           select bc.category_id from budget_plan_categories bc where bc.term_id=t.id and bc.user_id=p.user_id
           union select c.id from categories c join family f on c.parent_id=f.id where c.user_id=p.user_id
         )
-        select coalesce(sum(tx.amount),0) spent,
-               coalesce(sum(tx.amount) filter(where tx.date > (now() at time zone coalesce((select timezone from users where id=p.user_id),'Asia/Ho_Chi_Minh'))::date),0) planned
+        select coalesce(sum(tx.amount),0) spent
         from family f join transactions tx on tx.category_id=f.id
         where tx.user_id=p.user_id and tx.type='EXPENSE' and tx.date>=r.month and tx.date<r.month+interval '1 month'
       ) s where p.user_id=? and t.active
@@ -68,7 +67,6 @@ class JdbcBudgetPlans implements BudgetPlanStore {
             row.getLong("limit"),
             scope.categoryIds(),
             row.getBigDecimal("spent"),
-            row.getBigDecimal("planned"),
             row.getBigDecimal("remaining"),
             scope.legacyId());
       };

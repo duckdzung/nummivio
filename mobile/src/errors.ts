@@ -24,7 +24,6 @@ const rules:[RegExp,string][]=[
   [/active leaf category/i,"Chọn danh mục con đang dùng."],
   [/category type cannot change/i,"Không đổi được loại thu/chi. Tạo danh mục mới nếu cần."],
   [/invalid category hierarchy/i,"Danh mục chỉ có hai cấp. Kiểm tra lại nhóm cha."],
-  [/state of an archived wallet/i,"Không đổi được trạng thái dự kiến của giao dịch thuộc ví đã lưu trữ."],
   [/invalid wallet|invalid tags|invalid transaction/i,"Kiểm tra loại giao dịch, số tiền, ví và danh mục."],
   [/invalid backup/i,"Bản sao không hợp lệ. Kiểm tra tệp khác rồi thử lại."],
   [/invalid amount/i,"Số tiền không hợp lệ."],

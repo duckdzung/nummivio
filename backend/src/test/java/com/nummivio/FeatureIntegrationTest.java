@@ -350,6 +350,9 @@ class FeatureIntegrationTest {
         assertThat(result.get("note")).isEqualTo("Cà phê với An"); // Rejected PATCH did not replace metadata either.
         assertThat(result.get("tagIds")).isEqualTo(List.of(tag));
         assertThat(result.get("date")).isEqualTo("2026-09-14");
+
+        // The retired posted/planned guard is gone: an archived wallet's entry may cross today.
+        assertThat(patch(me,"transactions/"+id,line(archived,newCat,35000,"2099-01-01","Crosses today")).get("date")).isEqualTo("2099-01-01");
     }
 
     @Test void archiveProtectsBothSidesOfHistoricalTransfersAndSignedAdjustments() {
@@ -615,7 +618,7 @@ class FeatureIntegrationTest {
         assertThat(rows(me,"budget-plans?month="+jan.plusYears(3))).hasSize(1).allMatch(x->x.get("id").equals(id)&&number(x,"limit")==1000);
         post(me,"transactions",line(w,cat,200,feb.atDay(8).toString(),"Future"));
         var future=rows(me,"budget-plans?month="+feb).getFirst();
-        assertThat(number(future,"spent")).isEqualTo(200);assertThat(number(future,"planned")).isEqualTo(200);
+        assertThat(number(future,"spent")).isEqualTo(200);
         assertThat(number(future,"remaining")).isEqualTo(800);
         assertThat(number(rows(me,"budget-plans?month="+jan).getFirst(),"spent")).isZero();
         var febEdit=patch(me,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","MONTH","limit",1500));

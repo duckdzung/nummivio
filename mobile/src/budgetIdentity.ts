@@ -38,22 +38,10 @@ export function budgetIdentityPayload(name:string,icon:IconName) {
   return {name:name.trim(),icon};
 }
 
-/** A planned expense already counts toward a budget forecast, not cash spent. */
-export function budgetBalanceLabel(remaining:number,planned:number,context:"card"|"overview"|"detail",warning=false):string {
-  if(remaining<0)return planned>0?"Dự kiến vượt":context==="card"?"Vượt":context==="overview"?"Vượt ngân sách":"Vượt hạn mức";
-  if(context==="card"&&remaining===0)return planned>0?"Dự kiến hết hạn mức":"Đã hết hạn mức";
-  if(planned>0)return "Dự kiến còn";
+export function budgetBalanceLabel(remaining:number,context:"card"|"overview"|"detail",warning=false):string {
+  if(remaining<0)return context==="card"?"Vượt":context==="overview"?"Vượt ngân sách":"Vượt hạn mức";
+  if(context==="card"&&remaining===0)return "Đã hết hạn mức";
   return context==="card"?(warning?"Sắp hết · còn":"Còn"):"Còn lại";
-}
-export function budgetSpendLabel(planned:number):string{return planned>0?"Chi + dự kiến":"Đã chi"}
-
-/** Budget API spent includes planned expenses. Clamp the arc at its limit,
- * but keep overspend in the numeric label. */
-export function budgetGaugeFractions(spent:number,planned:number,limit:number) {
-  const actual=Math.max(0,spent-Math.max(0,planned));
-  if(!(limit>0))return {actual:0,forecast:0};
-  const used=Math.min(1,actual/limit);
-  return {actual:used,forecast:Math.min(1-used,Math.max(0,planned)/limit)};
 }
 
 /** Show at most two short labels; the picker retains the full selected paths. */

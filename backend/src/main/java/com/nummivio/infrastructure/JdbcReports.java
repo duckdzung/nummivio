@@ -105,15 +105,14 @@ class JdbcReports implements Reports {
         to);
   }
 
-  // Balance includes entries through today in the owner's time zone. Only income and expenses are limited to the period.
+  // Balance includes every entry, whatever its date. Only income and expenses are limited to the period.
   private List<WalletTotal> byWallet(UUID owner, LocalDate from, LocalDate to) {
     return db.query(
         """
         select w.id, w.opening_balance+coalesce(sum(case
                  when t.type='TRANSFER' and t.to_wallet_id=w.id then t.amount
                  when t.type in ('EXPENSE','TRANSFER') then -t.amount
-                 else t.amount end)
-               filter(where t.date <= (now() at time zone coalesce((select timezone from users where id=w.user_id),'Asia/Ho_Chi_Minh'))::date),0) balance,
+                 else t.amount end),0) balance,
                coalesce(sum(t.amount) filter(where t.type='INCOME' and t.date between ? and ?),0) income,
                coalesce(sum(t.amount) filter(where t.type='EXPENSE' and t.date between ? and ?),0) expense
         from wallets w left join transactions t

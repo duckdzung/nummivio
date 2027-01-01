@@ -10,7 +10,7 @@ const {errorMessage,passwordProblem,emailProblem}=load("errors"),{DraftVault}=lo
 test("every known server message becomes Vietnamese copy",()=>{
  const server=["Invalid credentials","Invalid input","Conflicting or invalid record","Record not found","Not found","Category not found","Tag not found","Request failed","Authentication required",
   "Invalid or expired reset code","Invalid or expired verification code","Email recovery is not configured","Update is not ready","Invalid amount","Invalid date","Invalid identifier","Invalid month","Invalid wallet","Invalid wallet, category or tag",
-  "Select an active leaf category of the same type","Category type cannot change","Update or pause the recurring rule first","Cannot change the posted/planned state of an archived wallet",
+  "Select an active leaf category of the same type","Category type cannot change","Update or pause the recurring rule first",
   "Forbidden","Too many requests","Unexpected error","Network request failed","Some future server text",""];
  for(const context of [undefined,"login","register","forgot","reset"])for(const text of server){
   const shown=errorMessage(new Error(text),context);
@@ -41,11 +41,10 @@ test("an interrupted entry returns to its owner only and keeps its retry key",()
 const {balanceAfterAdjustment,canRestore,makeIndex,matches,withEntry,withoutEntry,sortTx}=load("ledger"),{zoneChoices,zoneName,zoneId}=load("timezones");
 test("an adjustment previews the balance the server will hold",()=>{
  const w={id:"w",name:"Tiền mặt",type:"CASH",balance:100000,openingBalance:0,archived:false},today="2026-12-27",old=(amount,date=today,walletId="w")=>({id:"t",type:"ADJUSTMENT",amount,walletId,date});
- assert.equal(balanceAfterAdjustment(w,-30000,today,undefined,today),70000);
- assert.equal(balanceAfterAdjustment(w,-30000,"2026-12-28",undefined,today),100000); // not counted yet
- assert.equal(balanceAfterAdjustment(w,5000,today,old(20000),today),85000); // replaces the old amount
- assert.equal(balanceAfterAdjustment(w,5000,today,old(20000,"2026-12-30"),today),105000);
- assert.equal(balanceAfterAdjustment(w,5000,today,old(20000,today,"other"),today),105000);
+ assert.equal(balanceAfterAdjustment(w,-30000,undefined),70000);
+ assert.equal(balanceAfterAdjustment(w,5000,old(20000)),85000); // replaces the old amount
+ assert.equal(balanceAfterAdjustment(w,5000,old(20000,"2026-12-30")),85000); // every entry counts, whatever its date
+ assert.equal(balanceAfterAdjustment(w,5000,old(20000,today,"other")),105000);
 });
 test("undo is offered only when the entry can be posted again",()=>{
  const wallet=(id,archived=false)=>({id,name:id,type:"CASH",balance:0,openingBalance:0,archived}),cat=(id,o={})=>({id,name:id,type:"EXPENSE",parentId:"root",archived:false,...o});
@@ -234,7 +233,7 @@ test("a sign-up waiting for an emailed code signs in only after the code",async(
  const other=client(async()=>reply(202,{verificationId:"v2"}));await assert.rejects(()=>other.api.auth("login",{}),/không hợp lệ/);assert.equal(other.api.session,null);
 });
 
-const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetBalanceLabel,budgetSpendLabel,budgetGaugeFractions,BUDGET_NAME_MAX}=load("budgetIdentity");
+const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetBalanceLabel,BUDGET_NAME_MAX}=load("budgetIdentity");
 test("budget identity stays separate from category labels, with legacy fallback",()=>{
  assert.equal(budgetName({name:"Gia đình",icon:"family"},"Ăn uống + Mua sắm"),"Gia đình");
  assert.equal(budgetName({name:"Gia đình",icon:"family"},"Nhóm đổi tên"),"Gia đình");
@@ -253,27 +252,12 @@ test("new budget form requires a valid name and keeps chosen glyph",()=>{
  const longLegacy=budgetEditorName("a".repeat(127)+"😀"+"a".repeat(30));assert(longLegacy.length<=BUDGET_NAME_MAX);assert.equal(budgetNameProblem(longLegacy),"");
 });
 
-test("budget presentation distinguishes actual and forecast without changing arithmetic",()=>{
- assert.equal(budgetBalanceLabel(300000,0,"overview"),"Còn lại");
- assert.equal(budgetBalanceLabel(300000,400000,"overview"),"Dự kiến còn");
- assert.equal(budgetBalanceLabel(300000,400000,"card"),"Dự kiến còn");
- assert.equal(budgetBalanceLabel(300000,0,"card"),"Còn");
- assert.equal(budgetBalanceLabel(10000,0,"card",true),"Sắp hết · còn");
- assert.equal(budgetBalanceLabel(-10000,40000,"detail"),"Dự kiến vượt");
- assert.equal(budgetBalanceLabel(-10000,0,"detail"),"Vượt hạn mức");
- assert.equal(budgetBalanceLabel(0,40000,"card"),"Dự kiến hết hạn mức");
- assert.equal(budgetBalanceLabel(0,0,"card"),"Đã hết hạn mức");
- assert.equal(budgetSpendLabel(0),"Đã chi");
- assert.equal(budgetSpendLabel(400000),"Chi + dự kiến");
-});
-
-test("budget gauge uses one limit and clamps over-budget arcs",()=>{
- assert.deepEqual(budgetGaugeFractions(180000,0,1800000),{actual:.1,forecast:0});
- assert.deepEqual(budgetGaugeFractions(700000,400000,1000000),{actual:.3,forecast:.4});
- assert.deepEqual(budgetGaugeFractions(120,30,100),{actual:.9,forecast:1-.9});
- assert.deepEqual(budgetGaugeFractions(120,0,100),{actual:1,forecast:0});
- assert.deepEqual(budgetGaugeFractions(0,0,100),{actual:0,forecast:0});
- assert.deepEqual(budgetGaugeFractions(100,0,0),{actual:0,forecast:0});
+test("budget presentation reads every expense the same way, whatever its date",()=>{
+ assert.equal(budgetBalanceLabel(300000,"overview"),"Còn lại");
+ assert.equal(budgetBalanceLabel(300000,"card"),"Còn");
+ assert.equal(budgetBalanceLabel(10000,"card",true),"Sắp hết · còn");
+ assert.equal(budgetBalanceLabel(-10000,"detail"),"Vượt hạn mức");
+ assert.equal(budgetBalanceLabel(0,"card"),"Đã hết hạn mức");
 });
 
 test("budget detail includes all expenses covered by selected scopes, once per transaction",()=>{

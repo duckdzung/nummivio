@@ -85,11 +85,10 @@ export function recentLeaves(ts:Tx[],kind:string,i:Index,max=3){
   for(const t of ts){const c=t.categoryId?i.cats.get(t.categoryId):undefined;if(t.type!==kind||!c||!i.leaf(c)||seen.has(c.id))continue;seen.add(c.id);out.push(c);if(out.length>=max)break;}
   return out;
 }
-/** Balance after saving an adjustment. A future-dated entry does not count yet,
+/** Balance after saving an adjustment. Every entry counts immediately, whatever its date,
  * and an edited one first gives back what it already contributed. */
-export function balanceAfterAdjustment(wallet:Wallet,amount:number,date:string,old?:Tx,today=isoLocal()){
-  const counted=old&&old.walletId===wallet.id&&old.date<=today?movement(old,wallet.id):0;
-  return wallet.balance-counted+(date<=today?amount:0);
+export function balanceAfterAdjustment(wallet:Wallet,amount:number,old?:Tx){
+  return wallet.balance-(old&&old.walletId===wallet.id?movement(old,wallet.id):0)+amount;
 }
 /** The ledger after one entry was saved (or removed), without downloading the history again. */
 export const withEntry=(ts:Tx[],saved:Tx)=>sortTx([...ts.filter(t=>t.id!==saved.id),saved]);

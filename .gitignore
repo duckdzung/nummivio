@@ -25,3 +25,9 @@ release-assets/
 *.ipa
 
 !.env.production.example
+
+# Local implementation plans, test evidence and pull request drafts.
+/docs/plans/*
+!/docs/plans/TEMPLATE.md
+/docs/evidence/
+/gdb/

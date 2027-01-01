@@ -2,3 +2,13 @@
 [id^="ledger-drag-"] {
   touch-action: pan-y !important;
 }
+
+@media (hover: hover) and (pointer: fine) {
+  [id^="ledger-drag-"] [role="button"] {
+    cursor: grab;
+  }
+
+  body:has([data-testid="transaction-drag-preview"]) [id^="ledger-drag-"] [role="button"] {
+    cursor: grabbing;
+  }
+}

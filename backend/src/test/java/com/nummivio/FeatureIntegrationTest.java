@@ -350,6 +350,9 @@ class FeatureIntegrationTest {
         assertThat(result.get("note")).isEqualTo("Cà phê với An"); // Rejected PATCH did not replace metadata either.
         assertThat(result.get("tagIds")).isEqualTo(List.of(tag));
         assertThat(result.get("date")).isEqualTo("2026-09-14");
+
+        // The retired posted/planned guard is gone: an archived wallet's entry may cross today.
+        assertThat(patch(me,"transactions/"+id,line(archived,newCat,35000,"2099-01-01","Crosses today")).get("date")).isEqualTo("2099-01-01");
     }
 
     @Test void archiveProtectsBothSidesOfHistoricalTransfersAndSignedAdjustments() {

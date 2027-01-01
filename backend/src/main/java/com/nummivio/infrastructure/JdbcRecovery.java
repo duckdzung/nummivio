@@ -3,7 +3,9 @@ package com.nummivio.infrastructure;
 import com.nummivio.application.PasswordRecovery;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
-import java.util.*;
+import java.util.Base64;
+import java.util.Locale;
+import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
@@ -59,11 +61,15 @@ public class JdbcRecovery implements PasswordRecovery {
                 + " where password_resets.issued_at < now()-interval '60 seconds'",
             ids.get(0),
             JdbcAccounts.digest(code));
-    if (changed == 1) events.publishEvent(new OutgoingMail.Message(
-        email, from, "Nummivio: đặt lại mật khẩu",
-        "Sao chép mã sau vào Nummivio trong 15 phút:\n\n"
-            + code
-            + "\n\nNếu không yêu cầu đặt lại mật khẩu, bạn có thể bỏ qua email này."));
+    if (changed == 1)
+      events.publishEvent(
+          new OutgoingMail.Message(
+              email,
+              from,
+              "Nummivio: đặt lại mật khẩu",
+              "Sao chép mã sau vào Nummivio trong 15 phút:\n\n"
+                  + code
+                  + "\n\nNếu không yêu cầu đặt lại mật khẩu, bạn có thể bỏ qua email này."));
   }
 
   public void reset(String code, String password) {

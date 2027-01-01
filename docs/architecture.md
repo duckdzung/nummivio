@@ -9,6 +9,19 @@ The MVP is a mobile app for an individual user's ledger: onboarding/account; wal
 - The same backend serves [remote MCP](mcp.md) at `/mcp`. Its OAuth grants are separate from app JWT sessions. MCP tools use the existing REST operations with the owner and scopes from the grant.
 - Docker Compose starts backend, Postgres and OpenTelemetry Collector. Mobile connects through an accessible API URL (local dev or HTTPS production). CI verifies backend/tests and mobile types/bundles.
 
+## Tracing backend changes
+
+Start at the matching controller in [delivery](../backend/src/main/java/com/nummivio/delivery). Follow the [application service](../backend/src/main/java/com/nummivio/application) to its [storage interface](../backend/src/main/java/com/nummivio/application/port) and the implementation in [infrastructure](../backend/src/main/java/com/nummivio/infrastructure).
+
+| Operation | Call path | Transaction boundary |
+| --- | --- | --- |
+| Record or edit a transaction | `LedgerApi` → `RecordLedger` → `JdbcLedger` | Retry lookup or original row lock, reference checks, posting and tags |
+| Change a budget | `BudgetPlanApi` → `BudgetPlans` → `JdbcBudgetPlans` | Owner lock, term changes and conflict checks |
+| Add a contribution | `GoalApi` → `Goals` → `JdbcGoals` | Owner check, contribution and new goal total |
+| Run due rules | `RecurringScheduler` → `RecurringRules.postIfDue` → `RecordLedger` and `JdbcRecurring` | One posting and date advance per candidate |
+| Read a report | `ReportApi` → `JdbcReports` | One repeatable-read snapshot for all breakdowns |
+| Restore a backup | `BackupApi` → `BackupReader` → `Backups` → `BackupRestore` → `JdbcBackups` | Serializable replacement after decoding, validation and ID remapping |
+
 ## Money and data invariants
 1. VND integer values, no floating-point money; checked positive amounts except signed adjustments. A transfer is one record with two distinct wallets: subtract source and add destination; neither income nor expense. Ledger balance = opening balance + signed inflows/outflows. Changes must stay owner-scoped and transactional.
 2. Keep historical transactions after archiving a category or wallet. New transaction inputs must reference owner resources. Recurring generation must be unique for a rule/date and use owner timezone; repeat application retries should not double-book.

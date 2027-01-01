@@ -141,6 +141,22 @@ class McpIntegrationTest {
     assertThat(contents(call(reader.token(), "list_wallets", Map.of())).size()).isZero();
     assertThat(contents(call(writer.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(alice);
 
+    var goal = contents(call(writer.token(), "create_goal", Map.of("body", Map.of(
+        "name", "Trip", "targetAmount", 5000, "targetDate", "2027-04-01"))));
+    var goalId = goal.path("id").asText();
+    var saved = contents(call(writer.token(), "add_contribution", Map.of(
+        "goalId", goalId, "body", Map.of("amount", 1000, "date", "2027-01-01"))));
+    assertThat(saved.path("savedAmount").asInt()).isEqualTo(1000);
+    var query = Map.<String, Object>of("goalId", goalId);
+    var denied = call(reader.token(), "list_contributions", query);
+    assertThat(denied.path("isError").asBoolean()).isTrue();
+    assertThat(denied.path("content").get(0).path("text").asText()).contains("404: Not found");
+    var contributions = contents(call(writer.token(), "list_contributions", query));
+    var contributionId = contributions.get(0).path("id").asText();
+    contents(call(writer.token(), "delete_contribution",
+        Map.of("goalId", goalId, "contributionId", contributionId)));
+    assertThat(contents(call(writer.token(), "list_contributions", query)).size()).isZero();
+
     var entry = Map.of("type", "ADJUSTMENT", "amount", -12000, "walletId", wallet,
         "date", "2027-01-01", "clientRequestId", UUID.randomUUID().toString());
     var first = contents(call(writer.token(), "create_transaction", Map.of("body", entry)));

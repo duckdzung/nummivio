@@ -1,26 +1,47 @@
 package com.nummivio.application;
 
-import java.util.*;
+import java.math.BigDecimal;
+import java.util.List;
+import java.util.UUID;
 
 public interface Catalog {
-  public record Wallet(
-      String name, String type, Long openingBalance, String icon, Boolean archived) {}
+  record Wallet(String name, String type, Long openingBalance, String icon, Boolean archived) {}
 
-  public record Category(String name, String type, String icon, UUID parentId, Boolean archived, boolean parentSpecified) {}
+  record Category(
+      String name,
+      String type,
+      String icon,
+      UUID parentId,
+      Boolean archived,
+      boolean parentSpecified) {}
 
-  public record Tag(String name) {}
+  record Tag(String name) {}
 
-  Object wallets(UUID user);
+  record WalletView(
+      UUID id,
+      String name,
+      String type,
+      String icon,
+      boolean archived,
+      long openingBalance,
+      BigDecimal balance) {}
 
-  Object wallet(UUID user, UUID id, Wallet wallet);
+  record CategoryView(
+      UUID id, String name, String type, String icon, UUID parentId, boolean archived) {}
 
-  Object categories(UUID user);
+  record TagView(UUID id, String name) {}
 
-  Object category(UUID user, UUID id, Category category);
+  List<WalletView> wallets(UUID user);
 
-  Object tags(UUID user);
+  WalletView saveWallet(UUID user, UUID id, Wallet wallet);
 
-  Object tag(UUID user, Tag tag);
+  List<CategoryView> categories(UUID user);
+
+  CategoryView saveCategory(UUID user, UUID id, Category category);
+
+  List<TagView> tags(UUID user);
+
+  TagView saveTag(UUID user, Tag tag);
 
   void deleteTag(UUID user, UUID id);
 }

@@ -1,5 +1,6 @@
 package com.nummivio;
 
+import com.nummivio.infrastructure.RecurringScheduler;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.time.LocalDate;
@@ -99,15 +100,32 @@ class FeatureIntegrationTest {
         assertThat(exchange(other,HttpMethod.GET,"goals/"+id+"/contributions",null,Map.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
     }
 
+    @Test void goalPatchInheritsOmittedFieldsAndRejectsInvalidAmountsWithoutChanges() {
+        String token = account();
+        var goal = post(token, "goals", Map.of("name", "Trip", "targetAmount", 5000,
+                "targetDate", "2028-06-01", "icon", "trip"));
+        String path = "goals/" + goal.get("id");
+        var renamed = patch(token, path, Map.of("name", "  Summer  "));
+        assertThat(renamed.get("name")).isEqualTo("Summer");
+        assertThat(renamed.get("icon")).isEqualTo("trip");
+        assertThat(renamed.get("targetDate")).isEqualTo("2028-06-01");
+        assertThat(number(renamed, "targetAmount")).isEqualTo(5000);
+        status(token, HttpMethod.PATCH, path, Map.of("targetAmount", 2.5), HttpStatus.BAD_REQUEST);
+        status(token, HttpMethod.PATCH, path, Collections.singletonMap("targetAmount", null), HttpStatus.BAD_REQUEST);
+        assertThat(rows(token, "goals").getFirst()).isEqualTo(renamed);
+        var reset = patch(token, path, Collections.singletonMap("icon", null));
+        assertThat(reset.get("icon")).isEqualTo("🎯");
+    }
+
     @Autowired org.springframework.context.ApplicationContext context;
+    @Autowired RecurringScheduler scheduler;
     @Test void recurringSchedulerMaterializesOccurrenceOnce() {
         String token=account();
         String a=wallet(token,"Cash",10000), c=category(token,"Coffee","EXPENSE");
         String date=LocalDate.now(java.time.ZoneId.of("Asia/Ho_Chi_Minh")).toString();
         var rule=post(token,"recurring",Map.of("transaction",Map.of("type","EXPENSE","amount",200,"walletId",a,"categoryId",c,"date",date),"frequency","MONTHLY","nextDate",date,"active",true));
-        var scheduler=context.getBean("recurringScheduler");
-        org.springframework.test.util.ReflectionTestUtils.invokeMethod(scheduler,"tick");
-        org.springframework.test.util.ReflectionTestUtils.invokeMethod(scheduler,"tick");
+        scheduler.tick();
+        scheduler.tick();
         assertThat(number(summary(token,date,date),"expense")).isEqualTo(200);
         var list=exchange(token,HttpMethod.GET,"recurring",null,List.class).getBody();
         assertThat(list).hasSize(1);

@@ -1,6 +1,8 @@
 package com.nummivio.mcp;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nummivio.application.BudgetPlans;
+import com.nummivio.application.RecordNotFound;
 import com.nummivio.infrastructure.RateLimits;
 import com.nummivio.infrastructure.UserThrottleFilter;
 import io.modelcontextprotocol.common.McpTransportContext;
@@ -141,7 +143,7 @@ class McpTools {
         var path = parameter.getAnnotation(PathVariable.class);
         var query = parameter.getAnnotation(RequestParam.class);
         if (path == null && query == null) throw new IllegalStateException("Unsupported MCP parameter: " + parameter);
-        var key = argumentName(parameter);
+        var key = parameter.getName();
         fields.put(key, McpOperations.argumentType(parameter.getType(), key));
         if (path != null || query.required()) required.add(key);
       }
@@ -149,13 +151,6 @@ class McpTools {
     ReflectionUtils.makeAccessible(handler.getMethod());
     return new Bound(operation, handler,
         Map.of("type", "object", "properties", fields, "required", required, "additionalProperties", false));
-  }
-
-  private static String argumentName(Parameter parameter) {
-    var name = parameter.getName();
-    if (name.equals("c")) return "contributionId";
-    if (!name.equals("k")) return name;
-    return parameter.getDeclaringExecutable().getName().matches("budget|db") ? "budgetId" : "goalId";
   }
 
   private static Result invoke(Bound binding, Subject subject, Map<String, Object> arguments,
@@ -181,7 +176,7 @@ class McpTools {
           if (body == null || !validator.validate(body).isEmpty()) return error("BAD_REQUEST: Invalid input.");
           values[i] = body;
         } else {
-          var value = input.get(argumentName(parameter));
+          var value = input.get(parameter.getName());
           values[i] = value == null ? null : conversion.convert(value, parameter.getType());
         }
       }
@@ -204,6 +199,8 @@ class McpTools {
       case IllegalArgumentException ignored -> error("BAD_REQUEST: Invalid input.");
       case DateTimeException ignored -> error("BAD_REQUEST: Invalid date.");
       case org.springframework.core.convert.ConversionException ignored -> error("BAD_REQUEST: Invalid input.");
+      case RecordNotFound missing -> error("404: " + missing.getMessage());
+      case BudgetPlans.Conflict conflict -> error("409: " + conflict.getMessage());
       case EmptyResultDataAccessException ignored -> error("NOT_FOUND: Record not found.");
       case DataIntegrityViolationException ignored -> error("CONFLICT: Conflicting or invalid record.");
       case RateLimits.Exceeded limited -> error("TOO_MANY_REQUESTS: Retry after " + limited.retryAfter + " seconds.");

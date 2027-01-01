@@ -78,7 +78,7 @@ test("manual order stays within its date and new entries remain at the top of th
   assert.deepEqual(sortTx(ranked).map(t=>t.id),["next","b","a"]);
   assert.deepEqual(withEntry(ranked,{id:"new",date:day,sortOrder:null}).map(t=>t.id),["next","new","b","a"]);
 });
-const {dropPosition}=load("transactionOrder");
+const {dropPosition,slotShift}=load("transactionOrder");
 test("drop uses the actual row midpoint and only a changed gap in the source day",()=>{
   const date="2027-01-01";
   const first={id:"first",date,index:0},source={id:"source",date,index:1},last={id:"last",date,index:2};
@@ -87,6 +87,14 @@ test("drop uses the actual row midpoint and only a changed gap in the source day
   for(const [row,y] of [[first,-.1],[first,.5],[source,.5],[last,.49],[last,1.1],[{...last,date:"2026-12-31"},.8]]){
     assert.equal(dropPosition(source,row,y),undefined);
   }
+});
+test("the drop slot moves only rows between the source and the gap, by the lifted row's height",()=>{
+  const date="2027-01-01";
+  const rows=[0,1,2,3,4].map(index=>({id:String(index),date,index}));
+  rows.push({id:"other",date:"2026-12-31",index:2});
+  const source=rows[2],height=97;
+  assert.deepEqual(rows.map(row=>slotShift({slot:{source,gap:1,height},row})),[0,97,0,0,0,0]);
+  assert.deepEqual(rows.map(row=>slotShift({slot:{source,gap:5,height},row})),[0,0,0,-97,-97,0]);
 });
 const {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries}=load("reportLedger");
 const {reportChartColors}=load("reportChartColors");

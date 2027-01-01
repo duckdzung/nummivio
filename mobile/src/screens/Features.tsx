@@ -16,7 +16,7 @@ import {Pressable} from "../Pressable";
 import {AppText as Text} from "../Typography";
 import {fileText,shareFile} from "../files";
 import type { ApiClient } from "../api";
-import {useTheme,font,space,radius} from "../theme";
+import {useTheme,useThemePreference,font,space,radius} from "../theme";
 import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
@@ -504,12 +504,23 @@ export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onL
   return <RouteSwitcher routeKey={dest} depth={dest==="root"?0:dest==="csv"||dest==="backup"?2:1} background={theme.bg}>{renderRoute()}</RouteSwitcher>;
 }
 
+const themeChoices = [
+  {id:"system",title:"Theo hệ thống"},
+  {id:"light",title:"Sáng"},
+  {id:"dark",title:"Tối"},
+];
+
 function SettingsHome({api,refreshKey,open:G,close:onClose}:{api:ApiClient;refreshKey:number;open:(v:Dest)=>void;close?:()=>void}) {
+  const {preference,chooseTheme}=useThemePreference();
+  const [themeError,setThemeError]=useState("");
   const r=useData(async()=>{const [cats,rules]=await Promise.all([api.get<Cat[]>("/categories"),api.get<Rule[]>("/recurring")]);
     return {expenses:cats.filter(c=>!c.archived&&c.type==="EXPENSE").length,incomes:cats.filter(c=>!c.archived&&c.type==="INCOME").length,
       active:rules.filter(x=>x.active).length,total:rules.length}},[api,refreshKey],"settings-home");
   return <Screen title="Cài đặt" backLabel="Đóng" back={onClose}>
     <View><Line title="Tài khoản & bảo mật" icon="profile" go={()=>G("account")}/>
+    <SelectField label="Giao diện" labelMode="inline" appearance="row" icon="settings" choices={themeChoices}
+      value={preference} onChange={value=>setThemeError(chooseTheme(value)?"":"Không thể lưu giao diện. Vui lòng thử lại.")}/>
+    <Notice error={themeError}/>
     <Line title="Danh mục" icon="category" meta={r.data?r.data.expenses+" chi · "+r.data.incomes+" thu":undefined} go={()=>G("cats")}/>
     <Line title="Giao dịch định kỳ" icon="recurring" meta={r.data?.active?r.data.active+" đang chạy":undefined} go={()=>G("rules")}/>
     <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/><AppUpdateSetting api={api}/></View>

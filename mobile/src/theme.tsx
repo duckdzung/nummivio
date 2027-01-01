@@ -1,4 +1,6 @@
-import { useColorScheme } from "react-native";
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { Platform, useColorScheme } from "react-native";
+import { getItem, setItem } from "expo-secure-store";
 import palettes from "../assets/brand/palettes.json";
 
 const light = palettes.light;
@@ -43,6 +45,62 @@ export const contentWidth = 640;
 export const contentFrame = { flex: 1, width: "100%", maxWidth: contentWidth, alignSelf: "center" } as const;
 export const colors = fromPalette(light, false);
 const darkColors = fromPalette(dark, true);
+
+type ThemePreference = "system" | "light" | "dark";
+const themeKey = "nummivio.theme";
+const ThemeContext = createContext<{
+  palette: typeof colors;
+  preference: ThemePreference;
+  chooseTheme: (value: string) => boolean;
+} | null>(null);
+
+function isThemePreference(value: unknown): value is ThemePreference {
+  return value === "system" || value === "light" || value === "dark";
+}
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const system = useColorScheme();
+  const [preference, setPreference] = useState<ThemePreference>(() => {
+    try {
+      const stored = Platform.OS === "web" ? window.localStorage.getItem(themeKey) : getItem(themeKey);
+      if (isThemePreference(stored)) return stored;
+    } catch {
+      // Storage may be unavailable. Use the system appearance for this launch.
+    }
+    return "system";
+  });
+  const palette = (preference === "system" ? system : preference) === "dark" ? darkColors : colors;
+
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const root = document.documentElement.style;
+    root.colorScheme = palette.dark ? "dark" : "light";
+    root.setProperty("--paper", palette.bg);
+    root.setProperty("--ink", palette.ink);
+  }, [palette]);
+
+  function chooseTheme(value: string) {
+    if (!isThemePreference(value)) return false;
+    if (value === preference) return true;
+    try {
+      if (Platform.OS === "web") window.localStorage.setItem(themeKey, value);
+      else setItem(themeKey, value);
+    } catch {
+      return false;
+    }
+    setPreference(value);
+    return true;
+  }
+
+  return <ThemeContext.Provider value={{ palette, preference, chooseTheme }}>{children}</ThemeContext.Provider>;
+}
+
+export function useThemePreference() {
+  const theme = useContext(ThemeContext);
+  if (!theme) throw new Error("ThemeProvider is required");
+  return theme;
+}
+
 export function useTheme() {
-  return useColorScheme() === "dark" ? darkColors : colors;
+  return useThemePreference().palette;
 }

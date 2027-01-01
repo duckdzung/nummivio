@@ -394,7 +394,7 @@ export function LedgerScreen({books,onEdit,onMove,onRefresh,refreshing,onSetting
       renderScrollComponent={LedgerDragScroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink}/>}
       ListHeaderComponent={sectionHeader} renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>}
       renderItem={({item,section,index:rowIndex})=>{
-        const open=()=>{if(!reorder.dragging)onEdit({tx:item});};
+        const open=()=>{if(reorder.canOpen())onEdit({tx:item});};
         if(!canReorder||section.data.length<2)return <EntryRow entry={item} index={index} wallet={effective.wallet||undefined} open={open}/>;
         return <DraggableEntry item={item} index={index} rowIndex={rowIndex} open={open} enabled={reorderEnabled} reorder={reorder}/>;
       }} ListEmptyComponent={empty}/>

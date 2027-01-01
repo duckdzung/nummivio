@@ -21,6 +21,7 @@ function positionOf({dragged,receiver}:DraxDragWithReceiverEventData){
 export function useTransactionReorder(enabled:boolean,groups:Group[],onMove:(id:string,position:TransactionPosition)=>Promise<boolean>){
   const source=useRef<string|null>(null);
   const target=useRef<TransactionPosition|undefined>(undefined);
+  const ignorePressUntil=useRef(0);
   const [dragging,setDragging]=useState(false),[marker,setMarker]=useState<TransactionPosition>();
   const [cancelled,setCancelled]=useState<string|null>(null);
   const [busy,setBusy]=useState(false);
@@ -30,6 +31,8 @@ export function useTransactionReorder(enabled:boolean,groups:Group[],onMove:(id:
     setMarker(next);
   }
   function clear(){
+    // The release that ends a drag can also dispatch a row click.
+    if(source.current)ignorePressUntil.current=Date.now()+150;
     source.current=null;
     setDragging(false);
     show();
@@ -52,7 +55,8 @@ export function useTransactionReorder(enabled:boolean,groups:Group[],onMove:(id:
     return()=>back.remove();
   },[dragging]);
   return {
-    marker,dragging,cancelled,busy,
+    marker,cancelled,busy,
+    canOpen:()=>!source.current&&Date.now()>=ignorePressUntil.current,
     start:(id:string)=>{source.current=id;setDragging(true);},
     track:(event:DraxDragWithReceiverEventData)=>{
       if(source.current===event.dragged.id)show(positionOf(event));

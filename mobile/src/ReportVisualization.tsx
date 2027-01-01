@@ -5,7 +5,7 @@ import {Pressable} from "./Pressable";
 import {AppText as Text} from "./Typography";
 import { Icon, type IconName } from "./brand";
 import {useTheme,font,space,radius} from "./theme";
-import {budgetBalanceLabel,budgetGaugeFractions} from "./budgetIdentity";
+import {budgetBalanceLabel} from "./budgetIdentity";
 
 const currency = new Intl.NumberFormat("vi-VN");
 const percent = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
@@ -42,30 +42,30 @@ export type CategoryDatum = {id:string;label:string;amount:number;icon:IconName;
 
 /** Show independent category totals only. Parent and its children should not
  * share one breakdown; the caller supplies one hierarchy level at a time. */
-export function CategoryBars({items,total,flow="chi",totalLabel}:{items:CategoryDatum[];total:number;flow?:string;totalLabel?:string}){
+export function CategoryBars({items,total,flow="chi"}:{items:CategoryDatum[];total:number;flow?:string}){
  const c=useTheme(),{width,fontScale}=useWindowDimensions(),ranked=items.filter(x=>x.amount>0).sort((a,b)=>b.amount-a.amount),size=Math.min(width-80,160),r=41,circ=2*Math.PI*r;
  const colorFor=(id:string)=>{let hash=0;for(let i=0;i<id.length;i++)hash=(hash*31+id.charCodeAt(i))>>>0;return hash%c.chart.length;};
  let off=0;return <View style={{gap:space.xs}}>{total>0&&<View style={{alignItems:"center",paddingTop:4,paddingBottom:12}}>
- <Text style={{fontSize:font.small,color:c.muted}}>{totalLabel||"Tổng "+flow}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontSize:font.title,fontWeight:"600",letterSpacing:-.8,maxWidth:"100%",color:c.ink,fontVariant:["tabular-nums"]}}>{money(total)}</Text>
+ <Text style={{fontSize:font.small,color:c.muted}}>{"Tổng "+flow}</Text><Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontSize:font.title,fontWeight:"600",letterSpacing:-.8,maxWidth:"100%",color:c.ink,fontVariant:["tabular-nums"]}}>{money(total)}</Text>
  <Svg width={size} height={size} viewBox="0 0 100 100" style={{marginTop:12}}>{ranked.map(x=>{const len=Math.min(circ,x.amount/total*circ),dash=Math.max(0,len-(ranked.length>1?1:0)),start=off;off+=len;return <Circle key={x.id} cx="50" cy="50" r={r} stroke={c.chart[colorFor(x.id)]} strokeWidth={16} fill="none" strokeDasharray={[dash,circ-dash]} strokeDashoffset={-start} rotation={-90} originX={50} originY={50}/>})}</Svg></View>}
  {ranked.map(x=><Pressable accessibilityRole="button" accessibilityLabel={x.label+", "+money(x.amount)+", "+share(x.amount,total)} key={x.id} onPress={x.onPress} style={{flexDirection:"row",alignItems:"center",minHeight:54,gap:space.md,paddingVertical:8,borderBottomWidth:.5,borderColor:c.border}}><View style={{width:5,height:20,borderRadius:radius.full,backgroundColor:c.chart[colorFor(x.id)]}}/><Icon name={x.icon} size={20}/><Text style={{flex:1,fontSize:font.body,color:c.ink}}>{x.label}</Text><View style={{alignItems:"flex-end",maxWidth:"48%"}}><Text style={{fontSize:font.body,fontWeight:"600",color:c.ink,textAlign:"right",fontVariant:["tabular-nums"]}}>{money(x.amount)}</Text><Text style={{fontSize:font.small,color:c.muted}}>{share(x.amount,total)}</Text></View><Icon name="next" size={15}/></Pressable>)}</View>;
 }
-export function DayBars({values,labels,color,plannedValues=[]}:{values:number[];labels:string[];color:string;plannedValues?:number[]}){
+export function DayBars({values,labels,color}:{values:number[];labels:string[];color:string}){
  const c=useTheme(),max=Math.max(1,...values);
  // Labels are wider than a day's column, so they sit in their own row and may overlap empty neighbours.
  return <View style={{gap:space.xs}}>
-  <View style={{height:130,flexDirection:"row",alignItems:"flex-end",gap:space.xxs,borderBottomWidth:1,borderColor:c.border}}>{values.map((v,i)=>{const planned=Math.max(0,Math.min(v,plannedValues[i]||0)),actual=Math.max(0,v-planned);return <View key={i} style={{flex:1,minWidth:0,height:"100%",justifyContent:"flex-end",alignItems:"center"}}>{v>0&&<View style={{width:"88%",height:Math.max(2,v/max*125),backgroundColor:planned?c.warning:color,borderTopLeftRadius:3,borderTopRightRadius:3,overflow:"hidden"}}>{planned>0&&<View style={{position:"absolute",left:0,right:0,bottom:0,height:((actual>0?Math.max(2,actual/v*100):0)+"%") as `${number}%`,backgroundColor:color}}/>}</View>}</View>})}</View>
+  <View style={{height:130,flexDirection:"row",alignItems:"flex-end",gap:space.xxs,borderBottomWidth:1,borderColor:c.border}}>{values.map((v,i)=><View key={i} style={{flex:1,minWidth:0,height:"100%",justifyContent:"flex-end",alignItems:"center"}}>{v>0&&<View style={{width:"88%",height:Math.max(2,v/max*125),backgroundColor:color,borderTopLeftRadius:3,borderTopRightRadius:3}}/>}</View>)}</View>
   <View style={{flexDirection:"row",gap:space.xxs}}>{labels.map((label,i)=><View key={i} style={{flex:1,minWidth:0,alignItems:"center"}}><Text numberOfLines={1} style={{width:32,maxWidth:32,textAlign:"center",fontSize:font.small,color:c.muted}}>{label||" "}</Text></View>)}</View>
  </View>;
 }
 
 /** A half ring shows budget consumption, not a category distribution.
- * Numeric labels preserve meaning at zero, over limit and with planned entries. */
-export function BudgetGauge({spent,planned,limit}:{spent:number;planned:number;limit:number}) {
+ * Numeric labels preserve meaning at zero and over limit. */
+export function BudgetGauge({spent,limit}:{spent:number;limit:number}) {
   const c=useTheme(),{width,fontScale}=useWindowDimensions();
-  const remaining=limit-spent,over=remaining<0,forecast=planned>0,actual=Math.max(0,spent-planned);
-  const fractions=budgetGaugeFractions(spent,planned,limit),label=budgetBalanceLabel(remaining,planned,"overview");
-  // A 180° track; the two arcs share one denominator and never exceed the track.
+  const remaining=limit-spent,over=remaining<0;
+  const used=limit>0?Math.min(1,Math.max(0,spent)/limit):0,label=budgetBalanceLabel(remaining,"overview");
+  // A 180° track; the consumption arc never exceeds the track.
   const R=128,X=150,Y=144,point=(fraction:number)=>{
     const angle=Math.PI*(1+fraction);return [X+R*Math.cos(angle),Y+R*Math.sin(angle)];
   };
@@ -73,31 +73,25 @@ export function BudgetGauge({spent,planned,limit}:{spent:number;planned:number;l
     const [x1,y1]=point(start),[x2,y2]=point(end);
     return `M ${x1} ${y1} A ${R} ${R} 0 0 1 ${x2} ${y2}`;
   };
-  const actualColor=over?c.danger:c.positive,plannedColor=c.chart[1];
-  const stack=width/fontScale<(forecast?300:245),outside=width/fontScale<260;
-  const totals=[{name:"Đã chi",value:actual,color:actualColor},
-    ...(forecast?[{name:"Dự kiến",value:planned,color:plannedColor}]:[]),
-    {name:"Ngân sách",value:limit,color:undefined}];
+  const spentColor=over?c.danger:c.positive;
+  const stack=width/fontScale<245,outside=width/fontScale<260;
+  const totals=[{name:"Đã chi",value:spent},{name:"Ngân sách",value:limit}];
   const amount=<View style={{alignItems:"center",gap:space.xxs}}>
     <Text style={{fontSize:font.small,color:c.muted,textAlign:"center"}}>{label}</Text>
     <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{fontSize:font.total,letterSpacing:-1,fontWeight:"500",fontVariant:["tabular-nums"],color:over?c.danger:c.ink,width:"100%",textAlign:"center"}}>{money(Math.abs(remaining))}</Text>
   </View>;
-  return <View accessible accessibilityLabel={`${label} ${money(Math.abs(remaining))}. Đã chi ${money(actual)}${forecast?", dự kiến "+money(planned):""}. Ngân sách ${money(limit)}.`} style={{alignItems:"center",gap:space.sm,paddingTop:space.sm,paddingBottom:space.sm}}>
+  return <View accessible accessibilityLabel={`${label} ${money(Math.abs(remaining))}. Đã chi ${money(spent)}. Ngân sách ${money(limit)}.`} style={{alignItems:"center",gap:space.sm,paddingTop:space.sm,paddingBottom:space.sm}}>
     <View style={{width:"100%",maxWidth:300,aspectRatio:300/160,position:"relative"}}>
       <Svg width="100%" height="100%" viewBox="0 0 300 160" accessible={false} importantForAccessibility="no-hide-descendants">
         <Path d={arc(0,1)} fill="none" stroke={c.palette.soft} strokeWidth={18} strokeLinecap="round"/>
-        {fractions.actual>0&&<Path d={arc(0,fractions.actual)} fill="none" stroke={actualColor} strokeWidth={18} strokeLinecap="round"/>}
-        {fractions.forecast>0&&<Path d={arc(fractions.actual,fractions.actual+fractions.forecast)} fill="none" stroke={plannedColor} strokeWidth={18} strokeLinecap={fractions.actual===0?"round":"butt"}/>}
+        {used>0&&<Path d={arc(0,used)} fill="none" stroke={spentColor} strokeWidth={18} strokeLinecap="round"/>}
       </Svg>
       {!outside&&<View style={{position:"absolute",left:"13%",right:"13%",bottom:space.sm}}>{amount}</View>}
     </View>
     {outside&&<View style={{width:"100%"}}>{amount}</View>}
-    <View style={{width:"100%",maxWidth:forecast?390:320,flexDirection:stack?"column":"row",gap:space.md,justifyContent:"space-between"}}>
+    <View style={{width:"100%",maxWidth:320,flexDirection:stack?"column":"row",gap:space.md,justifyContent:"space-between"}}>
       {totals.map(x=><View key={x.name} style={{flex:stack?undefined:1,minWidth:0,alignItems:"center",gap:space.xxs}}>
-        <View style={{flexDirection:"row",alignItems:"center",gap:space.xs}}>
-          {forecast&&x.color&&<View style={{width:8,height:8,borderRadius:radius.full,backgroundColor:x.color}}/>}
-          <Text style={{fontSize:font.small,color:c.muted}}>{x.name}</Text>
-        </View>
+        <Text style={{fontSize:font.small,color:c.muted}}>{x.name}</Text>
         <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.65} style={{fontSize:font.body,fontWeight:"500",color:c.ink,fontVariant:["tabular-nums"],width:"100%",textAlign:"center"}}>{money(x.value)}</Text>
       </View>)}
     </View>

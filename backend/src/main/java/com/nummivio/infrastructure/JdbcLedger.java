@@ -200,7 +200,7 @@ public class JdbcLedger implements LedgerStore {
     var result =
         db.query(
             """
-            select type,amount,wallet_id,to_wallet_id,category_id,date
+            select type,amount,wallet_id,to_wallet_id,category_id
             from transactions where user_id=? and id=? for update
             """,
             (r, i) ->
@@ -209,8 +209,7 @@ public class JdbcLedger implements LedgerStore {
                     r.getLong(2),
                     r.getObject(3, UUID.class),
                     r.getObject(4, UUID.class),
-                    r.getObject(5, UUID.class),
-                    r.getObject(6, LocalDate.class)),
+                    r.getObject(5, UUID.class)),
             owner,
             id);
     if (result.isEmpty()) throw missing();
@@ -263,14 +262,6 @@ public class JdbcLedger implements LedgerStore {
       throw new ResponseStatusException(
           HttpStatus.BAD_REQUEST,
           "An archived wallet requires keeping the original amount, type and wallets");
-    if (archived.contains(true) && original != null && original.date() != null) {
-      var today = db.queryForObject(
-          "select (now() at time zone coalesce(timezone,'Asia/Ho_Chi_Minh'))::date from users where id=?",
-          LocalDate.class, owner);
-      if (original.date().isAfter(today) != entry.date().isAfter(today))
-        throw new ResponseStatusException(
-            HttpStatus.BAD_REQUEST, "Cannot change the posted/planned state of an archived wallet");
-    }
   }
 
   @Override

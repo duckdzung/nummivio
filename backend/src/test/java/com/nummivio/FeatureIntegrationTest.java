@@ -615,7 +615,7 @@ class FeatureIntegrationTest {
         assertThat(rows(me,"budget-plans?month="+jan.plusYears(3))).hasSize(1).allMatch(x->x.get("id").equals(id)&&number(x,"limit")==1000);
         post(me,"transactions",line(w,cat,200,feb.atDay(8).toString(),"Future"));
         var future=rows(me,"budget-plans?month="+feb).getFirst();
-        assertThat(number(future,"spent")).isEqualTo(200);assertThat(number(future,"planned")).isEqualTo(200);
+        assertThat(number(future,"spent")).isEqualTo(200);
         assertThat(number(future,"remaining")).isEqualTo(800);
         assertThat(number(rows(me,"budget-plans?month="+jan).getFirst(),"spent")).isZero();
         var febEdit=patch(me,"budget-plans/"+id+"/periods/"+feb,Map.of("apply","MONTH","limit",1500));

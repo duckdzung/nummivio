@@ -10,7 +10,7 @@ import type {ApiClient} from "./api";
 import {Icon,categoryIcon,walletIcon} from "./brand";
 import {Btn} from "./components";
 import {Words,Heading,Rule,ActionRow,IconButton,Popup,Confirm,restoreFocus} from "./LedgerUI";
-import {makeIndex,canRestore,kindNames,txAmount,dayDisplay,walletPath,isoLocal,type Tx,type Books} from "./ledger";
+import {makeIndex,canRestore,kindNames,txAmount,dayDisplay,walletPath,type Tx,type Books} from "./ledger";
 export function TransactionDetail({api,books,tx,onBack,onEdit,onDeleted}:{api:ApiClient;books:Books;tx:Tx;onBack:()=>void;onEdit:()=>void;onDeleted:()=>void}){
   const c=useTheme(),{fontScale}=useWindowDimensions(),i=makeIndex(books),category=tx.categoryId?i.cats.get(tx.categoryId):undefined,source=i.wallets.get(tx.walletId),target=tx.toWalletId?i.wallets.get(tx.toWalletId):undefined;
   const [menu,M]=useState<"delete"|null>(null),[busy,B]=useState(false),[error,E]=useState(""),lock=useRef(false),more=useRef<View>(null);
@@ -27,7 +27,7 @@ export function TransactionDetail({api,books,tx,onBack,onEdit,onDeleted}:{api:Ap
   return <View style={{flex:1,backgroundColor:c.bg}}>
     <View style={{paddingHorizontal:10,flexDirection:"row",alignItems:"center",gap:space.xs}}><IconButton name="back" label="Quay lại giao dịch" onPress={onBack} disabled={busy}/><Words header size={font.title} weight="600">{tx.type==="EXPENSE"?"Chi tiết khoản chi":tx.type==="INCOME"?"Chi tiết khoản thu":kindNames[tx.type]}</Words></View>
     <ScrollView contentContainerStyle={{paddingHorizontal:20,paddingTop:16,paddingBottom:22,gap:space.sm}}>
-      <View style={{alignItems:"center",gap:space.sm,paddingVertical:22}}><Text adjustsFontSizeToFit numberOfLines={1} minimumFontScale={.58} style={{fontSize:fontScale>1.3?font.total:font.amount,fontWeight:"600",fontVariant:["tabular-nums"],color:tx.type==="INCOME"?c.income:tx.type==="EXPENSE"?c.expense:tx.type==="TRANSFER"?c.transfer:c.ink,letterSpacing:-1.5,width:"100%",textAlign:"center"}}>{txAmount(tx)}</Text><Words muted size={font.small}>{dayDisplay(tx.date,true)}{tx.date>isoLocal()?" · Dự kiến":""}</Words></View>
+      <View style={{alignItems:"center",gap:space.sm,paddingVertical:22}}><Text adjustsFontSizeToFit numberOfLines={1} minimumFontScale={.58} style={{fontSize:fontScale>1.3?font.total:font.amount,fontWeight:"600",fontVariant:["tabular-nums"],color:tx.type==="INCOME"?c.income:tx.type==="EXPENSE"?c.expense:tx.type==="TRANSFER"?c.transfer:c.ink,letterSpacing:-1.5,width:"100%",textAlign:"center"}}>{txAmount(tx)}</Text><Words muted size={font.small}>{dayDisplay(tx.date,true)}</Words></View>
       {!!tx.note?.trim()&&row("Ghi chú",tx.note,"edit")}
       {!!category&&row("Danh mục",i.historyLabel(category.id),categoryIcon(category.name,category.type,category.icon))}
       {row(tx.type==="TRANSFER"?"Từ ví":"Ví",(tx.type==="TRANSFER"?"Từ: ":"")+(source?.name||i.walletName(tx.walletId))+(source?.archived?" · Đã lưu trữ":""),walletIcon(source?.type||"OTHER",source?.icon))}

@@ -26,7 +26,6 @@ public class BudgetPlans {
       long limit,
       List<UUID> categoryIds,
       BigDecimal spent,
-      BigDecimal planned,
       BigDecimal remaining,
       UUID categoryId) {}
 

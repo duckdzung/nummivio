@@ -295,8 +295,8 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDat
  const scopedYear=searching&&period.kind==="year"?period.value:undefined;
  const visibleCalendar=!searching&&mode==="calendar";
  const filtered=useMemo(()=>sortTx(books.transactions.filter(t=>matches(t,index,{month:scopedMonth,year:scopedYear,query:searching?query:undefined,...effective}))),[books.transactions,index,scopedMonth,scopedYear,searching,query,effective]);
- const summary=useMemo(()=>filtered.reduce((n,t)=>{if(t.date>today)return n;if(t.type==="INCOME")n.income+=t.amount;else if(t.type==="EXPENSE")n.expense+=t.amount;return n;},{income:0,expense:0}),[filtered]);
-  const {counts,daily,plannedDays}=useMemo(()=>{const counts=new Set<string>(),plannedDays=new Set<string>(),daily:Record<string,number>={};for(const t of filtered){counts.add(t.date);if(t.date>today)plannedDays.add(t.date);if(t.type==="EXPENSE")daily[t.date]=(daily[t.date]||0)+t.amount;}return {counts,daily,plannedDays};},[filtered,today]);
+ const summary=useMemo(()=>filtered.reduce((n,t)=>{if(t.type==="INCOME")n.income+=t.amount;else if(t.type==="EXPENSE")n.expense+=t.amount;return n;},{income:0,expense:0}),[filtered]);
+  const {counts,daily}=useMemo(()=>{const counts=new Set<string>(),daily:Record<string,number>={};for(const t of filtered){counts.add(t.date);if(t.type==="EXPENSE")daily[t.date]=(daily[t.date]||0)+t.amount;}return {counts,daily};},[filtered]);
  const grouped=useMemo(()=>groupDays(visibleCalendar?filtered.filter(t=>t.date===day):filtered,effective.wallet||undefined),[filtered,day,visibleCalendar,effective.wallet]);
  const filteredCount=Object.values(effective).filter(Boolean).length;
  const resultCount=visibleCalendar?grouped.reduce((n,g)=>n+g.data.length,0):filtered.length;
@@ -375,7 +375,7 @@ export function LedgerScreen({books,onEdit,onRefresh,refreshing,onSettings,onDat
    <Rule/>
    {filteredCount>0&&<Words size={font.small} muted>{resultCount} giao dịch</Words>}
    {clearedFilter&&<View style={{flexDirection:"row",alignItems:"center",gap:space.xs}}><Words size={font.small} muted style={{flex:1}}>Đã bỏ bộ lọc để hiện khoản vừa lưu.</Words><IconButton name="close" label="Ẩn thông báo" onPress={()=>CL(false)}/></View>}
-   {visibleCalendar&&<><Words muted size={font.small}>Chi theo ngày</Words><CalendarGrid month={month} selected={day} max={ledgerMax} dailyAmounts={daily} activeDays={counts} plannedDays={plannedDays} onSelect={D} onMonthChange={M} showHeader={false}/><Rule/>{day>today&&day.startsWith(month+"-")&&<Words muted size={font.small}>Giao dịch dự kiến</Words>}</>}
+   {visibleCalendar&&<><Words muted size={font.small}>Chi theo ngày</Words><CalendarGrid month={month} selected={day} max={ledgerMax} dailyAmounts={daily} activeDays={counts} onSelect={D} onMonthChange={M} showHeader={false}/></>}
  </View>;
  const noWallet=!hasActiveWallet;
  const clearFilters=filteredCount>0&&<View style={{alignItems:"center"}}><Btn secondary title="Bỏ bộ lọc" onPress={()=>setEffective(blankFilters)}/></View>;

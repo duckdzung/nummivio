@@ -21,7 +21,7 @@ import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
 import { IconPicker } from "../WalletEditor";
-import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, budgetSpendLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
+import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
 import { MoneyField } from "../MoneyInput";
 import { BudgetGauge, CategoryBars, DayBars } from "../ReportVisualization";
 import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow, restoreFocus } from "../LedgerUI";
@@ -39,7 +39,7 @@ type Profile = {id:string;displayName:string;email:string;timezone:string};
 type Entry = { type:string;amount:number;walletId:string;toWalletId?:string|null;categoryId?:string|null;date:string;note?:string|null;tagIds?:string[] };
 type Tx = Entry & {id:string;clientRequestId?:string|null};
 type EditTx = {id:string;type:string;amount:number;walletId:string;toWalletId?:string;categoryId?:string;date:string;note?:string;tagIds:string[]};
-type Budget = BudgetPeriodRef & {name?:string|null;icon?:string|null;limit:number;spent:number;planned?:number;remaining:number};
+type Budget = BudgetPeriodRef & {name?:string|null;icon?:string|null;limit:number;spent:number;remaining:number};
 type Goal = {id:string;name:string;targetAmount:number;targetDate:string;savedAmount:number;icon?:IconName};
 type Contribution = {id:string;date:string;amount:number};
 type Frequency = "WEEKLY"|"MONTHLY"|"YEARLY";
@@ -103,7 +103,7 @@ function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,g
     </View>
   </Pressable>
 }
-const budgetStatus=(b:Budget)=>budgetBalanceLabel(b.remaining,b.planned||0,"card",b.spent>=b.limit*.8)+(b.remaining===0?"":" "+money(Math.abs(b.remaining)));
+const budgetStatus=(b:Budget)=>budgetBalanceLabel(b.remaining,"card",b.spent>=b.limit*.8)+(b.remaining===0?"":" "+money(Math.abs(b.remaining)));
 const goalStatus=(g:Goal)=>g.savedAmount>=g.targetAmount?"Đã đạt mục tiêu":"Còn thiếu "+money(g.targetAmount-g.savedAmount);
 // categoryId is the old single-category response alias. Never use it for a shared budget.
 const budgetIds=(b:Budget):string[]=>b.categoryIds?.length?b.categoryIds:b.categoryId?[b.categoryId]:[];
@@ -127,17 +127,15 @@ function BudgetOverview({budgets,cats}:{budgets:Budget[];cats:Cat[]}) {
   let overlap=false;
   for(const b of budgets)for(const id of scopeIds(cats,budgetIds(b))){if(coverage.has(id))overlap=true;coverage.add(id)}
   const total=budgets.reduce((a,b)=>a+Number(b.limit),0),spent=budgets.reduce((a,b)=>a+Number(b.spent),0);
-  const planned=budgets.reduce((a,b)=>a+Number(b.planned||0),0);
-  const breaches=budgets.filter(b=>b.remaining<0&&!b.planned).length,exhausted=budgets.filter(b=>b.remaining===0&&!b.planned).length;
-  const forecastBreaches=budgets.filter(b=>b.remaining<0&&!!b.planned).length,forecastExhausted=budgets.filter(b=>b.remaining===0&&!!b.planned).length;
+  const breaches=budgets.filter(b=>b.remaining<0).length,exhausted=budgets.filter(b=>b.remaining===0).length;
   return <View style={{gap:space.xs}}>
     {overlap?<Pressable accessibilityRole="button" accessibilityLabel={budgets.length+" hạn mức, có khoản chi chung. Xem giải thích"} onPress={()=>I(true)}
       style={{minHeight:48,flexDirection:"row",alignItems:"center",gap:space.sm,flexWrap:"wrap"}}>
       <Text style={{fontSize:font.body,color:c.ink,fontWeight:"500",flexGrow:1}}>{budgets.length} hạn mức</Text>
       <Text style={{fontSize:font.small,color:c.muted,flexShrink:1}}>Có khoản chi chung</Text><Icon name="info" size={18} color={c.muted}/>
     </Pressable>:
-      <BudgetGauge spent={spent} planned={planned} limit={total}/>}
-    {!!(breaches||exhausted||forecastBreaches||forecastExhausted)&&<Text style={{fontSize:font.label,fontWeight:"500",color:breaches||forecastBreaches?c.danger:c.ink}}>{[breaches?breaches+" vượt hạn mức":"",exhausted?exhausted+" đã hết":"",forecastBreaches?forecastBreaches+" dự kiến vượt":"",forecastExhausted?forecastExhausted+" dự kiến hết":""].filter(Boolean).join(" · ")}</Text>}
+      <BudgetGauge spent={spent} limit={total}/>}
+    {!!(breaches||exhausted)&&<Text style={{fontSize:font.label,fontWeight:"500",color:breaches?c.danger:c.ink}}>{[breaches?breaches+" vượt hạn mức":"",exhausted?exhausted+" đã hết":""].filter(Boolean).join(" · ")}</Text>}
     {info&&<Popup title="Khoản chi chung" onClose={()=>I(false)}><Caption>Một khoản chi có thể thuộc nhiều hạn mức. Vì vậy, số tiền còn lại được tính riêng.</Caption><Action label="Đóng" go={()=>I(false)} tone="primary"/></Popup>}
   </View>;
 }
@@ -151,8 +149,8 @@ function BudgetList({budgets,cats,select}:{budgets:Budget[];cats:Cat[];select:(b
     ...bs.filter(b=>budgetIds(b)[0]===root),...bs.filter(b=>budgetIds(b)[0]!==root),
   ])];
   return <View>{rows.map(b=><PlanRow key={b.id} title={budgetTitle(cats,b)} compactBudget
-    numbers={(b.planned?budgetSpendLabel(b.planned)+" ":"")+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit)}
-    numbersLabel={budgetSpendLabel(b.planned||0)+" "+money(b.spent)+" trên hạn mức "+money(b.limit)}
+    numbers={"Đã chi "+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit)}
+    numbersLabel={"Đã chi "+money(b.spent)+" trên hạn mức "+money(b.limit)}
     status={budgetStatus(b)} icon={budgetGlyph(cats,b)} pctValue={b.spent} max={b.limit} danger={b.remaining<0}
     warning={b.remaining>=0&&b.spent>=b.limit*.8} go={()=>select(b)}/>)}</View>;
 }
@@ -227,11 +225,11 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,editT
       ()=>void a.run(()=>api.del("/goals/"+g.id),()=>deleted("Đã xóa mục tiêu.")));};
   return <Screen title={b?budgetTitle(cats,b):"Chi tiết mục tiêu"} back={()=>{if(!a.busy)back()}} working={a.busy} refresh={refresh} refreshing={b?entries.loading&&!!entries.data:hist.loading&&!!hist.data} footer={<View style={{flexDirection:"row",gap:space.sm}}><Pressable accessibilityRole="button" accessibilityLabel={b?"Xóa hạn mức":"Xóa mục tiêu"} onPress={remove} disabled={a.busy} style={{width:48,minHeight:48,borderRadius:radius.control,borderColor:c.controlBorder,borderWidth:1,justifyContent:"center",alignItems:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Action label={b?"Sửa hạn mức":"Ghi khoản góp"} icon={b?"edit":"plus"} tone="primary" disabled={a.busy} go={b?edit:contribute}/></View>{g&&<IconButton name="edit" label="Sửa mục tiêu" onPress={edit}/>}</View>}>
     {b?<><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:space.sm}}><View style={{flexDirection:"row",alignItems:"center",gap:space.sm,flexShrink:1}}><Icon name={budgetGlyph(cats,b)} size={22}/><Label>{prettyMonth(b.month)}</Label></View><Pressable accessibilityRole="button" accessibilityLabel={"Xem "+budgetIds(b).length+" danh mục"} disabled={a.busy} accessibilityState={{disabled:a.busy}} onPress={()=>SO(true)} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:44,opacity:a.busy||pressed?.65:1})}><Text style={{fontSize:font.small,color:c.muted}}>{budgetIds(b).length+" danh mục"}</Text><Icon name="next" size={14} color={c.muted}/></Pressable></View>
-      <BudgetGauge spent={b.spent} planned={b.planned||0} limit={b.limit}/>
+      <BudgetGauge spent={b.spent} limit={b.limit}/>
       <View><Heading>Giao dịch</Heading>
         <Notice error={entries.error} retry={entries.reload} art={entries.firstError}/>
         {!entries.data&&entries.loading&&<Pending art/>}
-        {entries.data&&<ReportTransactionRows tx={entries.data.tx} cats={cats} wallets={entries.data.wallets} showPlanned edit={a.busy?undefined:editTransaction}/>}
+        {entries.data&&<ReportTransactionRows tx={entries.data.tx} cats={cats} wallets={entries.data.wallets} edit={a.busy?undefined:editTransaction}/>}
       </View></>:<View style={{gap:space.xs}}><Label>{g?"Đến "+prettyDay(g.targetDate):""}</Label><Heading>{g?.name}</Heading></View>}
     {g&&<><View style={{gap:space.sm,paddingTop:7,paddingBottom:5}}>
       <View style={{gap:space.xs}}>
@@ -425,7 +423,6 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
   const sum=(type:NormalType)=>eligible.filter(t=>t.type===type).reduce((n,t)=>n+t.amount,0);
   const income=sum("INCOME"),expense=sum("EXPENSE"),flowTotal=kind==="INCOME"?income:expense,flow=kind==="INCOME"?"thu":"chi";
   const selected=eligible.filter(t=>t.type===kind),map=new Map<string|null,number>();for(const x of selected){const id=x.categoryId??null;map.set(id,(map.get(id)||0)+x.amount)}
-  const today=iso(),plannedTotal=selected.filter(t=>t.date>today).reduce((n,t)=>n+t.amount,0),actualTotal=flowTotal-plannedTotal;
   const exact:Break[]=[...map].map(([categoryId,amount])=>({categoryId,amount})),roots=rootSummary(exact,cats);
   const walletName=wallets.find(w=>w.id===walletScope)?.name;
   const index=categoryIndex(cats);
@@ -456,18 +453,16 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
       </>}
     </Screen>;
   }
-  const days=new Map<string,number>(),plannedDays=new Map<string,number>();for(const x of selected){days.set(x.date,(days.get(x.date)||0)+x.amount);if(x.date>today)plannedDays.set(x.date,(plannedDays.get(x.date)||0)+x.amount)}
+  const days=new Map<string,number>();for(const x of selected)days.set(x.date,(days.get(x.date)||0)+x.amount);
   const byWallet=new Map<string,number>();for(const x of selected)byWallet.set(x.walletId,(byWallet.get(x.walletId)||0)+x.amount);
   const dates=scope.kind==="month"?Array.from({length:Number(to.slice(8,10))},(_,i)=>scope.month+"-"+String(i+1).padStart(2,"0")):Array.from({length:12},(_,i)=>scope.month.slice(0,4)+"-"+String(i+1).padStart(2,"0"));
   const dailyValues=dates.map(d=>scope.kind==="month"?days.get(d)||0:[...days].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0));
-  const dailyPlanned=dates.map(d=>scope.kind==="month"?plannedDays.get(d)||0:[...plannedDays].filter(([k])=>k.startsWith(d)).reduce((n,[,a])=>n+a,0));
   const dailyLabels=dates.map((d,i)=>scope.kind==="year"?String(i+1):[0,7,14,21,28].includes(i)?String(i+1):"");
   const groupLabel=group==="category"?"danh mục":group==="wallet"?"ví":"ngày";
   return <Screen title="Báo cáo" end={<IconButton name="filter" label="Lọc báo cáo theo ví" active={!!walletScope} onPress={()=>P("wallet")}/>} controls={<><Segment options={types} value={kind} onChange={v=>K(v as NormalType)}/><PeriodChoice scope={scope} onChange={S} onOpenChange={PO}/></>} refresh={r.reload} refreshing={r.loading&&!!r.data}>
     <Notice error={r.error} retry={onRefresh||r.reload} art={r.firstError}/>{r.loading&&!r.data&&<Pending art/>}
     {r.data&&<><View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",justifyContent:"space-between",gap:space.sm}}>{income||expense?<View accessible accessibilityLabel={"Thu trừ chi"+(walletName?", "+walletName:"")+", "+fmtSigned(income-expense)} style={{flexGrow:1,flexShrink:1,gap:space.xxs}}><Words muted size={font.small}>{"Thu − chi"+(walletName?" · "+walletName:"")}</Words><Text style={{fontSize:font.body,fontWeight:"600",fontVariant:["tabular-nums"],color:income<expense?theme.danger:theme.ink}}>{fmtSigned(income-expense)}</Text></View>:walletName?<Words muted size={font.small} style={{flex:1}}>{walletName}</Words>:<View/>}<SelectField label="Phân tích theo" appearance="plain" mode="menu" choices={[{id:"category",title:"Danh mục"},{id:"wallet",title:"Ví"},{id:"day",title:"Ngày"}]} triggerText={"Theo "+groupLabel} value={group} onChange={id=>G(id as typeof group)}/></View>
-    {plannedTotal>0&&<View accessibilityLabel={`Đã ${flow} ${money(actualTotal)}. Dự kiến ${money(plannedTotal)}.`} style={{flexDirection:"row",flexWrap:"wrap",alignItems:"center",gap:space.xs,paddingTop:space.xs}}><Words size={font.small} weight="600" style={{color:kind==="EXPENSE"?theme.expense:theme.income}}>{"Đã "+flow+" "+money(actualTotal)}</Words><Words size={font.small} muted>·</Words><Words size={font.small} weight="600" style={{color:theme.warning}}>Dự kiến {money(plannedTotal)}</Words></View>}
-    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={roots.map(v=>({id:v.categoryId||"none",label:reportName(v.categoryId),amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} totalLabel={plannedTotal?"Tổng "+flow+" gồm dự kiến":undefined} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} plannedValues={dailyPlanned} labels={dailyLabels}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)+(date>today?" · Dự kiến":"")} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
+    {flowTotal===0?<Empty art="reports-empty" title={"Chưa có khoản "+flow}/>:group==="category"?<CategoryBars flow={flow} total={flowTotal} items={roots.map(v=>({id:v.categoryId||"none",label:reportName(v.categoryId),amount:v.amount,icon:catGlyph(cats,v.categoryId),onPress:()=>intoCat(v.categoryId)}))}/>:group==="wallet"?<CategoryBars flow={flow} total={flowTotal} items={[...byWallet].map(([id,amount])=>({id,label:getWallet(wallets,id),amount,icon:walletIcon(wallets.find(w=>w.id===id)?.type||"OTHER",wallets.find(w=>w.id===id)?.icon),onPress:()=>push({page:"transactions",filter:{mode:"wallet",id,title:getWallet(wallets,id)}})}))}/>:<><View style={{alignItems:"center"}}><Big>{money(flowTotal)}</Big></View><DayBars color={kind==="EXPENSE"?theme.expense:theme.income} values={dailyValues} labels={dailyLabels}/>{[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,amount])=><Line key={date} title={prettyDay(date)} amount={money(amount)} go={()=>push({page:"transactions",filter:{mode:"day",date,title:prettyDay(date)}})}/>)}</>}
     </>}
     {picker==="wallet"&&<SelectionSheet title="Chọn ví" choices={[{id:"",title:"Tất cả ví",icon:"wallet"},...wallets.map(w=>({id:w.id,title:w.name,icon:walletIcon(w.type,w.icon)}))]} value={walletScope} onChange={WS} onClose={()=>P(null)}/>}
 
@@ -478,11 +473,11 @@ export function ReportsScreen({api,refreshKey=0,active=true,onEditTransaction,on
 
 /** Shared ledger rows for report/budget transaction lists, not a second
  * presentation of the same transaction fields. */
-function ReportTransactionRows({tx,cats,wallets,wallet,showPlanned=false,edit}:{
-  tx:Tx[];cats:Cat[];wallets:Wallet[];wallet?:string;showPlanned?:boolean;edit?:((x:Tx,wallet?:string)=>void)
+function ReportTransactionRows({tx,cats,wallets,wallet,edit}:{
+  tx:Tx[];cats:Cat[];wallets:Wallet[];wallet?:string;edit?:((x:Tx,wallet?:string)=>void)
 }){
  const index=makeIndex({wallets:wallets as Books["wallets"],categories:cats,transactions:tx});
- return tx.length?<>{groupDays(sortTx(tx),wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} showPlanned={showPlanned} open={x=>edit?.(x,wallet)}/>)}</>:<Empty title="Không có giao dịch trong kỳ"/>;
+ return tx.length?<>{groupDays(sortTx(tx),wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} open={x=>edit?.(x,wallet)}/>)}</>:<Empty title="Không có giao dịch trong kỳ"/>;
 }
 
 type Dest = "root"|"account"|"cats"|"rules"|"data"|"csv"|"backup";

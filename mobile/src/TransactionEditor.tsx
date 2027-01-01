@@ -78,7 +78,7 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
     :normal&&(!chosen||chosen.type!==kind||(!index.leaf(chosen)&&!(old?.categoryId===chosen.id&&old?.type===kind)))?["category",chosen&&index.parents.has(chosen.id)?"Chọn một mục con trong "+chosen.name+".":"Chọn danh mục để lưu."]
     :kind==="TRANSFER"&&(!target||target===source||!historyLock&&!active.some(w=>w.id===target))?["target","Chọn ví nhận để lưu."]
     :!validDate(date)?["date","Chọn ngày hợp lệ."]
-    :historyLock&&old&&(old.date<=clockDate)!==(date<=clockDate)?["history","Không đổi trạng thái dự kiến của ví lưu trữ."]:["",""];
+    :["",""];
   const ready=!missing,reason=attempted||digits||calc.pending?missing:"";
   const dirty=kind!==initial.kind||digits!==initial.digits||neg!==initial.neg||source!==initial.source||target!==initial.target||date!==initial.date||note!==initial.note||category!==initial.category;
   // An unfinished sum has no amount yet; keeping its last operand would look like one.
@@ -121,7 +121,7 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
   const canAddChild=groupId&&index.cats.has(groupId)&&!index.cats.get(groupId)?.archived;
   const categoryLabel=chosen?index.historyLabel(chosen.id):"Chọn danh mục";
   const adjusted=index.wallets.get(source);
-  const adjustedText=adjusted?"Hiện có "+money(adjusted.balance)+(ready&&date<=clockDate?" → "+money(balanceAfterAdjustment(adjusted,amount,date,old,clockDate)):""):"";
+  const adjustedText=adjusted?"Hiện có "+money(adjusted.balance)+(ready?" → "+money(balanceAfterAdjustment(adjusted,amount,old)):""):"";
   const badge=(name:Parameters<typeof Icon>[0]["name"],selected=false)=><View style={{width:36,height:36,borderRadius:radius.full,backgroundColor:selected?c.highlight:c.surface,alignItems:"center",justifyContent:"center"}}><Icon name={name} size={20}/></View>;
   function fieldWallet(side:"source"|"target",label:string){
     const w=index.wallets.get(side==="source"?source:target),caption=w?.name||"Chọn ví";
@@ -149,7 +149,6 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
       {kind==="TRANSFER"?<>{fieldWallet("source","Từ ví")}{fieldWallet("target","Đến ví")}</>:fieldWallet("source","Ví")}
       {kind==="ADJUSTMENT"&&!historyLock&&adjusted&&<Text accessibilityLabel={adjustedText.replace(" → ",", sau điều chỉnh ")} style={{fontSize:font.label,color:c.muted,marginLeft:48,fontVariant:["tabular-nums"]}}>{adjustedText}</Text>}
       <CalendarField entry labelMode="value" label="Ngày" value={date} onOpen={()=>{doneNote();KP(false);}} onChange={A} stepDays/>
-      {date>clockDate&&<Words muted size={font.small} style={{textAlign:"center"}}>Giao dịch dự kiến · Chưa tính vào số dư hiện tại</Words>}
       {kind==="TRANSFER"&&<Words muted size={font.small} style={{textAlign:"center"}}>Không tính vào thu/chi.</Words>}
     </ScrollView>
     <View style={{paddingHorizontal:20,paddingTop:6,paddingBottom:8}}>{saveAction}</View>

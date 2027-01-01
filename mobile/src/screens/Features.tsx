@@ -501,7 +501,7 @@ export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onL
        <Line title="Sao lưu và khôi phục" meta="Lưu hoặc thay thế toàn bộ sổ bằng tệp JSON" icon="backup" go={()=>G("backup")}/></View>
      <Caption>Các tệp có thể chứa số dư và ghi chú riêng tư. Chỉ chia sẻ với nơi bạn tin cậy.</Caption>
   </Screen>;
-  return <SettingsHome api={api} refreshKey={refreshKey} open={G} close={onClose}/>;
+  return <SettingsHome open={G} close={onClose}/>;
 };
   return <RouteSwitcher routeKey={dest} depth={dest==="root"?0:dest==="csv"||dest==="backup"?2:1} background={theme.bg}>{renderRoute()}</RouteSwitcher>;
 }
@@ -523,17 +523,16 @@ function ThemeSettings({back}:{back:()=>void}) {
   </Screen>;
 }
 
-function SettingsHome({api,refreshKey,open:G,close:onClose}:{api:ApiClient;refreshKey:number;open:(v:Dest)=>void;close?:()=>void}) {
-  const r=useData(async()=>{const [cats,rules]=await Promise.all([api.get<Cat[]>("/categories"),api.get<Rule[]>("/recurring")]);
-    return {expenses:cats.filter(c=>!c.archived&&c.type==="EXPENSE").length,incomes:cats.filter(c=>!c.archived&&c.type==="INCOME").length,
-      active:rules.filter(x=>x.active).length,total:rules.length}},[api,refreshKey],"settings-home");
+function SettingsHome({open:G,close:onClose}:{open:(v:Dest)=>void;close?:()=>void}) {
   return <Screen title="Cài đặt" backLabel="Đóng" back={onClose}>
-    <View><Line title="Tài khoản & bảo mật" icon="profile" go={()=>G("account")}/>
-    <Line title="Giao diện" icon="appearance" go={()=>G("theme")}/>
-    <Line title="Danh mục" icon="category" meta={r.data?r.data.expenses+" chi · "+r.data.incomes+" thu":undefined} go={()=>G("cats")}/>
-    <Line title="Giao dịch định kỳ" icon="recurring" meta={r.data?.active?r.data.active+" đang chạy":undefined} go={()=>G("rules")}/>
-    <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/>
-    {supportsAppUpdate&&<Line title="Cập nhật ứng dụng" icon="download" go={()=>G("update")}/>}</View>
+    <View>
+      <Line title="Tài khoản & bảo mật" icon="profile" go={()=>G("account")}/>
+      <Line title="Danh mục" icon="category" go={()=>G("cats")}/>
+      <Line title="Giao dịch định kỳ" icon="recurring" go={()=>G("rules")}/>
+      <Line title="Giao diện" icon="appearance" go={()=>G("theme")}/>
+      <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/>
+      {supportsAppUpdate&&<Line title="Cập nhật ứng dụng" icon="download" go={()=>G("update")}/>}
+    </View>
   </Screen>;
 }
 function AccountSettings({api,back,changed,feedback,refreshKey,logout,active,onSignedOutFeedback}:CatalogProps&{logout?:()=>void;onSignedOutFeedback?:(message:string)=>void}) {

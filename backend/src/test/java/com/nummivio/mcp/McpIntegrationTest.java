@@ -8,6 +8,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nummivio.infrastructure.TokenCleanup;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 import java.io.IOException;
 import java.net.CookieManager;
@@ -19,11 +20,14 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterAll;
@@ -36,6 +40,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -64,6 +69,7 @@ class McpIntegrationTest {
   @LocalServerPort int port;
   @Autowired ObjectMapper json;
   @Autowired JdbcTemplate db;
+  @Autowired TokenCleanup cleanup;
   private final HttpClient http = HttpClient.newHttpClient();
 
   @TestConfiguration(proxyBeanMethods = false)
@@ -103,9 +109,13 @@ class McpIntegrationTest {
     assertThat(challenge.statusCode()).isEqualTo(401);
     assertThat(challenge.headers().firstValue("WWW-Authenticate"))
         .hasValueSatisfying(header -> assertThat(header).contains(ORIGIN + McpSecurity.METADATA));
-    assertThat(get(http, McpSecurity.METADATA).path("resource").asText()).isEqualTo(RESOURCE);
-    assertThat(get(http, "/.well-known/oauth-authorization-server")
-        .path("client_id_metadata_document_supported").asBoolean()).isTrue();
+    var resource = get(http, McpSecurity.METADATA);
+    assertThat(resource.path("resource").asText()).isEqualTo(RESOURCE);
+    assertThat(resource.path("scopes_supported").toString()).doesNotContain(McpClients.OFFLINE_ACCESS);
+    var metadata = get(http, "/.well-known/oauth-authorization-server");
+    assertThat(metadata.path("client_id_metadata_document_supported").asBoolean()).isTrue();
+    assertThat(metadata.path("scopes_supported").toString()).contains(McpClients.OFFLINE_ACCESS);
+    assertThat(metadata.path("grant_types_supported").toString()).contains("\"refresh_token\"");
 
     var alice = "alice@example.com";
     var bob = "bob@example.com";
@@ -115,6 +125,7 @@ class McpIntegrationTest {
     assertThat(send(http, form("/oauth2/token", replayed.exchange())).statusCode()).isEqualTo(400);
     assertThat(send(http, request("/mcp").header("Authorization", "Bearer " + replayed.token()).GET())
         .statusCode()).isEqualTo(401);
+    assertRefreshError(refresh(replayed), "invalid_grant");
     var writer = authorize(alice, true);
     var reader = authorize(bob, false);
     assertThat(send(http, request("/api/v1/me").header("Authorization", "Bearer " + writer.token()).GET())
@@ -190,26 +201,176 @@ class McpIntegrationTest {
     assertThat(send(http, request("/mcp").header("Authorization", "Bearer " + writer.token()).GET())
         .statusCode()).isEqualTo(401);
     assertThat(contents(call(reader.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(bob);
-    db.update("update users set token_version=token_version+1 where email=?", bob);
-    assertThat(send(http, request("/mcp").header("Authorization", "Bearer " + reader.token()).GET())
-        .statusCode()).isEqualTo(401);
   }
 
   @Test
   void connectsChatGptWhenItsMetadataIsUnavailable() throws Exception {
     var email = "chatgpt-fixture@example.com";
     register(email);
-    var grant = authorize(email, false, CHATGPT_CLIENT, CHATGPT_CALLBACK, "ChatGPT");
-    assertThat(contents(call(grant.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
+    var cached = McpClients.publicClient("cached-chatgpt", CHATGPT_CLIENT, "ChatGPT")
+        .redirectUri(CHATGPT_CALLBACK)
+        .authorizationGrantTypes(types -> types.remove(AuthorizationGrantType.REFRESH_TOKEN))
+        .scopes(scopes -> scopes.remove(McpClients.OFFLINE_ACCESS))
+        .build();
+    new JdbcRegisteredClientRepository(db).save(cached);
+    var grant = authorize(email, false, CHATGPT_CLIENT, CHATGPT_CALLBACK, "ChatGPT", true);
+    assertThat(scopeSet(grant.tokens())).containsExactlyInAnyOrder(McpClients.READ, McpClients.OFFLINE_ACCESS);
+    assertRefreshError(refresh(grant, Map.of("scope", McpClients.WRITE)), "invalid_scope");
+    var renewed = tokens(send(http, refresh(grant, Map.of("scope", grant.tokens().path("scope").asText()))));
+    assertThat(contents(call(access(renewed), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
   }
 
-  private record Grant(String token, HttpClient browser, Map<String, String> exchange) {}
+  @Test
+  void renewsAfterAccessExpiresAndKeepsOnlyTheGrantedPermissions() throws Exception {
+    var email = "renew@example.com";
+    register(email);
+    var grant = authorize(email, true);
+    var id = authorizationId(grant);
+    db.update("""
+        update oauth2_authorization set access_token_issued_at=now()-interval '2 hours',
+            access_token_expires_at=now()-interval '1 hour',
+            refresh_token_issued_at=now()-interval '25 days',
+            refresh_token_expires_at=now()+interval '5 days' where id=?
+        """, id);
+    assertMcpUnauthorized(grant.token());
+    cleanup.purgeExpired();
+    assertThat(send(grant.browser(), request("/mcp/connections").GET()).body()).contains("E2E client");
+    assertRefreshError(refresh(grant, Map.of("resource", RESOURCE + "/wrong")), "invalid_target");
+    assertRefreshError(refresh(grant, Map.of("client_id", CHATGPT_CLIENT)), "invalid_grant");
+    assertRefreshError(refresh(grant, Map.of("scope", "ungranted")), "invalid_scope");
+    assertRefreshError(refresh(grant, Map.of("refresh_token", grant.token())), "invalid_grant");
+    assertRefreshError(form("/oauth2/token", Map.of("grant_type", "refresh_token",
+        "refresh_token", refreshValue(grant.tokens()))), "invalid_request");
+    assertRefreshError(form("/oauth2/token", encode(refreshFields(grant.tokens(), CLIENT))
+        + "&client_id=" + CLIENT), "invalid_request");
+    assertRefreshError(form("/oauth2/token", encode(refreshFields(grant.tokens(), CLIENT))
+        + "&refresh_token=" + refreshValue(grant.tokens())), "invalid_request");
+    assertThat(db.queryForObject("select count(*) from mcp_used_refresh_tokens where authorization_id=?",
+        Integer.class, id)).isZero();
+
+    var narrowed = tokens(send(http, refresh(grant, Map.of("scope", McpClients.READ, "resource", RESOURCE))));
+    assertThat(access(narrowed)).isNotEqualTo(grant.token());
+    assertThat(refreshValue(narrowed)).isNotEqualTo(refreshValue(grant.tokens()));
+    assertThat(scopeSet(narrowed)).containsExactly(McpClients.READ);
+    assertThirtyDayExpiry(refreshValue(narrowed));
+    assertThat(contents(call(access(narrowed), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
+    assertThat(call(access(narrowed), "create_wallet", Map.of("body",
+        Map.of("name", "Blocked", "type", "CASH", "openingBalance", 0))).path("isError").asBoolean()).isTrue();
+    var full = tokens(send(http, form("/oauth2/token", refreshFields(narrowed, CLIENT))));
+    assertThat(scopeSet(full)).containsExactlyInAnyOrder(McpClients.READ, McpClients.WRITE);
+    assertMcpUnauthorized(access(narrowed));
+    assertThat(contents(call(access(full), "create_wallet", Map.of("body",
+        Map.of("name", "Allowed", "type", "CASH", "openingBalance", 0)))).path("id").asText()).isNotBlank();
+
+    assertRefreshError(refresh(grant, Map.of("client_id", CHATGPT_CLIENT)), "invalid_grant");
+    assertThat(contents(call(access(full), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
+    assertRefreshError(refresh(grant), "invalid_grant");
+    assertMcpUnauthorized(access(full));
+    assertRefreshError(form("/oauth2/token", refreshFields(full, CLIENT)), "invalid_grant");
+    assertGrantRemoved(id);
+  }
+
+  @Test
+  void revokesTheGrantWhenTwoRequestsUseTheSameRefreshToken() throws Exception {
+    var email = "concurrent-refresh@example.com";
+    register(email);
+    var grant = authorize(email, false);
+    var separateGrant = authorize(email, false);
+    var id = authorizationId(grant);
+    var first = http.sendAsync(refresh(grant).build(), HttpResponse.BodyHandlers.ofString());
+    var second = http.sendAsync(refresh(grant).build(), HttpResponse.BodyHandlers.ofString());
+    var responses = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+    assertThat(responses).extracting(HttpResponse::statusCode).containsExactlyInAnyOrder(200, 400);
+    var issued = tokens(responses.stream().filter(response -> response.statusCode() == 200).findFirst().orElseThrow());
+    var rejected = responses.stream().filter(response -> response.statusCode() == 400).findFirst().orElseThrow();
+    assertThat(json.readTree(rejected.body()).path("error").asText()).isEqualTo("invalid_grant");
+    assertMcpUnauthorized(access(issued));
+    assertRefreshError(form("/oauth2/token", refreshFields(issued, CLIENT)), "invalid_grant");
+    assertGrantRemoved(id);
+    assertThat(contents(call(separateGrant.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
+  }
+
+  @Test
+  void keepsRenewableConnectionsRevocableAndPurgesExpiredGrants() throws Exception {
+    var email = "disconnect@example.com";
+    register(email);
+    var grant = authorize(email, false);
+    var initial = tokens(send(http, refresh(grant)));
+    var id = authorizationId(grant);
+    db.update("""
+        update oauth2_authorization set access_token_issued_at=now()-interval '2 hours',
+          access_token_expires_at=now()-interval '1 hour' where id=?
+        """, id);
+    var page = send(grant.browser(), request("/mcp/connections").GET());
+    assertThat(page.body()).contains("E2E client");
+    assertThat(send(grant.browser(), form("/mcp/connections", Map.of("client", hidden(page.body(), "client"),
+        "_csrf", hidden(page.body(), "_csrf")))).statusCode()).isEqualTo(302);
+    assertRefreshError(form("/oauth2/token", refreshFields(initial, CLIENT)), "invalid_grant");
+    assertGrantRemoved(id);
+
+    var expired = authorize(email, false);
+    var expiredId = authorizationId(expired);
+    db.update("""
+        update oauth2_authorization set access_token_issued_at=now()-interval '32 days',
+          access_token_expires_at=now()-interval '32 days'+interval '1 hour',
+          refresh_token_issued_at=now()-interval '32 days',
+          refresh_token_expires_at=now()-interval '2 days' where id=?
+        """, expiredId);
+    assertRefreshError(refresh(expired), "invalid_grant");
+    assertThat(send(expired.browser(), request("/mcp/connections").GET()).body()).doesNotContain("E2E client");
+    cleanup.purgeExpired();
+    assertGrantRemoved(expiredId);
+  }
+
+  @Test
+  void allowsOldAccessTokensUntilExpiry() throws Exception {
+    var email = "old-oauth@example.com";
+    register(email);
+    var grant = authorize(email, false);
+    var id = authorizationId(grant);
+    db.update("""
+        update oauth2_authorization set refresh_token_value=null, refresh_token_issued_at=null,
+          refresh_token_expires_at=null, refresh_token_metadata=null where id=?
+        """, id);
+    cleanup.purgeExpired();
+    assertThat(contents(call(grant.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(email);
+    assertThat(send(grant.browser(), request("/mcp/connections").GET()).body()).contains("E2E client");
+    db.update("""
+        update oauth2_authorization set access_token_issued_at=now()-interval '2 hours',
+          access_token_expires_at=now()-interval '1 hour' where id=?
+        """, id);
+    cleanup.purgeExpired();
+    assertGrantRemoved(id);
+    assertMcpUnauthorized(grant.token());
+  }
+
+  @Test
+  void cannotRefreshAfterAccountVersionChangesOrTheAccountIsDeleted() throws Exception {
+    var resetEmail = "reset-mcp@example.com";
+    register(resetEmail);
+    var resetGrant = authorize(resetEmail, false);
+    db.update("update users set token_version=token_version+1 where email=?", resetEmail);
+    assertMcpUnauthorized(resetGrant.token());
+    assertRefreshError(refresh(resetGrant), "invalid_grant");
+
+    var deletedEmail = "deleted-mcp@example.com";
+    var session = register(deletedEmail);
+    var deletedGrant = authorize(deletedEmail, false);
+    assertThat(send(http, request("/api/v1/me").header("Authorization", "Bearer " + session).DELETE())
+        .statusCode()).isEqualTo(204);
+    assertMcpUnauthorized(deletedGrant.token());
+    assertRefreshError(refresh(deletedGrant), "invalid_grant");
+  }
+
+  private record Grant(JsonNode tokens, HttpClient browser, Map<String, String> exchange) {
+    String token() { return access(tokens); }
+  }
 
   private Grant authorize(String email, boolean write) throws Exception {
-    return authorize(email, write, CLIENT, CALLBACK, "E2E client");
+    return authorize(email, write, CLIENT, CALLBACK, "E2E client", false);
   }
 
-  private Grant authorize(String email, boolean write, String client, String callback, String clientName)
+  private Grant authorize(String email, boolean write, String client, String callback, String clientName, boolean offline)
       throws Exception {
     var browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
     var pkce = Base64.getUrlEncoder().withoutPadding().encodeToString(
@@ -217,6 +378,7 @@ class McpIntegrationTest {
     var state = UUID.randomUUID().toString();
     var params = new LinkedHashMap<>(Map.of("response_type", "code", "client_id", client,
         "redirect_uri", callback, "state", state, "code_challenge", pkce, "code_challenge_method", "S256"));
+    if (offline) params.put("scope", McpClients.OFFLINE_ACCESS);
     params.put("resource", RESOURCE + "/wrong");
     assertThat(send(browser, request("/oauth2/authorize?" + encode(params)).GET()).statusCode()).isEqualTo(400);
     params.put("resource", RESOURCE);
@@ -237,6 +399,7 @@ class McpIntegrationTest {
         + "&redirect_uri=https%3A%2F%2Fexample.invalid%2Fcallback").GET());
     assertThat(approval.statusCode()).as(approval.body()).isEqualTo(200);
     assertThat(approval.body()).contains(clientName, "Cho phép chỉnh sửa");
+    assertThat(approval.body().contains("name=\"scope\" value=\"" + McpClients.OFFLINE_ACCESS + "\"")).isEqualTo(offline);
     var callbackUri = URI.create(callback);
     assertThat(approval.headers().firstValue("Content-Security-Policy"))
         .hasValueSatisfying(policy -> assertThat(policy)
@@ -249,7 +412,8 @@ class McpIntegrationTest {
     form.put("scope", McpClients.READ);
     assertThat(send(browser, form("/oauth2/authorize", form)).statusCode()).isEqualTo(403);
     form.put("_csrf", hidden(approval.body(), "_csrf"));
-    var consentBody = encode(form) + (write ? "&scope=" + McpClients.WRITE : "");
+    var consentBody = encode(form) + (write ? "&scope=" + McpClients.WRITE : "")
+        + (offline ? "&scope=" + McpClients.OFFLINE_ACCESS : "");
     var approved = send(browser, form("/oauth2/authorize", consentBody));
     assertThat(location(approved)).startsWith(callback + "?");
     var stale = send(browser, form("/oauth2/authorize", consentBody).header("Accept", "text/html"));
@@ -265,12 +429,77 @@ class McpIntegrationTest {
         "code", redirect.get("code"), "code_verifier", VERIFIER + "wrong", "resource", RESOURCE));
     assertThat(send(http, form("/oauth2/token", token)).statusCode()).isEqualTo(400);
     token.put("code_verifier", VERIFIER);
-    var exchange = send(http, form("/oauth2/token", token));
-    assertThat(exchange.statusCode()).as(exchange.body()).isEqualTo(200);
-    var issued = json.readTree(exchange.body());
-    assertThat(issued.path("access_token").asText()).isNotEmpty();
-    assertThat(issued.path("scope").asText().contains(McpClients.WRITE)).isEqualTo(write);
-    return new Grant(issued.path("access_token").asText(), browser, Map.copyOf(token));
+    var issued = tokens(send(http, form("/oauth2/token", token)));
+    assertThat(scopeSet(issued).contains(McpClients.WRITE)).isEqualTo(write);
+    assertThat(scopeSet(issued).contains(McpClients.OFFLINE_ACCESS)).isEqualTo(offline);
+    assertThirtyDayExpiry(refreshValue(issued));
+    return new Grant(issued, browser, Map.copyOf(token));
+  }
+
+  private JsonNode tokens(HttpResponse<String> response) throws IOException {
+    assertThat(response.statusCode()).isEqualTo(200);
+    var tokens = json.readTree(response.body());
+    assertThat(access(tokens).length()).isPositive();
+    assertThat(refreshValue(tokens).length()).isPositive();
+    assertThat(tokens.path("token_type").asText()).isEqualToIgnoringCase("Bearer");
+    assertThat(tokens.path("expires_in").asInt()).isBetween(3598, 3600);
+    assertThat(response.headers().firstValue("Cache-Control")).hasValueSatisfying(value -> assertThat(value).contains("no-store"));
+    return tokens;
+  }
+
+  private static String access(JsonNode tokens) {
+    return tokens.path("access_token").asText();
+  }
+
+  private static String refreshValue(JsonNode tokens) {
+    return tokens.path("refresh_token").asText();
+  }
+
+  private static Set<String> scopeSet(JsonNode tokens) {
+    return Set.of(tokens.path("scope").asText().split(" "));
+  }
+
+  private static Map<String, String> refreshFields(JsonNode tokens, String client) {
+    return Map.of("grant_type", "refresh_token", "client_id", client, "refresh_token", refreshValue(tokens));
+  }
+
+  private HttpRequest.Builder refresh(Grant grant, Map<String, String> additional) {
+    var fields = new LinkedHashMap<>(refreshFields(grant.tokens(), grant.exchange().get("client_id")));
+    fields.putAll(additional);
+    return form("/oauth2/token", fields);
+  }
+
+  private HttpRequest.Builder refresh(Grant grant) {
+    return refresh(grant, Map.of());
+  }
+
+  private void assertRefreshError(HttpRequest.Builder request, String error) throws Exception {
+    var response = send(http, request);
+    assertThat(response.statusCode()).isEqualTo(400);
+    assertThat(json.readTree(response.body()).path("error").asText()).isEqualTo(error);
+  }
+
+  private void assertMcpUnauthorized(String access) throws Exception {
+    assertThat(send(http, request("/mcp").header("Authorization", "Bearer " + access).GET())
+        .statusCode()).isEqualTo(401);
+  }
+
+  private void assertThirtyDayExpiry(String refresh) {
+    assertThat(db.queryForObject("""
+        select extract(epoch from refresh_token_expires_at - refresh_token_issued_at)::bigint
+        from oauth2_authorization where refresh_token_value=?
+        """, Long.class, refresh)).isEqualTo(Duration.ofDays(30).toSeconds());
+  }
+
+  private String authorizationId(Grant grant) {
+    return db.queryForObject("select id from oauth2_authorization where authorization_code_value=?",
+        String.class, grant.exchange().get("code"));
+  }
+
+  private void assertGrantRemoved(String id) {
+    assertThat(db.queryForObject("select count(*) from oauth2_authorization where id=?", Integer.class, id)).isZero();
+    assertThat(db.queryForObject("select count(*) from mcp_used_refresh_tokens where authorization_id=?",
+        Integer.class, id)).isZero();
   }
 
   private String register(String email) throws Exception {
@@ -310,7 +539,7 @@ class McpIntegrationTest {
   private HttpRequest.Builder request(String location) {
     var uri = URI.create(location);
     return HttpRequest.newBuilder(URI.create(ORIGIN + ":" + port + uri.getRawPath()
-        + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery())));
+        + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery()))).timeout(Duration.ofSeconds(10));
   }
 
   private HttpRequest.Builder form(String path, Map<String, String> fields) {

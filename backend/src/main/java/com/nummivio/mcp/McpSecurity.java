@@ -12,7 +12,10 @@ import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,8 +26,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.AuthenticationProvider;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
@@ -32,16 +35,20 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.crypto.keygen.Base64StringKeyGenerator;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsent;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2RefreshTokenAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.JdbcRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2AccessTokenGenerator;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AuthorizationCodeRequestAuthenticationConverter;
 import org.springframework.security.oauth2.server.resource.introspection.BadOpaqueTokenException;
@@ -121,15 +128,18 @@ class McpSecurity {
               if (!raw.matches("[A-Za-z0-9_-]{32,160}"))
                 throw new BadOpaqueTokenException("Invalid MCP access token");
               var authorization = authorizations.findByToken(raw, OAuth2TokenType.ACCESS_TOKEN);
-              if (authorization == null || authorization.getAccessToken() == null
-                  || !authorization.getAccessToken().isActive()
-                  || !List.of(site.resource()).equals(authorization.getAccessToken().getClaims().get("aud"))
-                  || !current(db, authorization.getPrincipalName()))
-                throw new BadOpaqueTokenException("Invalid MCP access token");
-              var owner = authorization.getPrincipalName().substring(0, 36);
-              return new OAuth2IntrospectionAuthenticatedPrincipal(owner,
-                  Map.of("sub", owner, "scope", authorization.getAuthorizedScopes()),
-                  authorization.getAuthorizedScopes().stream()
+               if (authorization == null || authorization.getAccessToken() == null
+                   || !authorization.getAccessToken().isActive()
+                   || (authorization.getRefreshToken() != null && authorization.getRefreshToken().isInvalidated())
+                   || !List.of(site.resource()).equals(authorization.getAccessToken().getClaims().get("aud"))
+                   || !current(db, authorization.getPrincipalName()))
+                 throw new BadOpaqueTokenException("Invalid MCP access token");
+               var owner = authorization.getPrincipalName().substring(0, 36);
+               var scopes = new HashSet<>(authorization.getAccessToken().getToken().getScopes());
+               scopes.remove(McpClients.OFFLINE_ACCESS);
+               return new OAuth2IntrospectionAuthenticatedPrincipal(owner,
+                   Map.of("sub", owner, "scope", scopes),
+                   scopes.stream()
                       .<GrantedAuthority>map(scope -> new SimpleGrantedAuthority("SCOPE_" + scope)).toList());
             })))
         .addFilterBefore(new OncePerRequestFilter() {
@@ -154,9 +164,17 @@ class McpSecurity {
       JdbcTemplate db, TransactionTemplate transactions) throws Exception {
     var server = new OAuth2AuthorizationServerConfigurer();
     var settings = AuthorizationServerSettings.builder().issuer(site.origin()).build();
-    var generator = new OAuth2AccessTokenGenerator();
-    generator.setAccessTokenCustomizer(context -> context.getClaims()
+    var accessTokens = new OAuth2AccessTokenGenerator();
+    accessTokens.setAccessTokenCustomizer(context -> context.getClaims()
         .audience(new ArrayList<>(List.of(site.resource()))));
+    var refreshKeys = new Base64StringKeyGenerator(Base64.getUrlEncoder().withoutPadding(), 32);
+    // Spring's default generator skips public clients even after a verified PKCE exchange.
+    var generator = new DelegatingOAuth2TokenGenerator(accessTokens, context -> {
+      if (!OAuth2TokenType.REFRESH_TOKEN.equals(context.getTokenType())) return null;
+      var now = Instant.now();
+      return new OAuth2RefreshToken(refreshKeys.generateKey(), now,
+          now.plus(context.getRegisteredClient().getTokenSettings().getRefreshTokenTimeToLive()));
+    });
     var converter = new OAuth2AuthorizationCodeRequestAuthenticationConverter();
     var cache = new HttpSessionRequestCache();
     cache.setRequestMatcher(request -> "GET".equals(request.getMethod()) && AUTHORIZE.equals(request.getServletPath()));
@@ -202,21 +220,27 @@ class McpSecurity {
             .authorizationServerMetadataEndpoint(metadata -> metadata.authorizationServerMetadataCustomizer(builder ->
                 builder.claim("client_id_metadata_document_supported", true)
                     .claim("authorization_response_iss_parameter_supported", true)
-                    .claim("scopes_supported", List.of(McpClients.READ, McpClients.WRITE))
-                    .claim("grant_types_supported", List.of("authorization_code"))
+                     .claim("scopes_supported", List.of(McpClients.READ, McpClients.WRITE, McpClients.OFFLINE_ACCESS))
+                     .claim("grant_types_supported", List.of("authorization_code", "refresh_token"))
                     .claim("token_endpoint_auth_methods_supported", List.of("none"))
                     .claims(claims -> Set.of("jwks_uri", "revocation_endpoint", "revocation_endpoint_auth_methods_supported",
                         "introspection_endpoint", "introspection_endpoint_auth_methods_supported",
-                        "tls_client_certificate_bound_access_tokens", "dpop_signing_alg_values_supported")
-                        .forEach(claims::remove))))
+                         "tls_client_certificate_bound_access_tokens", "dpop_signing_alg_values_supported")
+                         .forEach(claims::remove))))
+            .tokenEndpoint(endpoint -> endpoint.authenticationProviders(providers ->
+                providers.replaceAll(provider -> provider instanceof OAuth2RefreshTokenAuthenticationProvider refresh
+                    ? new McpRefreshTokens(refresh, db, transactions, clients, authorizations) : provider)))
             .authorizationEndpoint(endpoint -> endpoint.consentPage(site.origin() + CONSENT)
                 .authorizationRequestConverter(request -> {
-                  var authorization = (OAuth2AuthorizationCodeRequestAuthenticationToken) converter.convert(request);
-                  if (authorization == null || !authorization.getScopes().isEmpty()) return authorization;
-                  return new OAuth2AuthorizationCodeRequestAuthenticationToken(authorization.getAuthorizationUri(),
-                      authorization.getClientId(), (Authentication) authorization.getPrincipal(),
-                      authorization.getRedirectUri(), authorization.getState(),
-                      Set.of(McpClients.READ, McpClients.WRITE), authorization.getAdditionalParameters());
+                   var authorization = (OAuth2AuthorizationCodeRequestAuthenticationToken) converter.convert(request);
+                   if (authorization == null) return null;
+                   var scopes = new HashSet<>(authorization.getScopes());
+                   if (!scopes.isEmpty() && !scopes.equals(Set.of(McpClients.OFFLINE_ACCESS))) return authorization;
+                   scopes.addAll(Set.of(McpClients.READ, McpClients.WRITE));
+                   return new OAuth2AuthorizationCodeRequestAuthenticationToken(authorization.getAuthorizationUri(),
+                       authorization.getClientId(), (Authentication) authorization.getPrincipal(),
+                       authorization.getRedirectUri(), authorization.getState(), scopes,
+                       authorization.getAdditionalParameters());
                 })
                 .authorizationResponseHandler((request, response, authentication) -> {
                   var result = (OAuth2AuthorizationCodeRequestAuthenticationToken) authentication;
@@ -318,14 +342,15 @@ class McpSecurity {
         response.sendError(403);
         return;
       }
-      // Serialize exchanges of the same code (and submissions of the same consent).
-      var key = token ? request.getParameter("code")
+      // Refresh locks its own grant inside McpRefreshTokens.
+      boolean codeExchange = token && "authorization_code".equals(request.getParameter("grant_type"));
+      var key = codeExchange ? request.getParameter("code")
           : consent && request.getParameter("response_type") == null ? request.getParameter("state") : null;
       if (key == null || key.length() > 500) {
         chain.doFilter(request, response);
         return;
       }
-      var column = token ? "authorization_code_value" : "state";
+      var column = codeExchange ? "authorization_code_value" : "state";
       try {
         transactions.executeWithoutResult(status -> {
           db.queryForList("select id from oauth2_authorization where " + column + "=? for update", String.class, key);

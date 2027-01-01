@@ -15,9 +15,12 @@ data. Each connection is scoped to that account.
 Choose read access to list and inspect your expenses. Grant write access only
 if you want the client to create, edit or delete records. You can revoke a
 client in [MCP connections](https://nummivio-api.eastasia.cloudapp.azure.com/mcp/connections).
-Access expires after one hour. The client must reauthorize after expiry; public
-clients do not receive refresh tokens. A password reset or account deletion also
-invalidates access.
+Access tokens expire after one hour. A client that supports OAuth refresh can
+renew access without opening the browser. Its refresh token is replaced after each
+successful refresh and expires after 30 days without renewal. Reusing a replaced
+refresh token revokes that connection. Disconnecting, resetting your password or
+deleting your account invalidates both tokens. Connections made before refresh
+support was added must authorize once more to receive a refresh token.
 
 ## Tools
 
@@ -40,6 +43,12 @@ forward the OAuth and MCP routes shown in `infra/production/Caddyfile`.
 The authorization server accepts CIMD only from trusted HTTPS publishers.
 ChatGPT's stable registration uses its documented callback and public PKCE token
 exchange (`none`) without fetching the metadata at connection time.
+The authorization server advertises `refresh_token` and `offline_access`.
+Public PKCE clients receive a refresh token even if they omit `offline_access`.
+Refresh uses a form POST to `/oauth2/token` with `grant_type=refresh_token`,
+`client_id` and `refresh_token`. If supplied, `resource` must be the same MCP
+URL; `scope` can only select from the scopes originally granted. `offline_access`
+does not confer access to any MCP tool.
 Override `app.mcp.client-hosts` with the required publisher and callback hosts
 when connecting a different client.
 

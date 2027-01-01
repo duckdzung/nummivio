@@ -23,6 +23,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
+import org.springframework.security.oauth2.server.authorization.OAuth2Authorization;
 import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.OAuth2TokenType;
 import org.springframework.security.web.csrf.CsrfToken;
@@ -113,18 +114,19 @@ class McpBrowser implements ErrorViewResolver {
         </label>
         """.formatted(McpClients.WRITE) : "";
     var fields = csrf(csrf) + hidden("client_id", clientId) + hidden("state", state);
+    var offline = scopes.contains(McpClients.OFFLINE_ACCESS) ? hidden("scope", McpClients.OFFLINE_ACCESS) : "";
     return ResponseEntity.ok().header("Content-Security-Policy", policy).body(page(
         "Kết nối với " + name + "?", McpPage.CONSENT_ART, """
         %s
         <form id="connect" method="post" action="/oauth2/authorize">
-          %s<div class="permissions">%s%s</div>
+          %s%s<div class="permissions">%s%s</div>
         </form>
-        <p class="note">Quyền truy cập có hiệu lực trong 1 giờ. Bạn có thể ngắt kết nối bất cứ lúc nào.</p>
+        <p class="note">Ứng dụng có thể tự gia hạn quyền truy cập. Kết nối hết hạn sau 30 ngày kể từ lần gia hạn gần nhất. Bạn có thể ngắt kết nối bất cứ lúc nào.</p>
         <div class="actions">
           <form method="post" action="/oauth2/authorize">%s<button class="secondary">Từ chối</button></form>
           <button form="connect">Kết nối</button>
         </div>
-        """.formatted(publisher, fields, read, write, fields)));
+        """.formatted(publisher, fields, offline, read, write, fields)));
   }
 
   @GetMapping(path = CONNECTIONS, produces = MediaType.TEXT_HTML_VALUE)
@@ -133,9 +135,14 @@ class McpBrowser implements ErrorViewResolver {
     var rows = db.queryForList("""
         select distinct c.id, c.client_name
         from oauth2_authorization a join oauth2_registered_client c on a.registered_client_id=c.id
-        where a.principal_name=? and a.access_token_expires_at > now()
+        where a.principal_name=?
+          and a.refresh_token_metadata::jsonb ->> ? is distinct from 'true'
+          and (a.refresh_token_expires_at > now()
+               or (a.access_token_expires_at > now()
+                   and a.access_token_metadata::jsonb ->> ? is distinct from 'true'))
         order by c.client_name
-        """, user.getName());
+        """, user.getName(), OAuth2Authorization.Token.INVALIDATED_METADATA_NAME,
+        OAuth2Authorization.Token.INVALIDATED_METADATA_NAME);
     var body = new StringBuilder(rows.isEmpty()
         ? "<p>Chưa có ứng dụng nào kết nối. Hãy bắt đầu từ ứng dụng bạn muốn dùng với Nummivio.</p>"
         : "<p>Ngắt kết nối để thu hồi quyền truy cập của ứng dụng ngay lập tức.</p>");

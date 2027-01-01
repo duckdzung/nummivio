@@ -11,7 +11,7 @@ import {WalletEditor} from "./src/WalletEditor";
 import {Auth,LedgerScreen,WalletsScreen} from "./src/screens/Core";
 import {BudgetScreen,ReportsScreen,SettingsScreen} from "./src/screens/Features";
 import {AppLock} from "./src/AppLock";
-import {useTheme,contentFrame,font,space,radius} from "./src/theme";
+import {ThemeProvider,useTheme,contentFrame,font,space,radius} from "./src/theme";
 import {Icon,BrandLoading,StateArt,type IconName} from "./src/brand";
 import {Words,useHorizontalSwipe,SwipeIsolationProvider} from "./src/LedgerUI";
 import {Btn} from "./src/components";
@@ -146,6 +146,9 @@ function SessionView({api,session,drafts,onSessionError,onSignedOutFeedback}:{ap
   return Platform.OS==="web"?body:<AppLock id={session.user.id} settings={settings} logout={logout}>{body}</AppLock>;
 }
 export default function App(){
+  return <ThemeProvider><AppContent/></ThemeProvider>;
+}
+function AppContent(){
   const c=useTheme(),desktop=useDesktop(),[api]=useState(()=>new ApiClient()),[drafts]=useState(()=>new DraftVault()),[session,S]=useState<Session|null>(null),[boot,B]=useState(true),[sessionError,SE]=useState(""),[sessionSuccess,SS]=useState("");
   useEffect(()=>{api.onAuth=(value,reason)=>{
       S(value);

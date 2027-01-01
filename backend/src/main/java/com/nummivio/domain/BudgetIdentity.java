@@ -10,7 +10,9 @@ public record BudgetIdentity(String name, String icon) {
   private static String normalize(String value, int max) {
     if (value == null) return null;
     String normalized = value.strip();
-    if (normalized.isBlank() || normalized.length() > max || normalized.codePoints().anyMatch(Character::isISOControl))
+    if (normalized.isBlank()
+        || normalized.length() > max
+        || normalized.codePoints().anyMatch(Character::isISOControl))
       throw new IllegalArgumentException("Invalid budget name or icon");
     return normalized;
   }

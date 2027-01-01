@@ -1,11 +1,19 @@
 package com.nummivio.delivery;
 
+import com.nummivio.application.BudgetPlans;
+import com.nummivio.application.RecordNotFound;
 import com.nummivio.infrastructure.PasswordWork;
 import com.nummivio.infrastructure.RateLimits;
 import java.util.Map;
-import org.springframework.dao.*;
-import org.springframework.http.*;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.InitBinder;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestControllerAdvice
@@ -15,6 +23,7 @@ public class Errors {
     binder.setAutoGrowCollectionLimit(64);
     binder.setAutoGrowNestedPaths(false);
   }
+
   static ResponseEntity<?> error(HttpStatusCode s, String msg) {
     return ResponseEntity.status(s)
         .body(Map.of("code", HttpStatus.valueOf(s.value()).name(), "message", msg));
@@ -36,7 +45,7 @@ public class Errors {
     return error(HttpStatus.BAD_REQUEST, "Invalid input");
   }
 
-  @ExceptionHandler(DataIntegrityViolationException.class)
+  @ExceptionHandler({DataIntegrityViolationException.class, BudgetPlans.Conflict.class})
   ResponseEntity<?> constraint() {
     return error(HttpStatus.CONFLICT, "Conflicting or invalid record");
   }
@@ -48,13 +57,19 @@ public class Errors {
 
   @ExceptionHandler(PasswordWork.Busy.class)
   ResponseEntity<?> busy() {
-    return retry(HttpStatus.SERVICE_UNAVAILABLE, 5, "Máy chủ đang bận. Vui lòng thử lại sau ít giây.");
+    return retry(
+        HttpStatus.SERVICE_UNAVAILABLE, 5, "Máy chủ đang bận. Vui lòng thử lại sau ít giây.");
   }
 
   private static ResponseEntity<?> retry(HttpStatus status, long seconds, String message) {
     return ResponseEntity.status(status)
         .header(HttpHeaders.RETRY_AFTER, Long.toString(seconds))
         .body(Map.of("code", status.name(), "message", message));
+  }
+
+  @ExceptionHandler(RecordNotFound.class)
+  ResponseEntity<?> notFound(RecordNotFound ex) {
+    return error(HttpStatus.NOT_FOUND, ex.getMessage());
   }
 
   @ExceptionHandler(EmptyResultDataAccessException.class)

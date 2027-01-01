@@ -3,15 +3,25 @@ package com.nummivio.infrastructure;
 import com.nummivio.application.Accounts;
 import com.nummivio.application.StarterCategories;
 import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.time.*;
-import java.util.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.Base64;
 import java.util.HexFormat;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
-import org.springframework.security.oauth2.jwt.*;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -58,11 +68,18 @@ public class JdbcAccounts implements Accounts {
     return issue(id);
   }
 
-  private void seedCategories(UUID owner, String type, List<StarterCategories.Item> items, UUID parent) {
+  private void seedCategories(
+      UUID owner, String type, List<StarterCategories.Item> items, UUID parent) {
     for (var item : items) {
       UUID id = UUID.randomUUID();
-      db.update("insert into categories(id,user_id,type,name,icon,parent_id) values(?,?,?,?,?,?)",
-          id, owner, type, item.name(), item.icon(), parent);
+      db.update(
+          "insert into categories(id,user_id,type,name,icon,parent_id) values(?,?,?,?,?,?)",
+          id,
+          owner,
+          type,
+          item.name(),
+          item.icon(),
+          parent);
       seedCategories(owner, type, item.children(), id);
     }
   }
@@ -82,8 +99,8 @@ public class JdbcAccounts implements Accounts {
     if (password.getBytes(StandardCharsets.UTF_8).length > 72
         || !passwords.matches(password, hash)
         || rows.isEmpty()) throw denied();
-    return new VerifiedAccount((UUID) rows.getFirst().get("id"),
-        (Integer) rows.getFirst().get("token_version"));
+    return new VerifiedAccount(
+        (UUID) rows.getFirst().get("id"), (Integer) rows.getFirst().get("token_version"));
   }
 
   static ResponseStatusException denied() {

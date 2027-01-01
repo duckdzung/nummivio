@@ -13,11 +13,10 @@ import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
-import org.springframework.context.ApplicationContext;
+import com.nummivio.infrastructure.RecurringScheduler;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.*;
-import org.springframework.test.util.ReflectionTestUtils;
 
 /** Runs with production limits on. X-Real-IP stands in for the proxy, giving each case its own address. */
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -29,7 +28,7 @@ class AbuseLimitsIntegrationTest {
   static int addresses;
   @LocalServerPort int port;
   @Autowired JdbcTemplate db;
-  @Autowired ApplicationContext context;
+  @Autowired RecurringScheduler scheduler;
   final HttpClient http = HttpClient.newHttpClient();
   final ObjectMapper json = new ObjectMapper();
 
@@ -214,8 +213,7 @@ class AbuseLimitsIntegrationTest {
           + " select ?,?::jsonb,'WEEKLY',?::date,true,1 from generate_series(1,?)",
           owner.id, template, first ? "2000-01-01" : "2026-01-01", first ? 200 : 1);
     }
-    Class<?> scheduler = Class.forName("com.nummivio.features.RecurringScheduler");
-    ReflectionTestUtils.invokeMethod(context.getBean(scheduler), "tick");
+    scheduler.tick();
     assertThat(db.queryForObject("select count(*) from transactions where user_id=?", Integer.class, quiet.id))
         .isEqualTo(1);
   }

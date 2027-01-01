@@ -1,11 +1,15 @@
 package com.nummivio.infrastructure;
 
 import com.nummivio.application.Catalog;
-import com.nummivio.domain.Entry;
 import com.nummivio.domain.CategoryTree;
-import java.util.*;
+import com.nummivio.domain.Entry;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -22,122 +26,185 @@ public class JdbcCatalog implements Catalog {
     this.quotas = quotas;
   }
 
-  static final String W =
-      "select w.id,w.name,w.type,w.icon,w.archived,w.opening_balance as"
-          + " \"openingBalance\",w.opening_balance+coalesce((select sum(case when"
-          + " t.to_wallet_id=w.id then t.amount when t.type in ('TRANSFER','EXPENSE') then"
-          + " -t.amount else t.amount end) from transactions t where t.user_id=w.user_id and"
-          + " (t.wallet_id=w.id or t.to_wallet_id=w.id) and t.date<=(now() AT TIME ZONE coalesce((select timezone from users where id=w.user_id),'Asia/Ho_Chi_Minh'))::date),0) as balance from wallets w where"
-          + " w.user_id=?";
-  static final String C =
-      "select id,name,type,icon,parent_id as \"parentId\",archived from categories where user_id=?";
+  private static final String WALLETS =
+      """
+      select w.id,w.name,w.type,w.icon,w.archived,w.opening_balance,
+             w.opening_balance + coalesce((
+               select sum(case when t.to_wallet_id=w.id then t.amount
+                               when t.type in ('TRANSFER','EXPENSE') then -t.amount
+                               else t.amount end)
+               from transactions t where t.user_id=w.user_id and (t.wallet_id=w.id or t.to_wallet_id=w.id)
+               and t.date <= (now() at time zone coalesce((select timezone from users where id=w.user_id),'Asia/Ho_Chi_Minh'))::date
+             ),0) as balance
+      from wallets w where w.user_id=?
+      """;
+  private static final String CATEGORIES =
+      "select id,name,type,icon,parent_id,archived from categories where user_id=?";
 
-  static void valid(String name) {
+  private static final RowMapper<WalletView> WALLET =
+      (row, index) ->
+          new WalletView(
+              row.getObject("id", UUID.class),
+              row.getString("name"),
+              row.getString("type"),
+              row.getString("icon"),
+              row.getBoolean("archived"),
+              row.getLong("opening_balance"),
+              row.getBigDecimal("balance"));
+
+  private static final RowMapper<CategoryView> CATEGORY =
+      (row, index) ->
+          new CategoryView(
+              row.getObject("id", UUID.class),
+              row.getString("name"),
+              row.getString("type"),
+              row.getString("icon"),
+              row.getObject("parent_id", UUID.class),
+              row.getBoolean("archived"));
+
+  private static void validateName(String name) {
     if (name == null || name.isBlank() || name.length() > 100) throw new IllegalArgumentException();
   }
 
-  static void icon(String icon) {
+  private static void validateIcon(String icon) {
     if (icon != null && icon.length() > 64) throw new IllegalArgumentException();
   }
 
-  public Object wallets(UUID u) {
-    return db.queryForList(W + " order by w.archived,w.created_at,w.id", u);
+  @Override
+  public List<WalletView> wallets(UUID owner) {
+    return db.query(WALLETS + " order by w.archived,w.created_at,w.id", WALLET, owner);
   }
 
-  public Object wallet(UUID u, UUID id, Wallet v) {
-    icon(v.icon());
-    if (id == null || v.name() != null) valid(v.name());
-    if (id == null || v.type() != null) {
-      if (v.type() == null
-          || !Set.of("CASH", "BANK", "E_WALLET", "SAVINGS", "OTHER").contains(v.type()))
+  @Override
+  public WalletView saveWallet(UUID owner, UUID id, Wallet change) {
+    validateIcon(change.icon());
+    if (id == null || change.name() != null) validateName(change.name());
+    if (id == null || change.type() != null) {
+      if (change.type() == null
+          || !Set.of("CASH", "BANK", "E_WALLET", "SAVINGS", "OTHER").contains(change.type()))
         throw new IllegalArgumentException();
     }
     if (id == null) {
-      long initial = v.openingBalance() == null ? 0 : v.openingBalance();
+      long initial = change.openingBalance() == null ? 0 : change.openingBalance();
       if (initial < -Entry.MAX || initial > Entry.MAX) throw new IllegalArgumentException();
-      quotas.requireRoom(u, Quotas.Kind.WALLETS);
+      quotas.requireRoom(owner, Quotas.Kind.WALLETS);
       id = UUID.randomUUID();
       db.update(
           "insert into wallets(id,user_id,name,type,opening_balance,icon) values(?,?,?,?,?,?)",
           id,
-          u,
-          v.name().trim(),
-          v.type(),
+          owner,
+          change.name().trim(),
+          change.type(),
           initial,
-          v.icon());
+          change.icon());
     } else {
-      if (v.openingBalance() != null) throw new IllegalArgumentException();
+      if (change.openingBalance() != null) throw new IllegalArgumentException();
       db.update(
           "update wallets set"
               + " name=coalesce(?,name),type=coalesce(?,type),icon=coalesce(?,icon),archived=coalesce(?,archived)"
               + " where user_id=? and id=?",
-          v.name(),
-          v.type(),
-          v.icon(),
-          v.archived(),
-          u,
+          change.name(),
+          change.type(),
+          change.icon(),
+          change.archived(),
+          owner,
           id);
     }
-    return db.queryForMap(W + " and w.id=?", u, id);
+    return db.queryForObject(WALLETS + " and w.id=?", WALLET, owner, id);
   }
 
-  public Object categories(UUID u) {
-    return db.queryForList(C + " order by archived,type,name,id", u);
+  @Override
+  public List<CategoryView> categories(UUID owner) {
+    return db.query(CATEGORIES + " order by archived,type,name,id", CATEGORY, owner);
   }
 
-  public Object category(UUID u, UUID id, Category v) {
-    icon(v.icon());
-    if (id == null || v.name() != null) valid(v.name());
-    if (v.type() != null && !Set.of("INCOME", "EXPENSE").contains(v.type()))
+  @Override
+  public CategoryView saveCategory(UUID owner, UUID id, Category change) {
+    validateIcon(change.icon());
+    if (id == null || change.name() != null) validateName(change.name());
+    if (change.type() != null && !Set.of("INCOME", "EXPENSE").contains(change.type()))
       throw new IllegalArgumentException();
-    JdbcCategoryTree.lock(db, u, true);
-    var tree = JdbcCategoryTree.load(db, u, null);
+    JdbcCategoryTree.lockForChange(db, owner);
+    var tree = JdbcCategoryTree.load(db, owner, null);
     boolean create = id == null;
     if (create) {
-      quotas.requireRoom(u, Quotas.Kind.CATEGORIES);
+      quotas.requireRoom(owner, Quotas.Kind.CATEGORIES);
       id = UUID.randomUUID();
     }
     var old = tree.get(id);
     if (!create && old == null)
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Category not found");
-    String type = old == null ? v.type() : old.type();
+    String type = old == null ? change.type() : old.type();
     if (type == null) throw new IllegalArgumentException();
-    if (old != null && v.type() != null && !type.equals(v.type()))
+    if (old != null && change.type() != null && !type.equals(change.type()))
       throw new ResponseStatusException(HttpStatus.CONFLICT, "Category type cannot change");
-    UUID parent = create || v.parentSpecified() ? v.parentId() : old.parentId();
-    boolean archived = v.archived() == null ? old != null && old.archived() : v.archived();
-    tree.checkChange(new CategoryTree.Node(id, type, parent, archived));
-    boolean becomesGroup = parent != null && (old == null || !Objects.equals(parent, old.parentId()))
-        && tree.accepts(parent, type, false);
-    boolean retiresCategory = old != null && !old.archived() && archived;
-    if (becomesGroup && JdbcCategoryTree.hasActiveRule(db, u, parent)
-        || retiresCategory && JdbcCategoryTree.hasActiveRule(db, u, id))
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "Update or pause the recurring rule first");
+    UUID parent = create || change.parentSpecified() ? change.parentId() : old.parentId();
+    boolean archived =
+        change.archived() == null ? old != null && old.archived() : change.archived();
+    var next = new CategoryTree.Node(id, type, parent, archived);
+    tree.checkChange(next);
+    checkActiveRules(owner, tree, old, next);
     if (create) {
-      db.update("insert into categories(id,user_id,name,type,icon,parent_id,archived) values(?,?,?,?,?,?,?)",
-          id, u, v.name().trim(), type, v.icon(), parent, archived);
+      db.update(
+          "insert into categories(id,user_id,name,type,icon,parent_id,archived)"
+              + " values(?,?,?,?,?,?,?)",
+          id,
+          owner,
+          change.name().trim(),
+          type,
+          change.icon(),
+          parent,
+          archived);
     } else {
-      db.update("update categories set name=coalesce(?,name),icon=coalesce(?,icon),parent_id=?,archived=?"
-          + " where user_id=? and id=?",
-          v.name() == null ? null : v.name().trim(), v.icon(), parent, archived, u, id);
+      db.update(
+          """
+          update categories set name=coalesce(?,name),icon=coalesce(?,icon),parent_id=?,archived=?
+          where user_id=? and id=?
+          """,
+          change.name() == null ? null : change.name().trim(),
+          change.icon(),
+          parent,
+          archived,
+          owner,
+          id);
     }
-    return db.queryForMap(C + " and id=?", u, id);
+    return db.queryForObject(CATEGORIES + " and id=?", CATEGORY, owner, id);
   }
 
-  public Object tags(UUID u) {
-    return db.queryForList("select id,name from tags where user_id=? order by name", u);
+  private void checkActiveRules(
+      UUID owner, CategoryTree tree, CategoryTree.Node old, CategoryTree.Node next) {
+    var parent = next.parentId();
+    boolean becomesGroup =
+        parent != null
+            && (old == null || !Objects.equals(parent, old.parentId()))
+            && tree.accepts(parent, next.type(), false);
+    boolean retiresCategory = old != null && !old.archived() && next.archived();
+    if (becomesGroup && JdbcCategoryTree.hasActiveRule(db, owner, parent)
+        || retiresCategory && JdbcCategoryTree.hasActiveRule(db, owner, next.id()))
+      throw new ResponseStatusException(
+          HttpStatus.CONFLICT, "Update or pause the recurring rule first");
   }
 
-  public Object tag(UUID u, Tag t) {
-    valid(t.name());
-    quotas.requireRoom(u, Quotas.Kind.TAGS);
+  @Override
+  public List<TagView> tags(UUID owner) {
+    return db.query(
+        "select id,name from tags where user_id=? order by name",
+        (row, index) -> new TagView(row.getObject("id", UUID.class), row.getString("name")),
+        owner);
+  }
+
+  @Override
+  public TagView saveTag(UUID owner, Tag tag) {
+    validateName(tag.name());
+    quotas.requireRoom(owner, Quotas.Kind.TAGS);
     UUID id = UUID.randomUUID();
-    db.update("insert into tags(id,user_id,name) values(?,?,?)", id, u, t.name().trim());
-    return Map.of("id", id, "name", t.name().trim());
+    db.update("insert into tags(id,user_id,name) values(?,?,?)", id, owner, tag.name().trim());
+    return new TagView(id, tag.name().trim());
   }
 
-  public void deleteTag(UUID u, UUID id) {
-    if (db.update("delete from tags where user_id=? and id=?", u, id) == 0)
+  @Override
+  public void deleteTag(UUID owner, UUID id) {
+    if (db.update("delete from tags where user_id=? and id=?", owner, id) == 0)
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Tag not found");
   }
 }

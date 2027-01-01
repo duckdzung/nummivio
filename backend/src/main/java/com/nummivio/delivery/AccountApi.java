@@ -7,13 +7,23 @@ import com.nummivio.infrastructure.PasswordWork;
 import com.nummivio.infrastructure.RegistrationPolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import jakarta.validation.constraints.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.security.Principal;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -24,9 +34,14 @@ public class AccountApi {
   private final AccountGuard guard;
   private final PasswordWork passwords;
 
-  public AccountApi(Accounts a, RegistrationPolicy registration, Registration signUp, AccountGuard guard, PasswordWork passwords) {
+  public AccountApi(
+      Accounts accounts,
+      RegistrationPolicy registration,
+      Registration signUp,
+      AccountGuard guard,
+      PasswordWork passwords) {
     this.signUp = signUp;
-    accounts = a;
+    this.accounts = accounts;
     this.guard = guard;
     this.passwords = passwords;
     this.registration = registration;
@@ -51,49 +66,50 @@ public class AccountApi {
       @Size(max = 80) String timezone) {}
 
   @PostMapping("/auth/register")
-  Object register(@Valid @RequestBody Register b) {
-    registration.check(b.email, b.inviteCode);
+  Object register(@Valid @RequestBody Register body) {
+    registration.check(body.email, body.inviteCode);
     if (!signUp.verifiesEmail())
-      return passwords.run(() -> accounts.register(b.email, b.password, b.displayName));
-    guard.signUp(b.email);
-    UUID id = passwords.run(() -> signUp.start(b.email, b.password, b.displayName));
+      return passwords.run(() -> accounts.register(body.email, body.password, body.displayName));
+    guard.signUp(body.email);
+    UUID id = passwords.run(() -> signUp.start(body.email, body.password, body.displayName));
     return ResponseEntity.accepted().body(Map.of("verificationId", id));
   }
 
   @PostMapping("/auth/verify-email")
-  Object verify(@Valid @RequestBody Verify b) {
-    return signUp.confirm(b.verificationId, b.code);
+  Object verify(@Valid @RequestBody Verify body) {
+    return signUp.confirm(body.verificationId, body.code);
   }
 
   @PostMapping("/auth/login")
-  Object login(@Valid @RequestBody Login b, HttpServletRequest request) {
-    return guard.login(b.email, request, () -> accounts.login(b.email, b.password));
+  Object login(@Valid @RequestBody Login body, HttpServletRequest request) {
+    return guard.login(body.email, request, () -> accounts.login(body.email, body.password));
   }
 
   @PostMapping("/auth/refresh")
-  Object refresh(@Valid @RequestBody Refresh b) {
-    return accounts.refresh(b.refreshToken);
+  Object refresh(@Valid @RequestBody Refresh body) {
+    return accounts.refresh(body.refreshToken);
   }
 
   @PostMapping("/auth/logout")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void logout(@Valid @RequestBody Refresh b) {
-    accounts.logout(b.refreshToken);
+  void logout(@Valid @RequestBody Refresh body) {
+    accounts.logout(body.refreshToken);
   }
 
   @GetMapping("/me")
-  Object me(Principal p) {
-    return accounts.me(UUID.fromString(p.getName()));
+  Object me(Principal principal) {
+    return accounts.me(RequestValues.ownerId(principal));
   }
 
   @PatchMapping("/me")
-  Object patch(Principal p, @Valid @RequestBody Change b) {
-    return accounts.change(UUID.fromString(p.getName()), b.displayName, b.locale, b.timezone);
+  Object patch(Principal principal, @Valid @RequestBody Change body) {
+    return accounts.change(
+        RequestValues.ownerId(principal), body.displayName, body.locale, body.timezone);
   }
 
   @DeleteMapping("/me")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void delete(Principal p) {
-    accounts.delete(UUID.fromString(p.getName()));
+  void delete(Principal principal) {
+    accounts.delete(RequestValues.ownerId(principal));
   }
 }

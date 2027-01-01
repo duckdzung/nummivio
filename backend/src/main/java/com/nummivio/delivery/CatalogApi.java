@@ -1,44 +1,56 @@
 package com.nummivio.delivery;
 
-import com.nummivio.application.Catalog;
-import com.nummivio.application.Catalog.*;
+import static com.nummivio.delivery.RequestValues.ownerId;
+
 import com.fasterxml.jackson.annotation.JsonSetter;
+import com.nummivio.application.Catalog;
+import com.nummivio.application.Catalog.Category;
+import com.nummivio.application.Catalog.CategoryView;
+import com.nummivio.application.Catalog.Tag;
+import com.nummivio.application.Catalog.TagView;
+import com.nummivio.application.Catalog.Wallet;
+import com.nummivio.application.Catalog.WalletView;
 import java.security.Principal;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 
 @RestController
 @RequestMapping("/api/v1")
 public class CatalogApi {
-  private final Catalog c;
+  private final Catalog catalog;
 
-  public CatalogApi(Catalog c) {
-    this.c = c;
-  }
-
-  static UUID u(Principal p) {
-    return UUID.fromString(p.getName());
+  public CatalogApi(Catalog catalog) {
+    this.catalog = catalog;
   }
 
   @GetMapping("/wallets")
-  Object wallets(Principal p) {
-    return c.wallets(u(p));
+  List<WalletView> wallets(Principal principal) {
+    return catalog.wallets(ownerId(principal));
   }
 
   @PostMapping("/wallets")
-  Object wallet(Principal p, @RequestBody Wallet b) {
-    return c.wallet(u(p), null, b);
+  WalletView createWallet(Principal principal, @RequestBody Wallet body) {
+    return catalog.saveWallet(ownerId(principal), null, body);
   }
 
   @PatchMapping("/wallets/{id}")
-  Object wallet(Principal p, @PathVariable UUID id, @RequestBody Wallet b) {
-    return c.wallet(u(p), id, b);
+  WalletView updateWallet(Principal principal, @PathVariable UUID id, @RequestBody Wallet body) {
+    return catalog.saveWallet(ownerId(principal), id, body);
   }
 
   @GetMapping("/categories")
-  Object categories(Principal p) {
-    return c.categories(u(p));
+  List<CategoryView> categories(Principal principal) {
+    return catalog.categories(ownerId(principal));
   }
 
   /** PATCH distinguishes an absent parentId (keep) from explicit null (move to root). */
@@ -47,34 +59,42 @@ public class CatalogApi {
     public Boolean archived;
     private UUID parentId;
     private boolean parentSpecified;
+
     @JsonSetter("parentId")
-    public void setParentId(UUID value) { parentId = value; parentSpecified = true; }
-    Category command() { return new Category(name, type, icon, parentId, archived, parentSpecified); }
+    public void setParentId(UUID value) {
+      parentId = value;
+      parentSpecified = true;
+    }
+
+    Category command() {
+      return new Category(name, type, icon, parentId, archived, parentSpecified);
+    }
   }
 
   @PostMapping("/categories")
-  Object category(Principal p, @RequestBody CategoryInput b) {
-    return c.category(u(p), null, b.command());
+  CategoryView createCategory(Principal principal, @RequestBody CategoryInput body) {
+    return catalog.saveCategory(ownerId(principal), null, body.command());
   }
 
   @PatchMapping("/categories/{id}")
-  Object category(Principal p, @PathVariable UUID id, @RequestBody CategoryInput b) {
-    return c.category(u(p), id, b.command());
+  CategoryView updateCategory(
+      Principal principal, @PathVariable UUID id, @RequestBody CategoryInput body) {
+    return catalog.saveCategory(ownerId(principal), id, body.command());
   }
 
   @GetMapping("/tags")
-  Object tags(Principal p) {
-    return c.tags(u(p));
+  List<TagView> tags(Principal principal) {
+    return catalog.tags(ownerId(principal));
   }
 
   @PostMapping("/tags")
-  Object tag(Principal p, @RequestBody Tag b) {
-    return c.tag(u(p), b);
+  TagView createTag(Principal principal, @RequestBody Tag body) {
+    return catalog.saveTag(ownerId(principal), body);
   }
 
   @DeleteMapping("/tags/{id}")
   @ResponseStatus(HttpStatus.NO_CONTENT)
-  void delete(Principal p, @PathVariable UUID id) {
-    c.deleteTag(u(p), id);
+  void deleteTag(Principal principal, @PathVariable UUID id) {
+    catalog.deleteTag(ownerId(principal), id);
   }
 }

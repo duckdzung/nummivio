@@ -71,6 +71,21 @@ test("ledger search spans history by default and respects explicit period and fi
   assert(!matches(entry,index,{query:"ke sach",wallet:"other"}));
 });
 const {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries}=load("reportLedger");
+const {reportChartColors}=load("reportChartColors");
+test("report slices resolve colliding IDs without changing color when amounts reorder",()=>{
+  const palette=["green","gold","blue","rose","purple","olive","brown","teal"];
+  const ids=["a","i","b","q","c"]; // a, i and q all prefer gold.
+  const colors=reportChartColors(ids,palette);
+  assert.equal(new Set(colors.values()).size,ids.length);
+  assert.equal(colors.get("a"),"gold");
+  assert.equal(colors.get("b"),"blue");
+  assert.equal(colors.get("c"),"rose");
+  assert.deepEqual(reportChartColors([...ids].reverse(),palette),colors);
+
+  const overflow=reportChartColors([...ids,"d","e","f","g","h","j"],palette);
+  assert.equal(overflow.size,11);
+  assert.deepEqual(new Set(overflow.values()),new Set(palette));
+});
 test("report drill-downs use the identical period and wallet, including future entries",()=>{
   const cats=[{id:"fun",parentId:null},{id:"travel",parentId:"fun"},{id:"movie",parentId:"fun"},{id:"food",parentId:null}];
   const t=(id,categoryId,date="2026-12-30",o={})=>({id,categoryId,date,type:"EXPENSE",walletId:"cash",amount:1000,...o});
@@ -233,7 +248,7 @@ test("a sign-up waiting for an emailed code signs in only after the code",async(
  const other=client(async()=>reply(202,{verificationId:"v2"}));await assert.rejects(()=>other.api.auth("login",{}),/không hợp lệ/);assert.equal(other.api.session,null);
 });
 
-const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetBalanceLabel,BUDGET_NAME_MAX}=load("budgetIdentity");
+const {budgetName,budgetIcon,budgetIcons,budgetEditorName,budgetNameProblem,budgetIdentityPayload,budgetUsage,BUDGET_NAME_MAX}=load("budgetIdentity");
 test("budget identity stays separate from category labels, with legacy fallback",()=>{
  assert.equal(budgetName({name:"Gia đình",icon:"family"},"Ăn uống + Mua sắm"),"Gia đình");
  assert.equal(budgetName({name:"Gia đình",icon:"family"},"Nhóm đổi tên"),"Gia đình");
@@ -252,12 +267,22 @@ test("new budget form requires a valid name and keeps chosen glyph",()=>{
  const longLegacy=budgetEditorName("a".repeat(127)+"😀"+"a".repeat(30));assert(longLegacy.length<=BUDGET_NAME_MAX);assert.equal(budgetNameProblem(longLegacy),"");
 });
 
-test("budget presentation reads every expense the same way, whatever its date",()=>{
- assert.equal(budgetBalanceLabel(300000,"overview"),"Còn lại");
- assert.equal(budgetBalanceLabel(300000,"card"),"Còn");
- assert.equal(budgetBalanceLabel(10000,"card",true),"Sắp hết · còn");
- assert.equal(budgetBalanceLabel(-10000,"detail"),"Vượt hạn mức");
- assert.equal(budgetBalanceLabel(0,"card"),"Đã hết hạn mức");
+test("budget cards and gauges share spending thresholds and distinguish full from over limit",()=>{
+  const limit=100_000;
+  for(const context of ["card","overview","detail"]){
+    const card=context==="card";
+    const excess={card:"Vượt",overview:"Vượt ngân sách",detail:"Vượt hạn mức"}[context];
+    for(const [spent,tone,label] of [
+      [0,"positive",card?"Còn":"Còn lại"],
+      [79_999,"positive",card?"Còn":"Còn lại"],
+      [80_000,"warning",card?"Sắp hết · còn":"Sắp hết · còn lại"],
+      [99_999,"warning",card?"Sắp hết · còn":"Sắp hết · còn lại"],
+      [100_000,"warning","Đã hết hạn mức"],
+      [100_001,"danger",excess],
+    ]){
+      assert.deepEqual(budgetUsage(spent,limit,context),{tone,label,remaining:limit-spent});
+    }
+  }
 });
 
 test("budget detail includes all expenses covered by selected scopes, once per transaction",()=>{

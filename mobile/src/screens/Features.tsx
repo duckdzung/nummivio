@@ -21,7 +21,7 @@ import { categoryIcon, Icon, walletIcon, type IconName } from "../brand";
 import { Field } from "../components";
 import { CalendarField } from "../Calendar";
 import { IconPicker } from "../WalletEditor";
-import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetBalanceLabel, BUDGET_NAME_MAX } from "../budgetIdentity";
+import { includeBudgetCategory, budgetCategorySummary, budgetEditorName, budgetIcon, budgetIcons, budgetIdentityPayload, budgetName, budgetNameProblem, budgetUsage, BUDGET_NAME_MAX, type BudgetTone } from "../budgetIdentity";
 import { MoneyField } from "../MoneyInput";
 import { BudgetGauge, CategoryBars, DayBars } from "../ReportVisualization";
 import { Popup, SearchBox, BottomSheet, Segment, IconButton, Words, ActionRow, restoreFocus } from "../LedgerUI";
@@ -83,27 +83,34 @@ function percent(value:number,max:number) {
   // Don't round 99.6% to "100%" or an overspend of 0.1% to "100%".
   return (pct>0&&pct<1?"<1":pct>100&&pct<101?">100":Math.floor(pct).toLocaleString("vi-VN"))+"%";
 }
-function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,go,inset=0,danger=false,warning=false,compactBudget=false}:{
-  title:string;subtitle?:string;numbers:string;numbersLabel?:string;status:string;icon:IconName;pctValue:number;max:number;go:()=>void;inset?:number;danger?:boolean;warning?:boolean;compactBudget?:boolean
+function PlanRow({title,subtitle,numbers,numbersLabel,status,icon,pctValue,max,go,budget}:{
+  title:string;subtitle?:string;numbers:string;numbersLabel?:string;status:string;icon:IconName;pctValue:number;max:number;go:()=>void;budget?:{tone:BudgetTone;remaining:number}
 }){
   const c=useTheme(),pct=percent(pctValue,max);
-  return <Pressable accessibilityRole="button" accessibilityLabel={[title,subtitle,pct,numbersLabel||numbers,status].filter(Boolean).join(", ")} onPress={go}
-    style={({pressed})=>({gap:space.sm,minHeight:85,padding:13,marginBottom:10,borderRadius:radius.group,backgroundColor:c.surface,marginLeft:inset,opacity:pressed?.66:1})}>
+  const achieved=!budget&&pctValue>=max;
+  const progressColor=budget?c[budget.tone]:achieved?c.income:undefined;
+  const statusAmount=budget?.remaining?money(Math.abs(budget.remaining)):"";
+  const statusLabel=statusAmount?status+" "+statusAmount:status;
+  const budgetStatusColor=budget?.tone==="positive"?c.muted:progressColor;
+  return <Pressable accessibilityRole="button" accessibilityLabel={[title,subtitle,pct,numbersLabel||numbers,statusLabel].filter(Boolean).join(", ")} onPress={go}
+    style={({pressed})=>({gap:space.sm,minHeight:85,padding:13,marginBottom:10,borderRadius:radius.group,backgroundColor:c.surface,opacity:pressed?.66:1})}>
     <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={icon} size={21}/><View style={{flex:1}}>
-      <Text style={{color:c.ink,fontSize:compactBudget?font.body:font.section,fontWeight:"500"}}>{title}</Text>{subtitle&&<Caption>{subtitle}</Caption>}</View>
+      <Text style={{color:c.ink,fontSize:budget?font.body:font.section,fontWeight:"500"}}>{title}</Text>{subtitle&&<Caption>{subtitle}</Caption>}</View>
       <Icon name="next" size={15} color={c.muted}/>
     </View>
     <View style={{gap:space.sm}}>
-      <View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"baseline",justifyContent:"space-between",gap:space.xs}}>
-        <Text style={{color:danger?c.danger:warning?c.warning:pctValue>=max?c.income:c.ink,fontSize:font.section,fontVariant:["tabular-nums"],fontWeight:danger||warning||pctValue>=max?"600":"500",flexShrink:1}}>{pctValue>=max&&!danger&&!warning&&status==="Đã đạt mục tiêu"?"✓ "+status:status}</Text>
-        {!compactBudget&&<Text style={{color:danger?c.danger:warning?c.warning:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>}
-      </View>
-      <Progress max={max} value={pctValue} label={pct+" · "+status} danger={danger} warning={warning} success={pctValue>=max&&!danger&&!warning}/>
+      {budget?<View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"baseline",gap:space.xs}}>
+        <Text style={{color:budgetStatusColor,fontSize:font.label,flexShrink:1}}>{status}</Text>
+        {!!statusAmount&&<Text numberOfLines={1} adjustsFontSizeToFit style={{color:budget.tone==="danger"?c.danger:c.ink,fontSize:font.body,fontVariant:["tabular-nums"],fontWeight:"600",maxWidth:"100%"}}>{statusAmount.replace(" ₫","\u00a0₫")}</Text>}
+      </View>:<View style={{flexDirection:"row",flexWrap:"wrap",alignItems:"baseline",justifyContent:"space-between",gap:space.xs}}>
+        <Text style={{color:achieved?progressColor:c.ink,fontSize:font.section,fontVariant:["tabular-nums"],fontWeight:achieved?"600":"500",flexShrink:1}}>{achieved?"✓ "+status:status}</Text>
+        <Text style={{color:c.muted,fontVariant:["tabular-nums"],fontSize:font.small}}>{pct}</Text>
+      </View>}
+      <Progress max={max} value={pctValue} label={pct+" · "+statusLabel} color={progressColor}/>
       <Caption>{numbers}</Caption>
     </View>
   </Pressable>
 }
-const budgetStatus=(b:Budget)=>budgetBalanceLabel(b.remaining,"card",b.spent>=b.limit*.8)+(b.remaining===0?"":" "+money(Math.abs(b.remaining)));
 const goalStatus=(g:Goal)=>g.savedAmount>=g.targetAmount?"Đã đạt mục tiêu":"Còn thiếu "+money(g.targetAmount-g.savedAmount);
 // categoryId is the old single-category response alias. Never use it for a shared budget.
 const budgetIds=(b:Budget):string[]=>b.categoryIds?.length?b.categoryIds:b.categoryId?[b.categoryId]:[];
@@ -148,11 +155,13 @@ function BudgetList({budgets,cats,select}:{budgets:Budget[];cats:Cat[];select:(b
   const rows=[...shared,...ordered.flatMap(([root,bs])=>[
     ...bs.filter(b=>budgetIds(b)[0]===root),...bs.filter(b=>budgetIds(b)[0]!==root),
   ])];
-  return <View>{rows.map(b=><PlanRow key={b.id} title={budgetTitle(cats,b)} compactBudget
-    numbers={"Đã chi "+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit)}
-    numbersLabel={"Đã chi "+money(b.spent)+" trên hạn mức "+money(b.limit)}
-    status={budgetStatus(b)} icon={budgetGlyph(cats,b)} pctValue={b.spent} max={b.limit} danger={b.remaining<0}
-    warning={b.remaining>=0&&b.spent>=b.limit*.8} go={()=>select(b)}/>)}</View>;
+  return <View>{rows.map(b=>{
+    const {remaining,tone,label}=budgetUsage(b.spent,b.limit,"card");
+    return <PlanRow key={b.id} title={budgetTitle(cats,b)} budget={{tone,remaining}}
+      numbers={"Đã chi "+b.spent.toLocaleString("vi-VN")+" / "+money(b.limit).replace(" ₫","\u00a0₫")}
+      numbersLabel={"Đã chi "+money(b.spent)+" trên hạn mức "+money(b.limit)}
+      status={label} icon={budgetGlyph(cats,b)} pctValue={b.spent} max={b.limit} go={()=>select(b)}/>;
+  })}</View>;
 }
 const goalIcons:{id:IconName;label:string}[]=[
   {id:"goal",label:"Mục tiêu"},{id:"travel",label:"Du lịch"},{id:"housing",label:"Nhà ở"},{id:"shopping",label:"Mua sắm"},{id:"education",label:"Học tập"},
@@ -225,7 +234,7 @@ function PlanDetails({api,active,budget:b,goal:g,cats,back,edit,contribute,editT
       ()=>void a.run(()=>api.del("/goals/"+g.id),()=>deleted("Đã xóa mục tiêu.")));};
   return <Screen title={b?budgetTitle(cats,b):"Chi tiết mục tiêu"} back={()=>{if(!a.busy)back()}} working={a.busy} refresh={refresh} refreshing={b?entries.loading&&!!entries.data:hist.loading&&!!hist.data} footer={<View style={{flexDirection:"row",gap:space.sm}}><Pressable accessibilityRole="button" accessibilityLabel={b?"Xóa hạn mức":"Xóa mục tiêu"} onPress={remove} disabled={a.busy} style={{width:48,minHeight:48,borderRadius:radius.control,borderColor:c.controlBorder,borderWidth:1,justifyContent:"center",alignItems:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Action label={b?"Sửa hạn mức":"Ghi khoản góp"} icon={b?"edit":"plus"} tone="primary" disabled={a.busy} go={b?edit:contribute}/></View>{g&&<IconButton name="edit" label="Sửa mục tiêu" onPress={edit}/>}</View>}>
     {b?<><View style={{flexDirection:"row",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:space.sm}}><View style={{flexDirection:"row",alignItems:"center",gap:space.sm,flexShrink:1}}><Icon name={budgetGlyph(cats,b)} size={22}/><Label>{prettyMonth(b.month)}</Label></View><Pressable accessibilityRole="button" accessibilityLabel={"Xem "+budgetIds(b).length+" danh mục"} disabled={a.busy} accessibilityState={{disabled:a.busy}} onPress={()=>SO(true)} style={({pressed})=>({flexDirection:"row",alignItems:"center",gap:space.xs,minHeight:44,opacity:a.busy||pressed?.65:1})}><Text style={{fontSize:font.small,color:c.muted}}>{budgetIds(b).length+" danh mục"}</Text><Icon name="next" size={14} color={c.muted}/></Pressable></View>
-      <BudgetGauge spent={b.spent} limit={b.limit}/>
+      <BudgetGauge spent={b.spent} limit={b.limit} detail/>
       <View><Heading>Giao dịch</Heading>
         <Notice error={entries.error} retry={entries.reload} art={entries.firstError}/>
         {!entries.data&&entries.loading&&<Pending art/>}

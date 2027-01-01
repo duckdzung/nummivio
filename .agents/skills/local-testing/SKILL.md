@@ -16,6 +16,7 @@ Read only the relevant reference. Combine rows when a change spans components.
 | --- | --- |
 | Agent guides, plans, decisions, PR template or skills | Run `node --test scripts/agent-guides.test.cjs` from the root with Node 22 and Git. For workflows also run `actionlint` on the changed YAML |
 | Client, backend, migrations, MCP or shared contract | [Focused tests by behavior](references/focused-checks.md), then the affected gates below |
+| Category selection and archive | In `mobile`, run `npm run test:ui` and `npm run test:web`; match Vietnamese words across paths, keep archived history, reject unavailable posting categories, deduplicate budget groups and close only the top sheet on Escape |
 | Concurrent checkout, local PostgreSQL or Metro ports | [Parallel checkouts](references/parallel-checkouts.md) |
 | Web, native interactions or a plan's Live test | [Live scenarios and evidence](references/live-tests.md) |
 | CI, deployment, release packaging or Android updater | [Delivery checks](references/delivery.md) |

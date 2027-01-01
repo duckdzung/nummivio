@@ -38,10 +38,28 @@ export function budgetIdentityPayload(name:string,icon:IconName) {
   return {name:name.trim(),icon};
 }
 
-export function budgetBalanceLabel(remaining:number,context:"card"|"overview"|"detail",warning=false):string {
-  if(remaining<0)return context==="card"?"Vượt":context==="overview"?"Vượt ngân sách":"Vượt hạn mức";
-  if(context==="card"&&remaining===0)return "Đã hết hạn mức";
-  return context==="card"?(warning?"Sắp hết · còn":"Còn"):"Còn lại";
+export type BudgetTone="positive"|"warning"|"danger";
+const budgetPercentage=new Intl.NumberFormat("vi-VN",{maximumFractionDigits:1});
+export function budgetPercent(spent:number,limit:number){
+  if(limit<=0)return "0%";
+  const pct=100*spent/limit;
+  const rounded=Math.round(pct*10)/10;
+  if(spent>0&&rounded===0)return "<0,1%";
+  if(spent<limit*.8&&rounded===80)return "<80%";
+  if(spent<limit&&rounded===100)return "<100%";
+  if(spent>limit&&rounded===100)return ">100%";
+  return budgetPercentage.format(rounded)+"%";
+}
+export function budgetUsage(spent:number,limit:number,context:"card"|"overview"|"detail") {
+  const remaining=limit-spent;
+  const tone:BudgetTone=remaining<0?"danger":spent>=limit*.8?"warning":"positive";
+  if(tone==="danger"){
+    const label=context==="card"?"Vượt":"Vượt hạn mức";
+    return {remaining,tone,label};
+  }
+  const balance=context==="card"?"Còn":"Còn lại";
+  const label=remaining===0?"Đã hết hạn mức":tone==="warning"?"Sắp hết · "+balance.toLowerCase():balance;
+  return {remaining,tone,label};
 }
 
 /** Show at most two short labels; the picker retains the full selected paths. */

@@ -145,10 +145,9 @@ export function Empty({title,body,art}:{title:string;body?:string;art?:Illustrat
     {!!body&&<Text style={{fontSize:font.small,color:c.muted,textAlign:art?"center":"left"}}>{body}</Text>}
   </View>
 }
-export function Progress({value,max,label,danger=false,warning=false,success=false}:{value:number;max:number;label:string;danger?:boolean;warning?:boolean;success?:boolean}){
+export function Progress({value,max,label,color}:{value:number;max:number;label:string;color?:string}){
   const c=useTheme(),pct=max>0?Math.max(0,Math.min(100,100*value/max)):0;
-  const color=danger?c.danger:warning?c.warning:success?c.income:c.action;
-  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:radius.full,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:color,borderRadius:radius.full}}/></View>
+  return <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{min:0,max:100,now:Math.round(pct)}} style={{height:5,borderRadius:radius.full,overflow:"hidden",backgroundColor:c.border}}><View style={{height:"100%",width:`${pct}%`,backgroundColor:color??c.action,borderRadius:radius.full}}/></View>
 }
 export function Screen({title,back,backLabel="Quay lại",end,footer,children,refresh,refreshing=false,working,controls}:{title:string;controls?:React.ReactNode;back?:()=>void;backLabel?:string;end?:React.ReactNode;footer?:React.ReactNode;children:React.ReactNode;refresh?:()=>void;refreshing?:boolean;working?:boolean}){
   const c=useTheme(),gutter=useGutter();

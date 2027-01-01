@@ -101,9 +101,9 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
       ++edits.current;
       B(b=>b&&{...b,transactions:sortTx(b.transactions.map(tx=>{
         const saved=positions.get(tx.id);
-        return saved?.date===tx.date?{...tx,sortOrder:saved.sortOrder}:tx;
+        return saved?.date===tx.date&&saved.sortOrder!==tx.sortOrder?{...tx,sortOrder:saved.sortOrder}:tx;
       }))});
-      refresh();
+      EC(v=>v+1);
       N({message:undoing?"Đã hoàn tác đổi vị trí.":"Đã đổi vị trí giao dịch.",undoPosition:!undoing&&original?{id,position:original}:undefined});
       return true;
     }catch(e){

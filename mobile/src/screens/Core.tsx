@@ -315,8 +315,8 @@ export function LedgerScreen({books,onEdit,onMove,onRefresh,refreshing,onSetting
  useEffect(()=>{onDateContext(visibleCalendar?(day.startsWith(month+"-")?day:null):undefined);},[day,visibleCalendar,month,onDateContext]);
   const list=useRef<SectionList<Tx,Group>>(null);
   const canReorder=!searching&&!visibleCalendar&&!filteredCount;
-   const reorderEnabled=canReorder&&!!active&&!sheet;
-   const reorder=useTransactionReorder(reorderEnabled,grouped,onMove);
+  const reorderEnabled=canReorder&&!!active&&!sheet;
+  const reorder=useTransactionReorder(reorderEnabled,month,grouped,onMove);
  const inView=useRef(new Set<string>()),[viewability]=useState(()=>({viewabilityConfig:{itemVisiblePercentThreshold:100},onViewableItemsChanged:({viewableItems}:{viewableItems:{key:string}[]})=>{inView.current=new Set(viewableItems.map(v=>v.key));}}));
  const revealHandled=useRef<string|undefined>(undefined);
  const [pendingReveal,PR]=useState<string|undefined>(),[clearedFilter,CL]=useState(false);
@@ -388,7 +388,7 @@ export function LedgerScreen({books,onEdit,onMove,onRefresh,refreshing,onSetting
  const empty=!searching&&noWallet&&!filteredCount?<View style={{alignItems:"center"}}><StateArt name="wallet-empty" compact title="Tạo ví để bắt đầu ghi khoản" description="Mỗi khoản thu chi thuộc về một ví, ví dụ Tiền mặt."/><Btn primary title="Tạo ví" onPress={()=>onEdit({})}/></View>:searching?<><StateArt name="search-empty" compact title="Không có kết quả" description={period.kind!=="all"?"Thử đổi kỳ hoặc từ khóa.":"Thử từ khóa khác."}/>{clearFilters}</>:visibleCalendar?<Empty title={!day.startsWith(month+"-")?"Chọn một ngày trong lịch":filteredCount?"Không có kết quả":"Không có giao dịch ngày "+shortDate(day)} body={!day.startsWith(month+"-")?"Chạm ngày để xem giao dịch hoặc ghi khoản.":filteredCount?"Thử bỏ bộ lọc.":"Chọn ngày khác hoặc ghi khoản cho ngày đang xem."}/>:filteredCount?<><StateArt name="search-empty" compact title="Không có kết quả"/>{clearFilters}</>:<StateArt name="transaction-empty" compact title="Tháng này chưa có giao dịch" description={desktop?"Chọn Ghi khoản để bắt đầu.":"Chạm + để ghi khoản."}/>;
   return <DraxProvider>
     {toolbar}
-    <SectionList ref={list} {...viewability} sections={grouped} keyExtractor={t=>t.id} onScroll={e=>{scrollOffset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={16}
+    <SectionList ref={list} {...viewability} sections={reorder.groups} keyExtractor={t=>t.id} onScroll={e=>{scrollOffset.current=e.nativeEvent.contentOffset.y;}} scrollEventThrottle={16}
       stickySectionHeadersEnabled={false} onScrollToIndexFailed={({index,averageItemLength})=>{list.current?.getScrollResponder()?.scrollTo?.({y:index*averageItemLength,animated:false});}}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" contentContainerStyle={{paddingHorizontal:gutter,paddingTop:searching?4:0,paddingBottom:18}}
       renderScrollComponent={LedgerDragScroll} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.ink}/>}

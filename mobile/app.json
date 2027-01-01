@@ -2,7 +2,7 @@
   "expo": {
     "name": "Nummivio",
     "slug": "nummivio",
-    "version": "0.1.35",
+    "version": "0.1.36",
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "plugins": [

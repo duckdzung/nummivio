@@ -6,7 +6,7 @@ import {Words} from "./LedgerUI";
 import {useTheme,font,space} from "./theme";
 import {Icon,categoryIcon} from "./brand";
 import {money,kindNames,shortDate,walletPath,txAmount,groupDays,dayName,isoLocal,signed,type Tx,type Index} from "./ledger";
-export function EntryRow({entry:t,index:i,open,wallet,reorderHint}:{entry:Tx;index:Index;open?:()=>void;wallet?:string;reorderHint?:boolean}){
+export function EntryRow({entry:t,index:i,open,wallet,reorderHint}:{entry:Tx;index:Index;open?:()=>void;wallet?:string;reorderHint?:string}){
   const c=useTheme(),{width,fontScale}=useWindowDimensions(),cat=t.categoryId?i.cats.get(t.categoryId):undefined;
   const note=t.note?.trim(),title=cat?.name||kindNames[t.type],path=i.path(t.categoryId),w=walletPath(t,i);
   const category=note&&note.toLocaleLowerCase("vi")!==title.toLocaleLowerCase("vi")?note:undefined;
@@ -27,7 +27,7 @@ export function EntryRow({entry:t,index:i,open,wallet,reorderHint}:{entry:Tx;ind
     </View>
   </>;
   return open?<Pressable accessibilityRole="button" accessibilityLabel={[title,category,display,path,w,shortDate(t.date,true)].filter(Boolean).join(", ")}
-    accessibilityHint={reorderHint?"Mở chi tiết hoặc nhấn giữ để kéo trong ngày":"Mở chi tiết giao dịch"} onPress={open}
+    accessibilityHint={reorderHint??"Mở chi tiết giao dịch"} onPress={open}
     style={({pressed})=>({...style,opacity:pressed?.65:1})}>{content}</Pressable>:<View style={style}>{content}</View>;
 }
 export type Group=ReturnType<typeof groupDays>[number];

@@ -62,6 +62,8 @@ The Azure production VM runs the JAR with systemd, PostgreSQL and Caddy. `compos
 
 ## Verify
 
+See [Contributing](CONTRIBUTING.md) for the development workflow and [AGENTS.md](AGENTS.md) for the agent instructions and repository map.
+
 ```sh
 (cd mobile && npm ci && npm run verify)
 (cd backend && mvn -B verify -Dnummivio.mobileContract=true)

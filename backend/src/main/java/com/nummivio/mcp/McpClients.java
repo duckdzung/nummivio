@@ -28,6 +28,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 final class McpClients implements RegisteredClientRepository {
   static final String READ = "nummivio.read";
   static final String WRITE = "nummivio.write";
+  static final String OFFLINE_ACCESS = "offline_access";
   private static final String CHATGPT_CLIENT_ID = "https://chatgpt.com/oauth/client.json";
   private static final String CHATGPT_CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect";
   private static final int DOCUMENT_SIZE = 16_384;
@@ -64,13 +65,13 @@ final class McpClients implements RegisteredClientRepository {
 
   @Override
   public RegisteredClient findById(String id) {
-    return stored.findById(id);
+    return withRefresh(stored.findById(id));
   }
 
   @Override
   public RegisteredClient findByClientId(String id) {
     if (id == null || id.length() > 500) return null;
-    var existing = stored.findByClientId(id);
+    var existing = withRefresh(stored.findByClientId(id));
     if (!id.startsWith("https:")) return existing;
     try {
       var uri = URI.create(id);
@@ -90,7 +91,7 @@ final class McpClients implements RegisteredClientRepository {
       if (client != null) stored.save(client);
       return client;
     } catch (DuplicateKeyException e) {
-      return stored.findByClientId(id);
+      return withRefresh(stored.findByClientId(id));
     } catch (IllegalArgumentException | org.springframework.web.client.RestClientException e) {
       return null;
     }
@@ -136,14 +137,29 @@ final class McpClients implements RegisteredClientRepository {
   }
 
   static RegisteredClient.Builder publicClient(String id, String clientId, String name) {
-    return RegisteredClient.withId(id).clientId(clientId).clientIdIssuedAt(Instant.now())
+    return enableRefresh(RegisteredClient.withId(id).clientId(clientId).clientIdIssuedAt(Instant.now())
         .clientName(name).clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
         .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
         .scope(READ).scope(WRITE)
-        .clientSettings(ClientSettings.builder().requireProofKey(true).requireAuthorizationConsent(true).build())
-        .tokenSettings(TokenSettings.builder().accessTokenFormat(OAuth2TokenFormat.REFERENCE)
-            .accessTokenTimeToLive(Duration.ofHours(1)).authorizationCodeTimeToLive(Duration.ofMinutes(2))
-            .build());
+        .clientSettings(ClientSettings.builder().requireProofKey(true).requireAuthorizationConsent(true).build()),
+        TokenSettings.builder().accessTokenFormat(OAuth2TokenFormat.REFERENCE)
+            .accessTokenTimeToLive(Duration.ofHours(1)).authorizationCodeTimeToLive(Duration.ofMinutes(2)));
+  }
+
+  private static RegisteredClient withRefresh(RegisteredClient client) {
+    if (client == null || client.getAuthorizationGrantTypes().contains(AuthorizationGrantType.REFRESH_TOKEN)
+        || !client.getClientAuthenticationMethods().equals(Set.of(ClientAuthenticationMethod.NONE))
+        || !client.getAuthorizationGrantTypes().contains(AuthorizationGrantType.AUTHORIZATION_CODE)
+        || !client.getClientSettings().isRequireProofKey() || !client.getClientSettings().isRequireAuthorizationConsent())
+      return client;
+    // Clients cached before refresh support keep their ID and redirect URIs.
+    return enableRefresh(RegisteredClient.from(client),
+        TokenSettings.withSettings(client.getTokenSettings().getSettings())).build();
+  }
+
+  private static RegisteredClient.Builder enableRefresh(RegisteredClient.Builder client, TokenSettings.Builder tokens) {
+    return client.authorizationGrantType(AuthorizationGrantType.REFRESH_TOKEN).scope(OFFLINE_ACCESS)
+        .tokenSettings(tokens.refreshTokenTimeToLive(Duration.ofDays(30)).reuseRefreshTokens(false).build());
   }
 
   private boolean trustedHttps(URI uri) {

@@ -296,3 +296,56 @@ test("budget category summaries keep selected scopes compact",()=>{
  assert.deepEqual(summary(30,true),{title:"30 danh mục",overflow:0});
  assert.deepEqual(budgetCategorySummary(cats,["missing"]),{title:"Danh mục",overflow:0});
 });
+
+const {categoryIndex,searchWords}=load("ledger");
+const categoryFixture=[
+ {id:"food",name:"Ăn uống"},{id:"coffee",name:"Cà phê",parentId:"food"},
+ {id:"other",name:"Khác"},{id:"coffee2",name:"Cà phê",parentId:"other"},
+ {id:"standalone",name:"Điện thoại"},{id:"empty",name:"Đồ cũ"},
+ {id:"archived",name:"Máy ảnh",parentId:"empty",archived:true},
+ {id:"pay",name:"Lương",type:"INCOME"}
+].map(c=>({type:"EXPENSE",archived:false,...c}));
+
+test("category lookup matches words across Vietnamese paths and distinguishes history",()=>{
+ const index=categoryIndex(categoryFixture);
+ const hits=query=>categoryFixture.filter(c=>searchWords({text:index.path(c.id),query})).map(c=>c.id);
+ assert.deepEqual(hits(" Ca  PHE "),["coffee","coffee2"]);
+ assert.equal(index.scopeLabel("food"),"Ăn uống · Cả nhóm");
+ assert.equal(index.scopeLabel("coffee"),"Ăn uống › Cà phê");
+ assert.deepEqual(hits("PHÊ an uong"),["coffee"]);
+ assert.deepEqual(hits("do cu may"),["archived"]);
+ assert.equal(index.historyLabel("archived"),"Đồ cũ › Máy ảnh · Đã lưu trữ");
+ assert.equal(index.historyLabel("food"),"Ăn uống");
+ assert.equal(index.historyLabel("missing"),"");
+});
+test("entry and recurring choices require a valid active leaf, even with only archived children",()=>{
+ const cats=[...categoryFixture,...[
+  {id:"incomeGroup",type:"INCOME"},{id:"wrong",parentId:"incomeGroup"},{id:"nested",parentId:"coffee"},
+  {id:"missing",parentId:"unknown"},{id:"retired",archived:true},{id:"blocked",parentId:"retired"}
+ ].map(c=>({name:c.id,type:"EXPENSE",archived:false,...c}))];
+ const index=categoryIndex(cats);
+ assert.equal(index.parents.has("empty"),true);
+ assert.equal(index.accepts({id:"empty",kind:"EXPENSE"}),false);
+ assert.equal(index.accepts({id:"pay",kind:"EXPENSE"}),false);
+ assert.equal(index.accepts({id:"pay",kind:"INCOME"}),true);
+ assert.deepEqual(cats.filter(c=>index.accepts({id:c.id,kind:"EXPENSE"})).map(c=>c.id),["coffee2","standalone"]);
+});
+
+test("a selected budget group replaces exact children and covers new children",()=>{
+ const {includeBudgetCategory}=load("budgetIdentity");
+ const add=(selected,category)=>includeBudgetCategory({selected,category,cats:categoryFixture});
+ assert.deepEqual(add(["coffee","coffee2"],{id:"food"}),["coffee2","food"]);
+ assert.deepEqual(add(["food"],{id:"new",parentId:"food"}),["food"]);
+ assert.deepEqual(add(["food"],{id:"coffee2",parentId:"other"}),["food","coffee2"]);
+ assert.deepEqual(add(["food"],{id:"food"}),["food"]);
+});
+
+test("CSV preview identifies the unavailable category without exposing IDs",()=>{
+ const index=categoryIndex(categoryFixture);
+ const issue=id=>index.postingProblem({id,kind:"EXPENSE"});
+ assert.equal(issue("coffee"),"");
+ assert.match(issue("food"),/Ăn uống là nhóm/);
+ assert.match(issue("archived"),/Đồ cũ › Máy ảnh đã lưu trữ/);
+ assert.match(issue("pay"),/Lương không đúng loại/);
+ assert.equal(issue("missing-id"),"Không tìm thấy danh mục trong sổ này.");
+});

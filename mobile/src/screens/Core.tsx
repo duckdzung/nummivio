@@ -1,5 +1,5 @@
 import {productionRelease,registrationMode,passwordRecoveryEnabled} from "../releaseConfig";
-import {SelectField} from "../Selection";
+import {SelectField,type SelectOption} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {EntryRow,DayTitle,DayFooter,type Group} from "../TransactionRows";
 import React,{useMemo,useState,useEffect,useRef} from "react";
@@ -224,13 +224,27 @@ function Total({n,size=font.total,emphasis=false}:{n:number;size?:number;emphasi
 type Filters={kind:string;wallet:string;category:string};
 const blankFilters:Filters={kind:"",wallet:"",category:""};
 function FilterPanel({filters,data,index,apply,close}:{filters:Filters;data:Books;index:Index;apply:(f:Filters)=>void;close:()=>void}){
- const [draft,D]=useState(filters),[open,O]=useState<keyof Filters|null>(null);
- const catList=data.categories.filter(c=>!draft.kind||c.type===draft.kind).slice().sort((a,b)=>index.path(a.id).localeCompare(index.path(b.id),"vi"));
- const groups:Record<keyof Filters,{label:string;all:string;options:[string,string][]}>={
-   kind:{label:"Loại giao dịch",all:"Mọi loại",options:Object.entries(kindNames)},wallet:{label:"Ví",all:"Mọi ví",options:data.wallets.map(w=>[w.id,w.name+(w.archived?" · Đã lưu trữ":"")])},category:{label:"Danh mục",all:"Mọi danh mục",options:catList.map(c=>[c.id,index.path(c.id)+(index.parents.has(c.id)?" · Cả nhóm":"")])}
+ const [draft,D]=useState(filters);
+ const catList=data.categories.filter(c=>!draft.kind||c.type===draft.kind).sort((a,b)=>index.path(a.id).localeCompare(index.path(b.id),"vi"));
+ const groups:Record<keyof Filters,{label:string;all:string;options:SelectOption[]}>={
+   kind:{label:"Loại giao dịch",all:"Mọi loại",options:Object.entries(kindNames).map(([id,title])=>({id,title}))},
+   wallet:{label:"Ví",all:"Mọi ví",options:data.wallets.map(w=>({id:w.id,title:w.name+(w.archived?" · Đã lưu trữ":"")}))},
+   category:{label:"Danh mục",all:"Mọi danh mục",options:catList.map(c=>({
+     id:c.id,title:index.path(c.id),icon:categoryIcon(c.name,c.type,c.icon),
+     meta:[!draft.kind?kindNames[c.type]:"",index.parents.has(c.id)?"Cả nhóm":"",c.archived?"Đã lưu trữ":""].filter(Boolean).join(" · ")
+   }))}
  };
+ function change({key,id}:{key:keyof Filters;id:string}){
+   D(prev=>({...prev,[key]:id,...(key==="kind"&&id&&index.cats.get(prev.category)?.type!==id?{category:""}:{})}));
+ }
  return <BottomSheet title="Lọc giao dịch" onClose={close} footer={<Btn primary title="Áp dụng" onPress={()=>apply(draft)}/>}>
- {(Object.keys(groups) as (keyof Filters)[]).filter(k=>k!=="category"||!["TRANSFER","ADJUSTMENT"].includes(draft.kind)).map(k=>{const g=groups[k];return <SelectField key={k} label={g.label} appearance="row" mode={k==="kind"?"menu":"sheet"} icon={k==="wallet"?"wallet":k==="category"?"category":"transfer"} choices={[{id:"",title:g.all},...g.options.map(([id,title])=>({id,title}))]} value={draft[k]} onChange={id=>D(prev=>({...prev,[k]:id,...(k==="kind"?{category:""}:{})}))}/>})}
+ {(Object.keys(groups) as (keyof Filters)[]).filter(k=>k!=="category"||!["TRANSFER","ADJUSTMENT"].includes(draft.kind)).map(k=>{
+   const g=groups[k];
+   return <SelectField key={k} label={g.label} appearance="row" mode={k==="kind"?"menu":"sheet"}
+     icon={k==="wallet"?"wallet":k==="category"?"category":"transfer"} searchable={k==="category"}
+     triggerText={k==="category"&&draft.category?index.scopeLabel(draft.category):undefined}
+     choices={[{id:"",title:g.all},...g.options]} value={draft[k]} onChange={id=>change({key:k,id})}/>;
+ })}
  {Object.values(draft).some(Boolean)&&<ActionRow label="Đặt lại" icon="refresh" endIcon={null} onPress={()=>D(blankFilters)}/>}
 
  </BottomSheet>;
@@ -253,7 +267,7 @@ function FilterChips({filters,index,onRemove,onClear}:{filters:Filters;index:Ind
   const active=([
     ["kind",filters.kind?kindNames[filters.kind]||filters.kind:""],
     ["wallet",filters.wallet?index.walletName(filters.wallet):""],
-    ["category",filters.category?index.path(filters.category):""],
+    ["category",filters.category?index.scopeLabel(filters.category):""],
   ] as [keyof Filters,string][]).filter(([,v])=>!!v);
   if(!active.length)return null;
   return <View accessibilityLabel="Bộ lọc đang dùng" style={{flexDirection:"row",flexWrap:"wrap",gap:space.xs,alignItems:"center",paddingBottom:2}}>

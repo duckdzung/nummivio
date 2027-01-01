@@ -6,7 +6,7 @@ import {Icon,type IconName} from "./brand";
 import {Words,ActionRow,BottomSheet,SearchBox,ModalLayer,restoreFocus} from "./LedgerUI";
 import {MotionSurface} from "./motion";
 import {useTheme,font,space,radius} from "./theme";
-import {normalizeSearch} from "./ledger";
+import {searchWords} from "./ledger";
 
 export type SelectOption={id:string;title:string;meta?:string;icon?:IconName;disabled?:boolean};
 type Anchor={x:number;y:number;width:number;height:number};
@@ -20,8 +20,8 @@ export function menuPlacement(anchor:Anchor,viewport:{width:number;height:number
  return {left:x,top:Math.max(top,opensAbove?anchor.y-height-4:anchor.y+anchor.height+4),width,height,opensAbove};
 }
 export function SelectionSheet({title,choices,value,onChange,onClose,empty="Chưa có lựa chọn phù hợp.",searchable=false,extra}:{title:string;choices:SelectOption[];value:string;onChange:(v:string)=>void;onClose:()=>void;empty?:string;searchable?:boolean;extra?:React.ReactNode}){
- const [query,Q]=useState(""),q=normalizeSearch(query);
- const filtered=choices.filter(x=>normalizeSearch(x.title+" "+(x.meta||"")).includes(q));
+ const [query,Q]=useState("");
+ const filtered=choices.filter(x=>searchWords({text:x.title+" "+(x.meta||""),query}));
  const long=searchable||choices.length>7;
  const rows=<>{filtered.map(x=><ActionRow key={x.id} label={x.title} caption={x.meta} icon={x.icon} selected={x.id===value} disabled={x.disabled} endIcon={null} onPress={()=>{Keyboard.dismiss();onChange(x.id);onClose()}}/>)}
  {!filtered.length&&<Words muted size={font.label}>{query?"Không tìm thấy kết quả":empty}</Words>}{extra}</>;

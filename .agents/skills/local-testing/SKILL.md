@@ -16,6 +16,7 @@ Run focused commands in the directory shown. Combine rows for changes spanning c
 | Change | Directory and command | CI job and expected behavior |
 | --- | --- | --- |
 | Ledger search and arithmetic | mobile · `npm run test:ui` | mobile · search respects filters, calculator uses exact integer VND |
+| Category selection and archive | mobile · `npm run test:ui` and `npm run test:web` | Match Vietnamese words across paths, keep archived history, reject unavailable posting categories, deduplicate budget groups and close only the top sheet on Escape |
 | Report category drill-downs | mobile · `npm run test:ui` | mobile · parent and child lists use the same period, wallet and type as the breakdown, including future-dated entries |
 | API origins, session storage, update manifests | mobile · `npm run test:release` | mobile · reject unsafe URLs and malformed metadata, isolate sessions by origin |
 | Error copy, drafts, undo, balance preview, session expiry | mobile · `npm run test:ui` | mobile · server text never reaches the user, a draft returns only to its owner, undo is offered only when the entry can be posted again |

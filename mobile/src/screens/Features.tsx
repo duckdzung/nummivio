@@ -480,7 +480,7 @@ function ReportTransactionRows({tx,cats,wallets,wallet,edit}:{
  return tx.length?<>{groupDays(sortTx(tx),wallet).map(g=><DayGroup key={g.title} g={g} index={index} wallet={wallet} open={x=>edit?.(x,wallet)}/>)}</>:<Empty title="Không có giao dịch trong kỳ"/>;
 }
 
-type Dest = "root"|"account"|"cats"|"rules"|"data"|"csv"|"backup";
+type Dest = "root"|"account"|"theme"|"cats"|"rules"|"data"|"csv"|"backup";
 type CatalogProps={api:ApiClient;back:()=>void;changed:(message?:string)=>void;feedback:(message:string)=>void;refreshKey:number;active:boolean};
 export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onLogout,onClose,refreshKey=0,active=true}:Props) {
   const theme=useTheme();
@@ -490,6 +490,7 @@ export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onL
   const p={api,back,changed:(message?:string)=>onChanged?.(message),feedback:(message:string)=>onFeedback?.(message),refreshKey,active};
   const renderRoute=()=>{
   if(dest==="account")return <AccountSettings {...p} logout={onLogout} onSignedOutFeedback={onSignedOutFeedback}/>;
+  if(dest==="theme")return <ThemeSettings back={back}/>;
   if(dest==="cats")return <CategoriesSettings {...p}/>;
   if(dest==="rules")return <RecurringSettings {...p}/>;
    if(dest==="csv")return <CsvSettings {...p}/>;
@@ -505,22 +506,29 @@ export function SettingsScreen({api,onChanged,onFeedback,onSignedOutFeedback,onL
 }
 
 const themeChoices = [
-  {id:"system",title:"Theo hệ thống"},
-  {id:"light",title:"Sáng"},
-  {id:"dark",title:"Tối"},
-];
+  ["system","Theo hệ thống","appearance"],
+  ["light","Sáng","light-mode"],
+  ["dark","Tối","dark-mode"],
+] as const;
 
-function SettingsHome({api,refreshKey,open:G,close:onClose}:{api:ApiClient;refreshKey:number;open:(v:Dest)=>void;close?:()=>void}) {
+function ThemeSettings({back}:{back:()=>void}) {
   const {preference,chooseTheme}=useThemePreference();
   const [themeError,setThemeError]=useState("");
+  return <Screen title="Giao diện" back={back}>
+    <View>{themeChoices.map(([id,title,icon])=><Line key={id} title={title} icon={icon} selected={id===preference}
+      mark={id===preference?"check":null}
+      go={()=>setThemeError(chooseTheme(id)?"":"Không thể lưu. Hãy thử lại.")}/>)}</View>
+    <Notice error={themeError}/>
+  </Screen>;
+}
+
+function SettingsHome({api,refreshKey,open:G,close:onClose}:{api:ApiClient;refreshKey:number;open:(v:Dest)=>void;close?:()=>void}) {
   const r=useData(async()=>{const [cats,rules]=await Promise.all([api.get<Cat[]>("/categories"),api.get<Rule[]>("/recurring")]);
     return {expenses:cats.filter(c=>!c.archived&&c.type==="EXPENSE").length,incomes:cats.filter(c=>!c.archived&&c.type==="INCOME").length,
       active:rules.filter(x=>x.active).length,total:rules.length}},[api,refreshKey],"settings-home");
   return <Screen title="Cài đặt" backLabel="Đóng" back={onClose}>
     <View><Line title="Tài khoản & bảo mật" icon="profile" go={()=>G("account")}/>
-    <SelectField label="Giao diện" labelMode="inline" appearance="row" icon="settings" choices={themeChoices}
-      value={preference} onChange={value=>setThemeError(chooseTheme(value)?"":"Không thể lưu giao diện. Vui lòng thử lại.")}/>
-    <Notice error={themeError}/>
+    <Line title="Giao diện" icon="appearance" go={()=>G("theme")}/>
     <Line title="Danh mục" icon="category" meta={r.data?r.data.expenses+" chi · "+r.data.incomes+" thu":undefined} go={()=>G("cats")}/>
     <Line title="Giao dịch định kỳ" icon="recurring" meta={r.data?.active?r.data.active+" đang chạy":undefined} go={()=>G("rules")}/>
     <Line title="Dữ liệu & riêng tư" icon="backup" go={()=>G("data")}/><AppUpdateSetting api={api}/></View>

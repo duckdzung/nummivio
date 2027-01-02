@@ -661,4 +661,46 @@ class FeatureIntegrationTest {
         // A future stop frees later months for other writers without touching history.
         post(me,"budget-plans",Map.of("month",apr.toString(),"limit",1000,"name","Later","icon","travel","categoryIds",List.of(cat)));
     }
+
+    @Test void savingsWalletKeepsDepositDetailsAndDropsThemWhenReclassified() {
+        String me=account();
+        var created=post(me,"wallets",Map.of("name","Sổ 12 tháng","type","SAVINGS","openingBalance",100000000,"icon","savings",
+            "bankName"," Vietcombank ","rateBps",470,"termMonths",12,"startDate","2027-01-02","maturityDate","2028-01-02"));
+        assertThat(created.get("bankName")).isEqualTo("Vietcombank");
+        assertThat(created.get("rateBps")).isEqualTo(470);
+        assertThat(created.get("termMonths")).isEqualTo(12);
+        assertThat(created.get("startDate")).isEqualTo("2027-01-02");
+        assertThat(created.get("maturityDate")).isEqualTo("2028-01-02");
+        String id=created.get("id").toString();
+        var patched=patch(me,"wallets/"+id,Map.of("rateBps",500));
+        assertThat(patched.get("rateBps")).isEqualTo(500);
+        assertThat(patched.get("bankName")).isEqualTo("Vietcombank");
+        assertThat(patch(me,"wallets/"+id,Map.of("type","BANK")).get("bankName")).isNull();
+        assertThat(patch(me,"wallets/"+id,Map.of("type","SAVINGS")).get("rateBps")).isNull();
+    }
+
+    @Test void savingsDetailsRequireASavingsWalletAndValidValues() {
+        String me=account(),cash=wallet(me,"Cash",0);
+        status(me,HttpMethod.POST,"wallets",Map.of("name","Cash","type","CASH","openingBalance",0,"icon","cash","rateBps",470),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.PATCH,"wallets/"+cash,Map.of("rateBps",470),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","rateBps",2001),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","termMonths",0),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","startDate","2027-06-01","maturityDate","2027-01-01"),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","bankName","x".repeat(101)),HttpStatus.BAD_REQUEST);
+    }
+
+    @Test void backupRoundTripPreservesSavingsDetailsAndRejectsInvalidOnes() {
+        String me=account();
+        post(me,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",50000000,"icon","savings",
+            "bankName","VCB","rateBps",470,"termMonths",12,"startDate","2027-01-02","maturityDate","2028-01-02"));
+        var snap=exchange(me,HttpMethod.GET,"backup",null,com.fasterxml.jackson.databind.node.ObjectNode.class).getBody();
+        assertThat(snap.path("wallets").get(0).path("rateBps").asInt()).isEqualTo(470);
+        status(me,HttpMethod.POST,"backup/restore",snap,HttpStatus.NO_CONTENT);
+        var restored=rows(me,"wallets");
+        assertThat(restored.get(0).get("bankName")).isEqualTo("VCB");
+        assertThat(number(restored.get(0),"balance")).isEqualTo(50000000);
+        var invalid=snap.deepCopy();
+        ((com.fasterxml.jackson.databind.node.ObjectNode)invalid.path("wallets").get(0)).put("rateBps",2001);
+        status(me,HttpMethod.POST,"backup/restore",invalid,HttpStatus.BAD_REQUEST);
+    }
 }

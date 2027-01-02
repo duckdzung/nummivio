@@ -7,7 +7,7 @@
 Top-level JSON: `{version:1,wallets:[],categories:[],tags:[],transactions:[],transactionTags:[],budgets:[],goals:[],contributions:[],recurring:[]}`.
 
 Arrays contain:
-- wallets: id, name, type, openingBalance, icon, archived
+- wallets: id, name, type, openingBalance, icon, archived, plus optional savings details bankName, rateBps (annual basis points), termMonths, startDate, maturityDate; details are rejected on non-SAVINGS wallets and validated like the API. Older snapshots without them stay valid; older servers ignore these fields.
 - categories: id, name, type, icon, parentId, archived
 - tags: id, name
 - transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt, optional sortOrder

@@ -21,6 +21,7 @@ import {Words,Heading,IconButton,Rule,Segment,SearchBox,Sheet,BottomSheet,Action
 import {FlowPair} from "../ReportVisualization";
 import {MonthChooser,CalendarGrid} from "../Calendar";
 import {WalletEditor} from "../WalletEditor";
+import {SavingsBook,annualRate} from "../SavingsBook";
 import {dayName,shortDate,isoLocal,monthLabel,shiftMonth,makeIndex,money,signed,sortTx,matches,groupDays,txAmount,walletPath,walletKinds,kindNames,type Index,type Wallet,type Tx,type Books,type DraftRoute} from "../ledger";
 function ErrorLine({ s }: { s: string }) {
   const c = useTheme();
@@ -411,23 +412,45 @@ export function WalletsScreen({api,books,onEdit,onRefresh,refreshing,active,onWa
  useEffect(()=>{onWalletContext(w?.id);},[w,onWalletContext]);
  useEffect(()=>{if(!active||!wid||edit||menu||archive)return;const h=BackHandler.addEventListener("hardwareBackPress",()=>{W(null);return true;});return()=>h.remove();},[active,wid,edit,menu,archive]);
  async function setArchived(){if(!w||lock.current)return;lock.current=true;B(true);A(false);X("");try{await api.patch("/wallets/"+w.id,{archived:!w.archived});onChanged(w.archived?"Đã khôi phục ví.":"Đã lưu trữ ví.");}catch(e){X(errorMessage(e));}finally{lock.current=false;B(false);}}
- const editor=edit&&<WalletEditor api={api} wallet={edit==="new"?undefined:edit} onClose={()=>E(null)} onSaved={saved=>{E(null);W(saved.id);onChanged(edit==="new"?"Đã tạo ví.":"Đã cập nhật ví.");}}/>;
+ const editor=edit&&<WalletEditor api={api} wallet={edit==="new"?undefined:edit} onClose={()=>E(null)} onSaved={saved=>{E(null);W(saved.id);onChanged((edit==="new"?"Đã tạo ":"Đã cập nhật ")+(saved.type==="SAVINGS"?"sổ tiết kiệm.":"ví."));}}/>;
  const renderRoute=()=>{
  if(w)return <><SectionList style={{flex:1}} sections={grouped} keyExtractor={t=>t.id} stickySectionHeadersEnabled={false} contentContainerStyle={{paddingHorizontal:gutter,paddingTop:5,paddingBottom:18}}
   refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}
   ListHeaderComponent={<View style={{gap:space.sm}}><View style={{flexDirection:"row",alignItems:"center"}}><IconButton name="back" label="Trở về danh sách ví" onPress={()=>W(null)}/><View style={{flex:1}}><Words size={font.title} weight="600" header>{w.name}</Words></View><IconButton name="settings" label="Tùy chọn ví" onPress={()=>M(true)} disabled={busy}/></View>
-    <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={walletIcon(w.type,w.icon)} size={19}/><Words size={font.small} muted>{"Số dư"}{w.archived?" · Đã lưu trữ":""}</Words></View><Total n={w.balance}/><Rule/>{!!error&&<Words danger>{error}</Words>}</View>}
-  renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>} renderItem={({item})=><EntryRow entry={item} index={index} wallet={w.id} open={()=>onEdit({tx:item})}/>} ListEmptyComponent={<StateArt name="transaction-empty" compact title="Chưa có giao dịch trong ví này"/>}/>
+    {w.type==="SAVINGS"?<SavingsBook wallet={w}/>:<>
+      <View style={{flexDirection:"row",alignItems:"center",gap:space.sm}}><Icon name={walletIcon(w.type,w.icon)} size={19}/><Words size={font.small} muted>{"Số dư"}{w.archived?" · Đã lưu trữ":""}</Words></View><Total n={w.balance}/><Rule/>
+    </>}{!!error&&<Words danger>{error}</Words>}</View>}
+  renderSectionHeader={({section})=><DayTitle g={section}/>} renderSectionFooter={()=> <DayFooter/>} renderItem={({item})=><EntryRow entry={item} index={index} wallet={w.id} open={()=>onEdit({tx:item})}/>}
+  ListEmptyComponent={w.type==="SAVINGS"?<StateArt name="transaction-empty" compact title="Sổ chưa có giao dịch" description={w.archived?undefined:"Khi ngân hàng trả lãi, chọn Ghi khoản để ghi lại khoản thu."}/>:<StateArt name="transaction-empty" compact title="Chưa có giao dịch trong ví này"/>}/>
   {!w.archived&&<View style={{paddingHorizontal:gutter,paddingVertical:10}}><Btn primary icon="plus" title="Ghi khoản" onPress={()=>onEdit({walletId:w.id})}/></View>}
   {editor}
-  {menu&&<BottomSheet title={w.name} onClose={()=>M(false)}><ActionRow label="Sửa ví" icon="edit" onPress={()=>{M(false);E(w);}}/>{!w.archived&&<ActionRow label="Chuyển sang ví khác" icon="transfer" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"TRANSFER"});}}/>}{!w.archived&&<ActionRow label="Điều chỉnh số dư" icon="adjustment" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"ADJUSTMENT"});}}/>}<ActionRow label={w.archived?"Khôi phục ví":"Lưu trữ ví"} icon={w.archived?"restore":"archive"} onPress={()=>{M(false);A(true);}}/></BottomSheet>}
+  {menu&&<BottomSheet title={w.name} onClose={()=>M(false)}><ActionRow label={w.type==="SAVINGS"?"Sửa sổ tiết kiệm":"Sửa ví"} icon="edit" onPress={()=>{M(false);E(w);}}/>{!w.archived&&<ActionRow label="Chuyển sang ví khác" icon="transfer" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"TRANSFER"});}}/>}{!w.archived&&<ActionRow label="Điều chỉnh số dư" icon="adjustment" onPress={()=>{M(false);onEdit({walletId:w.id,kind:"ADJUSTMENT"});}}/>}<ActionRow label={w.archived?"Khôi phục ví":"Lưu trữ ví"} icon={w.archived?"restore":"archive"} onPress={()=>{M(false);A(true);}}/></BottomSheet>}
   {archive&&<Confirm title={w.archived?"Khôi phục ví?":"Lưu trữ ví?"} detail="Lịch sử giao dịch và số dư được giữ nguyên." cancel={()=>A(false)} confirm={w.archived?"Khôi phục":"Lưu trữ"} action={()=>void setArchived()}/>}
  </>;
  const list=books.wallets.filter(w=>!w.archived||archivedVisible),hasArchived=books.wallets.some(w=>w.archived),total=books.wallets.reduce((n,v)=>n+v.balance,0);
  return <><ScrollView contentContainerStyle={{paddingHorizontal:gutter,paddingTop:5,paddingBottom:18,gap:space.md}} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh}/>}>
   <Heading title="Ví"><IconButton name="plus" label="Tạo ví mới" onPress={()=>E("new")}/></Heading>
   <View style={{gap:space.sm,paddingTop:5,paddingBottom:12}}><Words size={font.small} muted>Số dư tất cả ví</Words><Total n={total}/>{hasArchived&&<Words muted size={font.small}>Bao gồm ví đã lưu trữ.</Words>}</View><Rule/>
-  {list.map(x=><React.Fragment key={x.id}><Pressable accessibilityRole="button" accessibilityLabel={x.name+", "+money(x.balance)} onPress={()=>{X("");W(x.id);}} style={{flexDirection:"row",alignItems:"center",gap:space.md,minHeight:60}}><Icon name={walletIcon(x.type,x.icon)} size={23}/><View style={{flex:1,gap:space.xxs}}><Words weight="500">{x.name}</Words>{(x.archived||!x.name.toLowerCase().includes((walletKinds[x.type]||"").toLowerCase()))&&<Words size={font.small} muted>{x.archived?"Đã lưu trữ":walletKinds[x.type]}</Words>}{stacked&&<Words weight="500">{money(x.balance)}</Words>}</View>{!stacked&&<Words weight="500" style={{maxWidth:"48%",textAlign:"right"}}>{money(x.balance)}</Words>}<Icon name="next" size={16}/></Pressable><Rule/></React.Fragment>)}
+  {list.map(x=>{
+   const kind=walletKinds[x.type]||"",saving=x.type==="SAVINGS"&&!x.archived;
+   const sub=x.archived?"Đã lưu trữ":x.maturityDate?"Đáo hạn "+shortDate(x.maturityDate,true):x.name.toLowerCase().includes(kind.toLowerCase())?"":kind;
+   const rate=saving&&x.rateBps!=null?annualRate(x.rateBps):"";
+   const amounts=<View style={{alignItems:stacked?"flex-start":"flex-end",gap:space.xs,maxWidth:stacked?"100%":"48%"}}>
+     <Words weight="500">{money(x.balance)}</Words>
+     {!!rate&&<Words size={font.small} weight="600" style={{color:c.action}}>{rate}</Words>}
+   </View>;
+   return <React.Fragment key={x.id}>
+     <Pressable accessibilityRole="button" accessibilityLabel={[x.name,money(x.balance),sub,rate].filter(Boolean).join(", ")} onPress={()=>{X("");W(x.id);}} style={{flexDirection:"row",alignItems:"center",gap:space.md,minHeight:60}}>
+       <Icon name={walletIcon(x.type,x.icon)} size={23}/>
+       <View style={{flex:1,gap:space.xs}}>
+         <Words weight="500">{x.name}</Words>
+         {!!sub&&<Words size={font.small} muted>{sub}</Words>}
+         {stacked&&amounts}
+       </View>
+       {!stacked&&amounts}
+       <Icon name="next" size={16}/>
+     </Pressable><Rule/>
+   </React.Fragment>;})}
   {!list.length&&(books.wallets.length?<Empty title="Không có ví đang hoạt động" body="Tạo ví để ghi thu, chi và theo dõi số dư."/>:<StateArt name="wallet-empty" title="Chưa có ví" description="Tạo ví để ghi thu, chi và theo dõi số dư."/>)}
   {!list.length&&<Btn primary title="Tạo ví" onPress={()=>E("new")}/>}
   {hasArchived&&<ActionRow label={archivedVisible?"Ẩn ví đã lưu trữ":"Hiện ví đã lưu trữ"} icon="archive" endIcon={null} onPress={()=>AV(!archivedVisible)}/>}

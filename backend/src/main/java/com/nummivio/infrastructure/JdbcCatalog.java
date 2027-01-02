@@ -3,6 +3,7 @@ package com.nummivio.infrastructure;
 import com.nummivio.application.Catalog;
 import com.nummivio.domain.CategoryTree;
 import com.nummivio.domain.Entry;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -29,6 +30,7 @@ public class JdbcCatalog implements Catalog {
   private static final String WALLETS =
       """
       select w.id,w.name,w.type,w.icon,w.archived,w.opening_balance,
+             w.bank_name,w.rate_bps,w.term_months,w.start_date,w.maturity_date,
              w.opening_balance + coalesce((
                select sum(case when t.to_wallet_id=w.id then t.amount
                                when t.type in ('TRANSFER','EXPENSE') then -t.amount
@@ -49,7 +51,12 @@ public class JdbcCatalog implements Catalog {
               row.getString("icon"),
               row.getBoolean("archived"),
               row.getLong("opening_balance"),
-              row.getBigDecimal("balance"));
+              row.getBigDecimal("balance"),
+              row.getString("bank_name"),
+              row.getObject("rate_bps", Integer.class),
+              row.getObject("term_months", Integer.class),
+              row.getObject("start_date", LocalDate.class),
+              row.getObject("maturity_date", LocalDate.class));
 
   private static final RowMapper<CategoryView> CATEGORY =
       (row, index) ->
@@ -83,33 +90,83 @@ public class JdbcCatalog implements Catalog {
           || !Set.of("CASH", "BANK", "E_WALLET", "SAVINGS", "OTHER").contains(change.type()))
         throw new IllegalArgumentException();
     }
+    String bank = bank(change.bankName());
+    if (change.rateBps() != null && (change.rateBps() < 0 || change.rateBps() > 2000)
+        || change.termMonths() != null && (change.termMonths() < 1 || change.termMonths() > 120)
+        || change.startDate() != null
+            && change.maturityDate() != null
+            && change.maturityDate().isBefore(change.startDate()))
+      throw new IllegalArgumentException();
     if (id == null) {
+      if (change.hasSavings() && !"SAVINGS".equals(change.type())) throw new IllegalArgumentException();
       long initial = change.openingBalance() == null ? 0 : change.openingBalance();
       if (initial < -Entry.MAX || initial > Entry.MAX) throw new IllegalArgumentException();
       quotas.requireRoom(owner, Quotas.Kind.WALLETS);
       id = UUID.randomUUID();
       db.update(
-          "insert into wallets(id,user_id,name,type,opening_balance,icon) values(?,?,?,?,?,?)",
+          "insert into wallets(id,user_id,name,type,opening_balance,icon,"
+              + "bank_name,rate_bps,term_months,start_date,maturity_date)"
+              + " values(?,?,?,?,?,?,?,?,?,?,?)",
           id,
           owner,
           change.name().trim(),
           change.type(),
           initial,
-          change.icon());
+          change.icon(),
+          bank,
+          change.rateBps(),
+          change.termMonths(),
+          change.startDate(),
+          change.maturityDate());
     } else {
       if (change.openingBalance() != null) throw new IllegalArgumentException();
-      db.update(
-          "update wallets set"
-              + " name=coalesce(?,name),type=coalesce(?,type),icon=coalesce(?,icon),archived=coalesce(?,archived)"
-              + " where user_id=? and id=?",
-          change.name(),
-          change.type(),
-          change.icon(),
-          change.archived(),
-          owner,
-          id);
+      // Savings details belong to SAVINGS wallets only; a type change off SAVINGS resets them.
+      String current =
+          change.type() == null && change.hasSavings()
+              ? db.queryForObject("select type from wallets where user_id=? and id=?", String.class, owner, id)
+              : null;
+      String target = change.type() != null ? change.type() : current;
+      if (change.hasSavings() && !"SAVINGS".equals(target)) throw new IllegalArgumentException();
+      if (change.type() != null && !"SAVINGS".equals(change.type())) {
+        db.update(
+            "update wallets set name=coalesce(?,name),type=coalesce(?,type),icon=coalesce(?,icon),"
+                + "archived=coalesce(?,archived),bank_name=null,rate_bps=null,term_months=null,"
+                + "start_date=null,maturity_date=null where user_id=? and id=?",
+            change.name(),
+            change.type(),
+            change.icon(),
+            change.archived(),
+            owner,
+            id);
+      } else {
+        db.update(
+            "update wallets set name=coalesce(?,name),type=coalesce(?,type),icon=coalesce(?,icon),"
+                + "archived=coalesce(?,archived),bank_name=coalesce(?,bank_name),"
+                + "rate_bps=coalesce(?,rate_bps),term_months=coalesce(?,term_months),"
+                + "start_date=coalesce(?,start_date),maturity_date=coalesce(?,maturity_date)"
+                + " where user_id=? and id=?",
+            change.name(),
+            change.type(),
+            change.icon(),
+            change.archived(),
+            bank,
+            change.rateBps(),
+            change.termMonths(),
+            change.startDate(),
+            change.maturityDate(),
+            owner,
+            id);
+      }
     }
     return db.queryForObject(WALLETS + " and w.id=?", WALLET, owner, id);
+  }
+
+  /** Blank input behaves as absent so a partial patch cannot wipe details by accident. */
+  private static String bank(String value) {
+    if (value == null) return null;
+    String bank = value.strip();
+    if (bank.length() > 100) throw new IllegalArgumentException();
+    return bank.isEmpty() ? null : bank;
   }
 
   @Override

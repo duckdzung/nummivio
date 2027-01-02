@@ -1,11 +1,30 @@
 package com.nummivio.application;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 public interface Catalog {
-  record Wallet(String name, String type, Long openingBalance, String icon, Boolean archived) {}
+  record Wallet(
+      String name,
+      String type,
+      Long openingBalance,
+      String icon,
+      Boolean archived,
+      String bankName,
+      Integer rateBps,
+      Integer termMonths,
+      LocalDate startDate,
+      LocalDate maturityDate) {
+    public boolean hasSavings() {
+      return bankName != null
+          || rateBps != null
+          || termMonths != null
+          || startDate != null
+          || maturityDate != null;
+    }
+  }
 
   record Category(
       String name,
@@ -24,7 +43,12 @@ public interface Catalog {
       String icon,
       boolean archived,
       long openingBalance,
-      BigDecimal balance) {}
+      BigDecimal balance,
+      String bankName,
+      Integer rateBps,
+      Integer termMonths,
+      LocalDate startDate,
+      LocalDate maturityDate) {}
 
   record CategoryView(
       UUID id, String name, String type, String icon, UUID parentId, boolean archived) {}

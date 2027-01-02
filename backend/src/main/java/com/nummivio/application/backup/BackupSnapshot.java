@@ -22,7 +22,25 @@ public record BackupSnapshot(
     List<Contribution> contributions,
     List<Rule> recurring) {
   public record Wallet(
-      UUID id, String name, String type, Long openingBalance, String icon, Boolean archived) {}
+      UUID id,
+      String name,
+      String type,
+      Long openingBalance,
+      String icon,
+      Boolean archived,
+      String bankName,
+      Integer rateBps,
+      Integer termMonths,
+      LocalDate startDate,
+      LocalDate maturityDate) {
+    public boolean hasSavings() {
+      return bankName != null
+          || rateBps != null
+          || termMonths != null
+          || startDate != null
+          || maturityDate != null;
+    }
+  }
 
   public record Category(
       UUID id, String name, String type, String icon, UUID parentId, Boolean archived) {}

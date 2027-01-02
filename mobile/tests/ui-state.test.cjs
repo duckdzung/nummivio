@@ -403,3 +403,16 @@ test("CSV preview identifies the unavailable category without exposing IDs",()=>
  assert.match(issue("pay"),/Lương không đúng loại/);
  assert.equal(issue("missing-id"),"Không tìm thấy danh mục trong sổ này.");
 });
+
+test("savings helpers clamp month ends and estimate interest",()=>{
+ const {addMonths,projectedInterest}=load("ledger");
+ assert.equal(addMonths("2027-01-31",1),"2027-02-28");
+ assert.equal(addMonths("2028-01-31",1),"2028-02-29");
+ assert.equal(addMonths("2027-01-02",12),"2028-01-02");
+ assert.equal(addMonths("2027-11-15",3),"2028-02-15");
+ const book={id:"w",name:"Sổ",type:"SAVINGS",balance:100000000,openingBalance:100000000,archived:false,rateBps:470,termMonths:12};
+ assert.equal(projectedInterest(book),4700000);
+ assert.equal(projectedInterest({...book,balance:0}),0);
+ assert.equal(projectedInterest({...book,rateBps:null}),0);
+ assert.equal(projectedInterest({id:"w",name:"x",type:"CASH",balance:5,openingBalance:0,archived:false}),0);
+});

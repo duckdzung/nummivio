@@ -1,11 +1,20 @@
 /** Read models and display rules shared by the transaction editor and the ledger. */
-export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean};
+export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean; bankName?:string|null; rateBps?:number|null; termMonths?:number|null; startDate?:string|null; maturityDate?:string|null};
 export type Category = {id:string; name:string; type:string; icon?:string; parentId?:string|null; archived:boolean};
 export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string; clientRequestId?:string|null; sortOrder?:number|null};
 export type Books = {wallets:Wallet[];categories:Category[];transactions:Tx[]};
 export type DraftRoute = {tx?:Tx; walletId?:string; date?:string; kind?:string};
 export const kindNames:Record<string,string> = {EXPENSE:"Khoản chi",INCOME:"Khoản thu",TRANSFER:"Chuyển ví",ADJUSTMENT:"Điều chỉnh"};
 export const walletKinds:Record<string,string>={CASH:"Tiền mặt",BANK:"Ngân hàng",E_WALLET:"Ví điện tử",SAVINGS:"Tiết kiệm",OTHER:"Khác"};
+/** Common deposit terms offered by Vietnamese banks. */
+export const savingsTerms=[1,3,6,9,12,13,15,18,24,36];
+/** Maturity date of a term deposit; a day beyond the target month's last day clamps (31/1 +1 month → 28/2). */
+export function addMonths(iso:string,months:number){
+  const [y,m,d]=iso.split("-").map(Number),last=new Date(y,m-1+months+1,0,12).getDate();
+  return isoLocal(new Date(y,m-1+months,Math.min(d,last),12));
+}
+/** Estimated interest of a savings book: balance × annual rate (bps) × term ÷ 12. Display only; the ledger stays authoritative. */
+export function projectedInterest(w:{balance:number;rateBps?:number|null;termMonths?:number|null}){return w.rateBps!=null&&w.termMonths!=null&&w.balance>0?Math.round(w.balance*w.rateBps*w.termMonths/120000):0;}
 const fmt = new Intl.NumberFormat("vi-VN");
 export const money=(n:number)=>fmt.format(n)+" ₫";
 export const signed=(n:number)=>(n<0?"−":n>0?"+":"")+money(Math.abs(n));

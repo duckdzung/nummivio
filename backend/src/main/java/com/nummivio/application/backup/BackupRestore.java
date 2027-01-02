@@ -126,13 +126,26 @@ final class BackupRestore {
   }
 
   private Wallet wallet(Wallet wallet) {
+    var type = required(wallet.type());
+    if (wallet.hasSavings() && !"SAVINGS".equals(type)) throw invalid();
+    if (wallet.rateBps() != null && (wallet.rateBps() < 0 || wallet.rateBps() > 2000)
+        || wallet.termMonths() != null && (wallet.termMonths() < 1 || wallet.termMonths() > 120)
+        || wallet.startDate() != null
+            && wallet.maturityDate() != null
+            && wallet.maturityDate().isBefore(wallet.startDate()))
+      throw invalid();
     return new Wallet(
         id(wallets, wallet.id()),
         name(wallet.name()),
-        required(wallet.type()),
+        type,
         signed(wallet.openingBalance()),
         icon(wallet.icon()),
-        required(wallet.archived()));
+        required(wallet.archived()),
+        wallet.bankName(),
+        wallet.rateBps(),
+        wallet.termMonths(),
+        wallet.startDate(),
+        wallet.maturityDate());
   }
 
   private Category category(Category category) {

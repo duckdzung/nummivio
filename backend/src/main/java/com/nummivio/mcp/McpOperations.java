@@ -14,6 +14,10 @@ final class McpOperations {
   private static final Map<String, Object> BOOLEAN = Map.of("type", "boolean");
   private static final Map<String, Object> UUIDS = Map.of("type", "array", "items", UUID);
   private static final Map<String, Object> WALLET_TYPE = choices("CASH", "BANK", "E_WALLET", "SAVINGS", "OTHER");
+  private static final Map<String, Object> RATE_BPS =
+      Map.of("type", "integer", "description", "Annual savings rate in basis points, e.g. 470 = 4.7%/year");
+  private static final Map<String, Object> TERM_MONTHS =
+      Map.of("type", "integer", "description", "Deposit term in months, 1 to 120");
   private static final Map<String, Object> CATEGORY_TYPE = choices("EXPENSE", "INCOME");
   static final Map<String, Object> APPLY = choices("MONTH", "FUTURE");
   static final Map<String, Object> ENTRY_TYPE = choices("EXPENSE", "INCOME", "TRANSFER", "ADJUSTMENT");
@@ -44,10 +48,14 @@ final class McpOperations {
       handoff("DELETE", "/me", "delete_account", "Open Nummivio to confirm permanent account deletion.",
           "Open Settings in Nummivio to confirm account deletion."),
       get("/wallets", "list_wallets", "List wallets and their balances in VND."),
-      write("POST", "/wallets", "create_wallet", "Create a wallet with an optional opening balance.",
-          body(Map.of("name", STRING, "type", WALLET_TYPE, "openingBalance", MONEY, "icon", STRING), "name", "type")),
-      write("PATCH", "/wallets/{id}", "update_wallet", "Rename, reclassify, or archive a wallet.",
-          body(Map.of("name", STRING, "type", WALLET_TYPE, "icon", STRING, "archived", BOOLEAN))),
+      write("POST", "/wallets", "create_wallet", "Create a wallet with an optional opening balance. SAVINGS wallets take optional deposit details: bankName, rateBps, termMonths, startDate and maturityDate.",
+          body(Map.of("name", STRING, "type", WALLET_TYPE, "openingBalance", MONEY, "icon", STRING,
+              "bankName", nullable(STRING), "rateBps", nullable(RATE_BPS), "termMonths", nullable(TERM_MONTHS),
+              "startDate", nullable(DATE), "maturityDate", nullable(DATE)), "name", "type")),
+      write("PATCH", "/wallets/{id}", "update_wallet", "Rename, reclassify, or archive a wallet. SAVINGS wallets take optional deposit details: bankName, rateBps, termMonths, startDate and maturityDate.",
+          body(Map.of("name", STRING, "type", WALLET_TYPE, "icon", STRING, "archived", BOOLEAN,
+              "bankName", nullable(STRING), "rateBps", nullable(RATE_BPS), "termMonths", nullable(TERM_MONTHS),
+              "startDate", nullable(DATE), "maturityDate", nullable(DATE)))),
       get("/categories", "list_categories", "List income and expense categories, including groups."),
       write("POST", "/categories", "create_category", "Create an income or expense category.",
           body(Map.of("name", STRING, "type", CATEGORY_TYPE, "icon", STRING, "parentId", nullable(UUID)), "name", "type")),

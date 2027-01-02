@@ -45,7 +45,10 @@ class JdbcBackups implements BackupStore {
         rows(
             owner,
             """
-            select id,name,type,opening_balance as "openingBalance",icon,archived from wallets where user_id=?
+            select id,name,type,opening_balance as "openingBalance",icon,archived,
+                   bank_name as "bankName",rate_bps as "rateBps",term_months as "termMonths",
+                   start_date as "startDate",maturity_date as "maturityDate"
+            from wallets where user_id=?
             """,
             Wallet.class),
         rows(
@@ -164,15 +167,21 @@ class JdbcBackups implements BackupStore {
   private void insertCatalog(UUID owner, BackupSnapshot snapshot) {
     for (var wallet : snapshot.wallets()) {
       db.update(
-          "insert into wallets(id,user_id,name,type,opening_balance,icon,archived)"
-              + " values(?,?,?,?,?,?,?)",
+          "insert into wallets(id,user_id,name,type,opening_balance,icon,archived,"
+                  + "bank_name,rate_bps,term_months,start_date,maturity_date)"
+                  + " values(?,?,?,?,?,?,?,?,?,?,?,?)",
           wallet.id(),
           owner,
           wallet.name(),
           wallet.type(),
           wallet.openingBalance(),
           wallet.icon(),
-          wallet.archived());
+          wallet.archived(),
+          wallet.bankName(),
+          wallet.rateBps(),
+          wallet.termMonths(),
+          wallet.startDate(),
+          wallet.maturityDate());
     }
     for (var category : snapshot.categories()) {
       db.update(

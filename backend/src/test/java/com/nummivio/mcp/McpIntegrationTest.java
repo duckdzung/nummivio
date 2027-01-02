@@ -139,9 +139,9 @@ class McpIntegrationTest {
         Map.of("protocolVersion", "2025-11-25", "capabilities", Map.of(), "clientInfo", Map.of("name", "e2e", "version", "1")));
     assertThat(initialized.path("result").path("protocolVersion").asText()).isEqualTo("2025-11-25");
     var writerTools = rpc(writer.token(), "tools/list", Map.of()).path("result").path("tools");
-    assertThat(writerTools.size()).isEqualTo(38);
+    assertThat(writerTools.size()).isEqualTo(40);
     var readerTools = rpc(reader.token(), "tools/list", Map.of()).path("result").path("tools");
-    assertThat(readerTools.size()).isLessThan(38).isPositive();
+    assertThat(readerTools.size()).isLessThan(writerTools.size()).isPositive();
     for (var tool : readerTools) assertThat(tool.path("annotations").path("readOnlyHint").asBoolean()).isTrue();
 
     Map<String, Object> walletInput = Map.of("body", Map.of("name", "E2E Cash", "type", "CASH", "openingBalance", 200000));
@@ -149,6 +149,16 @@ class McpIntegrationTest {
     assertThat(blocked.path("isError").asBoolean()).isTrue();
     var wallet = contents(call(writer.token(), "create_wallet", walletInput)).path("id").asText();
     assertThat(UUID.fromString(wallet)).isNotNull();
+    var open = Map.<String,Object>of("body", Map.of("name","Test","bankName","Bank","principal",100000,
+        "rateBps",400,"termMonths",12,"startDate","2024-01-01","existing",false,
+        "sourceWalletId",wallet,"clientRequestId",UUID.randomUUID().toString()));
+    assertThat(call(reader.token(),"open_savings",open).path("isError").asBoolean()).isTrue();
+    var term = contents(call(writer.token(),"open_savings",open));
+    assertThat(term.path("balance").asInt()).isEqualTo(100000);
+    var settled = contents(call(writer.token(),"close_savings",Map.of("id",term.path("id").asText(),
+        "body",Map.of("action","SETTLE","date","2024-02-01","actualInterest",0,
+            "destinationWalletId",wallet,"clientRequestId",UUID.randomUUID().toString()))));
+    assertThat(settled.path("archived").asBoolean()).isTrue();
     assertThat(contents(call(reader.token(), "list_wallets", Map.of())).size()).isZero();
     assertThat(contents(call(writer.token(), "get_profile", Map.of())).path("email").asText()).isEqualTo(alice);
 
@@ -198,7 +208,7 @@ class McpIntegrationTest {
               "io.modelcontextprotocol/clientCapabilities":{}}}}
             """)));
     assertThat(modern.statusCode()).as(modern.body()).isEqualTo(200);
-    assertThat(json.readTree(modern.body()).path("result").path("tools").size()).isEqualTo(38);
+    assertThat(json.readTree(modern.body()).path("result").path("tools").size()).isEqualTo(40);
 
     var page = send(writer.browser(), request("/mcp/connections").GET());
     assertThat(page.body()).contains("E2E client");

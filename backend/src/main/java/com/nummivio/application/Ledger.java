@@ -18,7 +18,8 @@ public interface Ledger {
       String note,
       Date createdAt,
       List<UUID> tagIds,
-      Integer sortOrder) {}
+      Integer sortOrder,
+      UUID interestFor) {}
 
   record Move(UUID anchorId, String placement) {
     public Move {

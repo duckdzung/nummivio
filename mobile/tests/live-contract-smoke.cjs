@@ -85,6 +85,15 @@ const iso=d=>d.toISOString().slice(0,10);
   const [profile,restoredWallets]=await Promise.all([restored.get("/me"),restored.get("/wallets")]);
   assert.equal(profile.id,account.id);
   assert.equal(restoredWallets.length,2);
+  const bank=restoredWallets.find(w=>w.type==="BANK");
+  const deposit={clientRequestId:crypto.randomUUID(),sourceWalletId:bank.id,existing:false,principal:50000,
+   name:"Fixture term",bankName:"Fixture",rateBps:470,termMonths:12,startDate:"2024-01-31"};
+  const term=await restored.post("/savings",deposit);
+  assert.equal((await restored.post("/savings",deposit)).id,term.id);
+  assert.equal((await restored.get("/wallets")).find(w=>w.id===bank.id).balance,2000);
+  const close={clientRequestId:crypto.randomUUID(),action:"SETTLE",date:"2025-01-31",destinationWalletId:bank.id,actualInterest:2350};
+  assert.equal((await restored.post(`/savings/${term.id}/close`,close)).balance,0);
+  assert.equal((await restored.get("/wallets")).find(w=>w.id===bank.id).balance,54350);
   const rotated=JSON.parse(a.memory.get(sessionKey));
   assert.deepEqual(rotated,restored.session);
   assert.notEqual(rotated.refreshToken,savedSession.refreshToken);

@@ -662,45 +662,89 @@ class FeatureIntegrationTest {
         post(me,"budget-plans",Map.of("month",apr.toString(),"limit",1000,"name","Later","icon","travel","categoryIds",List.of(cat)));
     }
 
-    @Test void savingsWalletKeepsDepositDetailsAndDropsThemWhenReclassified() {
-        String me=account();
-        var created=post(me,"wallets",Map.of("name","Sổ 12 tháng","type","SAVINGS","openingBalance",100000000,"icon","savings",
-            "bankName"," Vietcombank ","rateBps",470,"termMonths",12,"startDate","2027-01-02","maturityDate","2028-01-02"));
-        assertThat(created.get("bankName")).isEqualTo("Vietcombank");
-        assertThat(created.get("rateBps")).isEqualTo(470);
-        assertThat(created.get("termMonths")).isEqualTo(12);
-        assertThat(created.get("startDate")).isEqualTo("2027-01-02");
-        assertThat(created.get("maturityDate")).isEqualTo("2028-01-02");
-        String id=created.get("id").toString();
-        var patched=patch(me,"wallets/"+id,Map.of("rateBps",500));
-        assertThat(patched.get("rateBps")).isEqualTo(500);
-        assertThat(patched.get("bankName")).isEqualTo("Vietcombank");
-        assertThat(patch(me,"wallets/"+id,Map.of("type","BANK")).get("bankName")).isNull();
-        assertThat(patch(me,"wallets/"+id,Map.of("type","SAVINGS")).get("rateBps")).isNull();
+    private Map<String,Object> deposit(String source) {
+        var data=new HashMap<String,Object>(Map.of("clientRequestId",UUID.randomUUID(),"name","Sổ",
+            "bankName"," VCB ","principal",100000000,"rateBps",470,"termMonths",12,
+            "startDate","2024-02-29","existing",source==null));
+        if(source!=null)data.put("sourceWalletId",source);
+        return data;
+    }
+
+    @Test void fundedDepositProtectsPrincipalAndPostsOnlyConfirmedInterestOnce() {
+        String me=account(),bank=wallet(me,"Bank",150000000),other=account();
+        var open=deposit(bank);
+        status(other,HttpMethod.POST,"savings",open,HttpStatus.NOT_FOUND);
+        var book=post(me,"savings",open);
+        var id=book.get("id");
+        assertThat(post(me,"savings",open)).isEqualTo(book);
+        assertThat(book.get("maturityDate")).isEqualTo("2025-02-28");
+        assertThat(number(book,"balance")).isEqualTo(100000000);
+        status(me,HttpMethod.POST,"savings",deposit(bank),HttpStatus.CONFLICT);
+        assertThat(rows(me,"wallets")).hasSize(2);
+        assertThat(number(rows(me,"wallets").stream().filter(w->bank.equals(w.get("id"))).findFirst().orElseThrow(),"balance")).isEqualTo(50000000);
+        assertThat(number(summary(me,"2024-02-29","2024-02-29"),"balance")).isEqualTo(150000000);
+        status(me,HttpMethod.PATCH,"wallets/"+id,Map.of("type","BANK"),HttpStatus.NOT_FOUND);
+        status(me,HttpMethod.POST,"transactions",Map.of("type","TRANSFER","amount",1,"walletId",bank,
+            "toWalletId",id,"date","2024-03-01"),HttpStatus.BAD_REQUEST);
+        var close=Map.of("clientRequestId",UUID.randomUUID(),"action","SETTLE","date","2024-03-01",
+            "actualInterest",1234,"destinationWalletId",bank);
+        var route="savings/"+id+"/close";
+        status(other,HttpMethod.POST,route,close,HttpStatus.NOT_FOUND);
+        var result=post(me,route,close);
+        assertThat(number(result,"balance")).isZero();
+        assertThat(post(me,route,close)).isEqualTo(result);
+        var report=summary(me,"2024-02-29","2024-03-01");
+        assertThat(number(report,"income")).isEqualTo(1234);
+        assertThat(number(report,"balance")).isEqualTo(150001234);
+        var postings=rows(me,"transactions");
+        assertThat(postings).hasSize(3);
+        for(var tx:postings) {
+            status(me,HttpMethod.DELETE,"transactions/"+tx.get("id"),null,HttpStatus.BAD_REQUEST);
+            status(me,HttpMethod.PATCH,"transactions/"+tx.get("id"),Map.of("type","ADJUSTMENT",
+                "walletId",bank,"amount",1,"date","2024-03-01"),HttpStatus.BAD_REQUEST);
+        }
     }
 
     @Test void savingsDetailsRequireASavingsWalletAndValidValues() {
         String me=account(),cash=wallet(me,"Cash",0);
         status(me,HttpMethod.POST,"wallets",Map.of("name","Cash","type","CASH","openingBalance",0,"icon","cash","rateBps",470),HttpStatus.BAD_REQUEST);
         status(me,HttpMethod.PATCH,"wallets/"+cash,Map.of("rateBps",470),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","rateBps",2001),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","termMonths",0),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","startDate","2027-06-01","maturityDate","2027-01-01"),HttpStatus.BAD_REQUEST);
-        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",0,"icon","savings","bankName","x".repeat(101)),HttpStatus.BAD_REQUEST);
+        status(me,HttpMethod.POST,"wallets",Map.of("name","Sổ","type","SAVINGS"),HttpStatus.BAD_REQUEST);
+        for(var field:Map.of("rateBps",2001,"termMonths",0,"principal",0,"existing",false,
+            "bankName","x".repeat(101),"startDate","2099-01-01").entrySet()) {
+            var body=deposit(null);
+            body.put(field.getKey(),field.getValue());
+            status(me,HttpMethod.POST,"savings",body,HttpStatus.BAD_REQUEST);
+        }
+        assertThat(rows(me,"wallets")).hasSize(1);
     }
 
-    @Test void backupRoundTripPreservesSavingsDetailsAndRejectsInvalidOnes() {
-        String me=account();
-        post(me,"wallets",Map.of("name","Sổ","type","SAVINGS","openingBalance",50000000,"icon","savings",
-            "bankName","VCB","rateBps",470,"termMonths",12,"startDate","2027-01-02","maturityDate","2028-01-02"));
+    @Test void importedDepositRenewsWithBothInterestOptionsAndSurvivesRestore() {
+        String me=account(),bank=wallet(me,"Bank",0);
+        var first=post(me,"savings",deposit(null));
+        assertThat(rows(me,"transactions")).isEmpty();
+        var route="savings/"+first.get("id")+"/close";
+        var renew=new HashMap<String,Object>(Map.of("clientRequestId",UUID.randomUUID(),"action","RENEW_ALL",
+            "actualInterest",4700000,"date","2025-02-27","rateBps",500,"termMonths",1));
+        status(me,HttpMethod.POST,route,renew,HttpStatus.BAD_REQUEST);
+        renew.put("date","2025-02-28");
+        var second=post(me,route,renew);
+        assertThat(post(me,route,renew)).isEqualTo(second);
+        assertThat(number(second,"principal")).isEqualTo(104700000);
+        assertThat(number(second,"balance")).isEqualTo(104700000);
+        renew.put("clientRequestId",UUID.randomUUID());
+        renew.put("action","RENEW_PRINCIPAL");
+        renew.put("date","2025-03-28");
+        renew.put("actualInterest",400000);
+        renew.put("destinationWalletId",bank);
+        status(me,HttpMethod.POST,route,renew,HttpStatus.CONFLICT);
+        var third=post(me,"savings/"+second.get("id")+"/close",renew);
+        assertThat(number(third,"balance")).isEqualTo(104700000);
         var snap=exchange(me,HttpMethod.GET,"backup",null,com.fasterxml.jackson.databind.node.ObjectNode.class).getBody();
-        assertThat(snap.path("wallets").get(0).path("rateBps").asInt()).isEqualTo(470);
         status(me,HttpMethod.POST,"backup/restore",snap,HttpStatus.NO_CONTENT);
-        var restored=rows(me,"wallets");
-        assertThat(restored.get(0).get("bankName")).isEqualTo("VCB");
-        assertThat(number(restored.get(0),"balance")).isEqualTo(50000000);
-        var invalid=snap.deepCopy();
-        ((com.fasterxml.jackson.databind.node.ObjectNode)invalid.path("wallets").get(0)).put("rateBps",2001);
-        status(me,HttpMethod.POST,"backup/restore",invalid,HttpStatus.BAD_REQUEST);
+        ((com.fasterxml.jackson.databind.node.ObjectNode)snap.path("transactions").get(0)).put("amount",1);
+        status(me,HttpMethod.POST,"backup/restore",snap,HttpStatus.BAD_REQUEST);
+        assertThat(rows(me,"wallets").stream().map(w->number(w,"balance"))).containsExactlyInAnyOrder(0L,0L,400000L,104700000L);
+        assertThat(number(summary(me,"2025-02-28","2025-03-28"),"income")).isEqualTo(5100000);
     }
 }

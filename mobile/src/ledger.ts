@@ -1,7 +1,8 @@
 /** Read models and display rules shared by the transaction editor and the ledger. */
-export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean; bankName?:string|null; rateBps?:number|null; termMonths?:number|null; startDate?:string|null; maturityDate?:string|null};
+export type Wallet = {id:string; name:string; type:string; balance:number; openingBalance:number; icon?:string; archived:boolean; bankName?:string|null; rateBps?:number|null; termMonths?:number|null; startDate?:string|null; maturityDate?:string|null; principal?:number|null; closedDate?:string|null; actualInterest?:number|null};
+export const spendable=(w:Pick<Wallet,"type"|"archived">)=>!w.archived&&w.type!=="SAVINGS";
 export type Category = {id:string; name:string; type:string; icon?:string; parentId?:string|null; archived:boolean};
-export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string; clientRequestId?:string|null; sortOrder?:number|null};
+export type Tx = {id:string; type:string; amount:number; walletId:string; toWalletId?:string|null; categoryId?:string|null; date:string; note?:string|null; tagIds?:string[]; createdAt?:string; clientRequestId?:string|null; sortOrder?:number|null; interestFor?:string|null};
 export type Books = {wallets:Wallet[];categories:Category[];transactions:Tx[]};
 export type DraftRoute = {tx?:Tx; walletId?:string; date?:string; kind?:string};
 export const kindNames:Record<string,string> = {EXPENSE:"Khoản chi",INCOME:"Khoản thu",TRANSFER:"Chuyển ví",ADJUSTMENT:"Điều chỉnh"};
@@ -13,8 +14,15 @@ export function addMonths(iso:string,months:number){
   const [y,m,d]=iso.split("-").map(Number),last=new Date(y,m-1+months+1,0,12).getDate();
   return isoLocal(new Date(y,m-1+months,Math.min(d,last),12));
 }
-/** Estimated interest of a savings book: balance × annual rate (bps) × term ÷ 12. Display only; the ledger stays authoritative. */
-export function projectedInterest(w:{balance:number;rateBps?:number|null;termMonths?:number|null}){return w.rateBps!=null&&w.termMonths!=null&&w.balance>0?Math.round(w.balance*w.rateBps*w.termMonths/120000):0;}
+/** Round once to VND, even when the intermediate product exceeds safe integer range. */
+export function projectedInterest({principal,rateBps,termMonths}:Pick<Wallet,"principal"|"rateBps"|"termMonths">){
+  if(!principal||!rateBps||!termMonths)return 0;
+  return Number((BigInt(principal)*BigInt(rateBps)*BigInt(termMonths)+60000n)/120000n);
+}
+export function termStatus(date:string,today=isoLocal()){
+  const days=(Date.parse(date)-Date.parse(today))/86400000;
+  return days>0?`Còn ${days} ngày`:days===0?"Đáo hạn hôm nay":"Đã đến hạn";
+}
 const fmt = new Intl.NumberFormat("vi-VN");
 export const money=(n:number)=>fmt.format(n)+" ₫";
 export const signed=(n:number)=>(n<0?"−":n>0?"+":"")+money(Math.abs(n));

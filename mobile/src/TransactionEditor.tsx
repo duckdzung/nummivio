@@ -17,7 +17,7 @@ import {MoneyPad,useMoneyCalculator} from "./MoneyInput";
 import {CalendarField} from "./Calendar";
 import {CategorySheet} from "./CategorySheet";
 import {WalletEditor} from "./WalletEditor";
-import {money,makeIndex,balanceAfterAdjustment,isoLocal,validDate,kindNames,shortDate,recentLeaves,walletKinds,type Wallet,type Category,type Tx,type Books,type DraftRoute} from "./ledger";
+import {spendable,money,makeIndex,balanceAfterAdjustment,isoLocal,validDate,kindNames,shortDate,recentLeaves,walletKinds,type Wallet,type Category,type Tx,type Books,type DraftRoute} from "./ledger";
 
 type Panel="category"|"childNew"|"source"|"target"|"walletNew"|"discard"|null;
 export type EditResult={message:string;review?:Tx};
@@ -31,7 +31,7 @@ export function TransactionEditor({api,books,route,resume,onDraft,onClose,onSave
   const [extraWallets,EW]=useState<Wallet[]>([]),[extraCats,EC]=useState<Category[]>([]);
   const merge=<T extends {id:string},>(a:T[],b:T[])=>Array.from(new Map(a.concat(b).map(x=>[x.id,x])).values());
   const data=useMemo(()=>({...books,wallets:merge(books.wallets,extraWallets),categories:merge(books.categories,extraCats)}),[books,extraWallets,extraCats]);
-  const index=useMemo(()=>makeIndex(data),[data]), active=data.wallets.filter(w=>!w.archived);
+  const index=useMemo(()=>makeIndex(data),[data]), active=data.wallets.filter(spendable);
   const [initial]=useState(()=>({kind:old?.type||route.kind||"EXPENSE",digits:old?String(Math.abs(old.amount)):"",neg:!!old&&old.amount<0,source:old?.walletId||route.walletId||data.transactions.find(t=>t.type===(route.kind||"EXPENSE")&&active.some(w=>w.id===t.walletId))?.walletId||active[0]?.id||"",target:old?.toWalletId||"",category:old?.categoryId||"",date:old?.date||route.date||isoLocal(),note:old?.note||"",tagIds:old?.tagIds||[]}));
   const [kind,K]=useState((resume||initial).kind),[digits,D]=useState((resume||initial).digits),[neg,N]=useState((resume||initial).neg),[source,W]=useState((resume||initial).source),[target,T]=useState((resume||initial).target),[category,C]=useState((resume||initial).category),[date,A]=useState((resume||initial).date),[note,F]=useState((resume||initial).note);
   const noteColumns=Math.max(14,Math.floor((Math.min(availableWidth,contentWidth)-96)/(8*dimensions.fontScale)));

@@ -48,7 +48,10 @@ public interface Catalog {
       Integer rateBps,
       Integer termMonths,
       LocalDate startDate,
-      LocalDate maturityDate) {}
+      LocalDate maturityDate,
+      Long principal,
+      LocalDate closedDate,
+      Long actualInterest) {}
 
   record CategoryView(
       UUID id, String name, String type, String icon, UUID parentId, boolean archived) {}

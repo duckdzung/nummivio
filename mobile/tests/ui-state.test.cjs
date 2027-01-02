@@ -405,14 +405,20 @@ test("CSV preview identifies the unavailable category without exposing IDs",()=>
 });
 
 test("savings helpers clamp month ends and estimate interest",()=>{
- const {addMonths,projectedInterest}=load("ledger");
+ const {addMonths,projectedInterest,spendable,termStatus}=load("ledger");
  assert.equal(addMonths("2027-01-31",1),"2027-02-28");
  assert.equal(addMonths("2028-01-31",1),"2028-02-29");
  assert.equal(addMonths("2027-01-02",12),"2028-01-02");
  assert.equal(addMonths("2027-11-15",3),"2028-02-15");
- const book={id:"w",name:"Sổ",type:"SAVINGS",balance:100000000,openingBalance:100000000,archived:false,rateBps:470,termMonths:12};
+ const book={type:"SAVINGS",principal:100000000,balance:0,archived:false,rateBps:470,termMonths:12};
  assert.equal(projectedInterest(book),4700000);
- assert.equal(projectedInterest({...book,balance:0}),0);
+ assert.equal(projectedInterest({...book,principal:5000,rateBps:1}),1);
+ assert.equal(spendable(book),false);
+ assert.equal(spendable({type:"BANK",archived:true}),false);
+ assert.equal(spendable({type:"CASH",archived:false}),true);
+ assert.equal(termStatus("2028-03-01","2028-02-28"),"Còn 2 ngày");
+ assert.equal(termStatus("2028-03-01","2028-03-01"),"Đáo hạn hôm nay");
+ assert.equal(termStatus("2028-03-01","2028-03-02"),"Đã đến hạn");
  assert.equal(projectedInterest({...book,rateBps:null}),0);
  assert.equal(projectedInterest({id:"w",name:"x",type:"CASH",balance:5,openingBalance:0,archived:false}),0);
 });

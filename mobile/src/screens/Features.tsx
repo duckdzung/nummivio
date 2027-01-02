@@ -8,7 +8,7 @@ import {SelectField,SelectionSheet} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {DayGroup} from "../TransactionRows";
 import {zoneChoices,zoneId,zoneName} from "../timezones";
-import {categoryIndex,searchWords,makeIndex,groupDays,sortTx,type Books,type Category as Cat} from "../ledger";
+import {spendable,categoryIndex,searchWords,makeIndex,groupDays,sortTx,type Books,type Category as Cat} from "../ledger";
 import {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries} from "../reportLedger";
 import React, { useEffect, useRef, useState } from "react";
 import {Keyboard,Platform,ScrollView,View,useWindowDimensions} from "react-native";
@@ -633,10 +633,11 @@ function RuleForm({api,rule,cats:originalCats,wallets,close,saved}:{api:ApiClien
   const prev=rule?.transaction,unknown=!!prev&&!["EXPENSE","INCOME"].includes(prev.type);
   const [type,T]=useState<NormalType>(prev?.type==="INCOME"?"INCOME":"EXPENSE");
   const [sum,V]=useState(prev?String(prev.amount):""),[note,N]=useState(prev?.note||"");
-  const [cat,C]=useState(prev?.categoryId||""),[wallet,W]=useState(prev?.walletId||(wallets.filter(w=>!w.archived).length===1?wallets.find(w=>!w.archived)!.id:""));
+  const availableWallets=wallets.filter(spendable);
+  const [cat,C]=useState(prev?.categoryId||""),[wallet,W]=useState(prev?.walletId||(availableWallets.length===1?availableWallets[0].id:""));
   const [day,D]=useState(rule?.nextDate||iso()),[frequency,K]=useState<Frequency>(rule?.frequency||"MONTHLY");
   const a=useAction(),{touch,cancel,ask,dialog}=useFormExit(exit,a.busy);
-  const availableWallets=wallets.filter(w=>!w.archived),historicalWallet=wallets.find(w=>w.id===wallet);
+  const historicalWallet=wallets.find(w=>w.id===wallet);
   const index=categoryIndex(cats),validCat=index.accepts({id:cat,kind:type});
   const categoryText=index.historyLabel(cat)||"Chọn danh mục";
   const templateChanged=!prev||type!==prev.type||sum!==String(prev.amount)||note!==(prev.note||"")||cat!==(prev.categoryId||"")||wallet!==prev.walletId;
@@ -696,7 +697,7 @@ type ImportLine={line:number;category?:string;error?:string;skip?:boolean;data?:
 function readPreview(raw:string,cats:Cat[],wallets:Wallet[],tags:Tag[],known:Set<string>):ImportLine[]{
   const rows=csvRead(raw.replace(/^\uFEFF/,""));if(rows.shift()?.join(",")!==columns.join(","))throw Error("Đây không phải tệp CSV xuất từ Nummivio. Mở Xuất giao dịch để lấy tệp đúng định dạng.");
   const indexByCategory=categoryIndex(cats);
-  const seen=new Set<string>(),checkWallet=(id:string)=>wallets.some(w=>w.id===id&&!w.archived);
+  const seen=new Set<string>(),checkWallet=(id:string)=>wallets.some(w=>w.id===id&&spendable(w));
   return rows.map((row,index)=>{
     const line=index+2;
     try{

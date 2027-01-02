@@ -3,7 +3,7 @@ import {SelectField,type SelectOption} from "../Selection";
 import {RouteSwitcher} from "../motion";
 import {EntryRow,DayTitle,DayFooter,type Group} from "../TransactionRows";
 import {DraggableEntry,LedgerDragScroll,useTransactionReorder} from "../TransactionReorder";
-import type {TransactionPosition} from "../transactionOrder";
+import type {MoveTransaction} from "../transactionOrder";
 import {DraxProvider} from "react-native-drax";
 import React,{useMemo,useState,useEffect,useRef} from "react";
 import {View,SectionList,ScrollView,RefreshControl,useWindowDimensions,Keyboard} from "react-native";
@@ -222,7 +222,7 @@ export function Auth({ api,sessionMessage,sessionSuccess }: { api: ApiClient;ses
   );
 }
 type Shared={books:Books;onEdit:(route:DraftRoute)=>void;onRefresh:()=>void;refreshing:boolean;active:boolean};
-type LedgerProps=Shared & {onSettings?:()=>void;onMove:(id:string,position:TransactionPosition)=>Promise<boolean>;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
+type LedgerProps=Shared & {onSettings?:()=>void;onMove:MoveTransaction;onDateContext:(day?:string|null)=>void;onCalendarModeChange?:(isCalendar:boolean)=>void;revealTx?:Tx;onRevealDone?:()=>void};
 function Total({n,size=font.total,emphasis=false}:{n:number;size?:number;emphasis?:boolean}){const c=useTheme();return <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={.6} style={{fontWeight:emphasis?"600":"500",fontSize:size,letterSpacing:-1.15,fontVariant:["tabular-nums"],color:c.ink}}>{money(n)}</Text>;}
 type Filters={kind:string;wallet:string;category:string};
 const blankFilters:Filters={kind:"",wallet:"",category:""};

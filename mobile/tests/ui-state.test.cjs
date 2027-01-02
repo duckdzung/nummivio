@@ -78,7 +78,7 @@ test("manual order stays within its date and new entries remain at the top of th
   assert.deepEqual(sortTx(ranked).map(t=>t.id),["next","b","a"]);
   assert.deepEqual(withEntry(ranked,{id:"new",date:day,sortOrder:null}).map(t=>t.id),["next","new","b","a"]);
 });
-const {dropPosition,slotShift}=load("transactionOrder");
+const {dropPosition,placeInDay,slotShift}=load("transactionOrder");
 test("drop uses the actual row midpoint and only a changed gap in the source day",()=>{
   const date="2027-01-01";
   const first={id:"first",date,index:0},source={id:"source",date,index:1},last={id:"last",date,index:2};
@@ -95,6 +95,18 @@ test("the drop slot moves only rows between the source and the gap, by the lifte
   const source=rows[2],height=97;
   assert.deepEqual(rows.map(row=>slotShift({slot:{source,gap:1,height},row})),[0,97,0,0,0,0]);
   assert.deepEqual(rows.map(row=>slotShift({slot:{source,gap:5,height},row})),[0,0,0,-97,-97,0]);
+});
+
+test("the landed day uses the drop order without replacing its transaction objects",()=>{
+  const first={id:"first"},source={id:"source"},last={id:"last"};
+  const day=[first,source,last];
+  const up=placeInDay(day,source,{anchorId:first.id,placement:"BEFORE"});
+  const down=placeInDay(day,source,{anchorId:last.id,placement:"AFTER"});
+  assert.deepEqual(up,[source,first,last]);
+  assert.deepEqual(down,[first,last,source]);
+  assert.equal(up[0],source);
+  assert.equal(down[1],last);
+  assert.deepEqual(day,[first,source,last]);
 });
 const {reportPeriodEntries,reportDrilldownEntries,budgetPeriodEntries}=load("reportLedger");
 const {reportChartColors}=load("reportChartColors");

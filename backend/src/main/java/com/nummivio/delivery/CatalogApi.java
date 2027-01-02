@@ -10,6 +10,7 @@ import com.nummivio.application.Catalog.Tag;
 import com.nummivio.application.Catalog.TagView;
 import com.nummivio.application.Catalog.Wallet;
 import com.nummivio.application.Catalog.WalletView;
+import com.nummivio.application.Savings;
 import java.security.Principal;
 import java.util.List;
 import java.util.UUID;
@@ -28,9 +29,21 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1")
 public class CatalogApi {
   private final Catalog catalog;
+  private final Savings savings;
 
-  public CatalogApi(Catalog catalog) {
+  public CatalogApi(Catalog catalog, Savings savings) {
     this.catalog = catalog;
+    this.savings = savings;
+  }
+
+  @PostMapping("/savings")
+  WalletView open(Principal principal, @RequestBody Savings.Open body) {
+    return savings.open(ownerId(principal), body);
+  }
+
+  @PostMapping("/savings/{id}/close")
+  WalletView close(Principal principal, @PathVariable UUID id, @RequestBody Savings.Close body) {
+    return savings.close(ownerId(principal), id, body);
   }
 
   @GetMapping("/wallets")

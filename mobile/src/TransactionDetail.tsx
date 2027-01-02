@@ -46,7 +46,9 @@ export function TransactionDetail({api,books,tx,onBack,onEdit,onDeleted,onMove}:
       </Pressable>}
       {!!error&&<Text accessibilityRole="alert" style={{color:c.danger,paddingVertical:12}}>{error}</Text>}
     </ScrollView>
-    <View style={{paddingHorizontal:20,paddingVertical:10,flexDirection:"row",gap:space.sm}}><Pressable ref={deleteButton} accessibilityRole="button" accessibilityLabel="Xóa giao dịch" disabled={!!busy} onPress={()=>{if(undoable)void remove();else M("delete");}} style={{width:48,minHeight:48,borderWidth:1,borderColor:c.controlBorder,borderRadius:radius.control,alignItems:"center",justifyContent:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Btn title={busy==="delete"?"Đang xóa…":"Chỉnh sửa"} icon="edit" primary disabled={!!busy} onPress={onEdit}/></View></View>
+    {tx.interestFor||source?.type==="SAVINGS"||target?.type==="SAVINGS"
+      ?<Words muted style={{padding:space.lg}}>Giao dịch thuộc sổ tiết kiệm, không thể sửa hoặc xóa riêng.</Words>
+      :<View style={{paddingHorizontal:20,paddingVertical:10,flexDirection:"row",gap:space.sm}}><Pressable ref={deleteButton} accessibilityRole="button" accessibilityLabel="Xóa giao dịch" disabled={!!busy} onPress={()=>{if(undoable)void remove();else M("delete");}} style={{width:48,minHeight:48,borderWidth:1,borderColor:c.controlBorder,borderRadius:radius.control,alignItems:"center",justifyContent:"center"}}><Icon name="trash" color={c.danger} size={22}/></Pressable><View style={{flex:1}}><Btn title={busy==="delete"?"Đang xóa…":"Chỉnh sửa"} icon="edit" primary disabled={!!busy} onPress={onEdit}/></View></View>}
     {menu==="delete"&&<Confirm title="Xóa giao dịch?" detail="Ví hoặc danh mục của khoản này đã lưu trữ nên không thể hoàn tác. Số dư và báo cáo sẽ được cập nhật." confirm="Xóa giao dịch" danger cancel={closeMenu} action={()=>void remove()}/>}
     {menu==="position"&&<BottomSheet title="Đổi vị trí trong ngày" onClose={closeMenu}>
       <ActionRow label="Lên một dòng" disabled={!above} onPress={()=>void move(above,"BEFORE")} endIcon={null}/>

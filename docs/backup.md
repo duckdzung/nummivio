@@ -7,10 +7,10 @@
 Top-level JSON: `{version:1,wallets:[],categories:[],tags:[],transactions:[],transactionTags:[],budgets:[],goals:[],contributions:[],recurring:[]}`.
 
 Arrays contain:
-- wallets: id, name, type, openingBalance, icon, archived, plus optional savings details bankName, rateBps (annual basis points), termMonths, startDate, maturityDate; details are rejected on non-SAVINGS wallets and validated like the API. Older snapshots without them stay valid; older servers ignore these fields.
+- wallets: id, name, type, openingBalance, icon, archived. SAVINGS terms also require bankName, rateBps, termMonths, startDate, maturityDate, principal and openRequestId. Closed terms require closeRequestId, closedDate and actualInterest. Restore checks funding, principal payout, interest and renewal links before replacement. Older ordinary wallets remain valid; legacy SAVINGS snapshots without term records are rejected.
 - categories: id, name, type, icon, parentId, archived
 - tags: id, name
-- transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt, optional sortOrder
+- transactions: id, type, amount, walletId, toWalletId, categoryId, date, note, clientRequestId, createdAt, optional sortOrder and interestFor (settled term ID, remapped on restore)
 - transactionTags: transactionId, tagId
 - budgets: present only in older backups. Restore converts each legacy one-month budget into a plan whose single one-month term preserves the original month, limit and categories; an unnamed singleton keeps its category name/icon, otherwise plain defaults are used. Explicit invalid name/icon values fail validation before the ledger is replaced. New exports emit an empty `budgets` array.
 - goals: id, name, targetAmount, targetDate, icon

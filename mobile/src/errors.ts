@@ -16,6 +16,8 @@ function inContext(text:string,context:ErrorContext){
   return "";
 }
 const rules:[RegExp,string][]=[
+  [/insufficient wallet balance/i,"Ví nguồn không đủ tiền. Chọn ví khác hoặc giảm số tiền gửi."],
+  [/deposit already processed/i,"Sổ đã được xử lý. Tải lại danh sách để xem kết quả."],
   [/network request failed|failed to fetch|networkerror|timed?\s*out|timeout|load failed|econnreset/i,"Không kết nối được. Kiểm tra mạng rồi thử lại."],
   [/too many requests|\(429\)/i,"Bạn thao tác quá nhanh. Đợi một lát rồi thử lại."],
   [/update or pause the recurring rule first/i,"Tạm dừng hoặc đổi danh mục của lịch định kỳ đang dùng trước."],

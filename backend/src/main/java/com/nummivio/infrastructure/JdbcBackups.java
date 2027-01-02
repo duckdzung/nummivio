@@ -47,7 +47,9 @@ class JdbcBackups implements BackupStore {
             """
             select id,name,type,opening_balance as "openingBalance",icon,archived,
                    bank_name as "bankName",rate_bps as "rateBps",term_months as "termMonths",
-                   start_date as "startDate",maturity_date as "maturityDate"
+                   start_date as "startDate",maturity_date as "maturityDate",principal,
+                   open_request_id as "openRequestId",close_request_id as "closeRequestId",
+                   closed_date as "closedDate",actual_interest as "actualInterest"
             from wallets where user_id=?
             """,
             Wallet.class),
@@ -63,7 +65,7 @@ class JdbcBackups implements BackupStore {
             """
             select id,type,amount,wallet_id as "walletId",to_wallet_id as "toWalletId",
                    category_id as "categoryId",date,note,client_request_id as "clientRequestId",
-                   created_at as "createdAt",sort_order as "sortOrder"
+                   created_at as "createdAt",sort_order as "sortOrder",interest_for as "interestFor"
             from transactions where user_id=?
             """,
             Transaction.class),
@@ -168,8 +170,9 @@ class JdbcBackups implements BackupStore {
     for (var wallet : snapshot.wallets()) {
       db.update(
           "insert into wallets(id,user_id,name,type,opening_balance,icon,archived,"
-                  + "bank_name,rate_bps,term_months,start_date,maturity_date)"
-                  + " values(?,?,?,?,?,?,?,?,?,?,?,?)",
+                  + "bank_name,rate_bps,term_months,start_date,maturity_date,principal,"
+                  + "open_request_id,close_request_id,closed_date,actual_interest)"
+                  + " values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           wallet.id(),
           owner,
           wallet.name(),
@@ -181,7 +184,12 @@ class JdbcBackups implements BackupStore {
           wallet.rateBps(),
           wallet.termMonths(),
           wallet.startDate(),
-          wallet.maturityDate());
+          wallet.maturityDate(),
+          wallet.principal(),
+          wallet.openRequestId(),
+          wallet.closeRequestId(),
+          wallet.closedDate(),
+          wallet.actualInterest());
     }
     for (var category : snapshot.categories()) {
       db.update(
@@ -212,8 +220,8 @@ class JdbcBackups implements BackupStore {
       db.update(
           """
           insert into transactions(id,user_id,type,amount,wallet_id,to_wallet_id,category_id,date,note,
-                                    client_request_id,created_at,sort_order)
-          values(?,?,?,?,?,?,?,?,?,?,?,?)
+                                    client_request_id,created_at,sort_order,interest_for)
+          values(?,?,?,?,?,?,?,?,?,?,?,?,?)
           """,
           tx.id(),
           owner,
@@ -226,7 +234,8 @@ class JdbcBackups implements BackupStore {
           tx.note(),
           tx.clientRequestId(),
           OffsetDateTime.ofInstant(tx.createdAt(), ZoneOffset.UTC),
-          tx.sortOrder());
+          tx.sortOrder(),
+          tx.interestFor());
     }
     for (var link : snapshot.transactionTags()) {
       db.update(

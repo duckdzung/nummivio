@@ -25,11 +25,15 @@ support was added must authorize once more to receive a refresh token.
 ## Tools
 
 `tools/list` returns the input schema and description for each available tool.
-The surface corresponds to 43 operations in the [REST API](api-contract.md):
-profile, catalog, transactions, recurring entries, budgets, goals,
+The surface corresponds to 45 operations in the [REST API](api-contract.md):
+profile, catalog, term deposits, transactions, recurring entries, budgets, goals,
 contributions, reports, backup and Android updates. Read-only connections list
 fewer tools. Creating a transaction requires a `clientRequestId`; use the same
 ID when retrying the same transaction. Amounts are integer VND.
+
+Use `open_savings` and `close_savings` with write access and a stable `clientRequestId`
+per operation. Confirm actual interest, including zero, before settling or renewing.
+Ordinary wallet and transaction writes cannot modify a term.
 
 `move_transaction` requires write access. Supply `id`, `anchorId`, and `placement`
 (`BEFORE` or `AFTER`). Both entries must belong to the same date; the result lists

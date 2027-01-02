@@ -13,7 +13,7 @@ final class McpOperations {
   private static final Map<String, Object> MONEY = Map.of("type", "integer", "description", "Integer amount in VND");
   private static final Map<String, Object> BOOLEAN = Map.of("type", "boolean");
   private static final Map<String, Object> UUIDS = Map.of("type", "array", "items", UUID);
-  private static final Map<String, Object> WALLET_TYPE = choices("CASH", "BANK", "E_WALLET", "SAVINGS", "OTHER");
+  private static final Map<String, Object> WALLET_TYPE = choices("CASH", "BANK", "E_WALLET", "OTHER");
   private static final Map<String, Object> RATE_BPS =
       Map.of("type", "integer", "description", "Annual savings rate in basis points, e.g. 470 = 4.7%/year");
   private static final Map<String, Object> TERM_MONTHS =
@@ -38,7 +38,7 @@ final class McpOperations {
   record Operation(String method, String path, String name, String description,
                    Map<String, Object> body, String appAction) {
     boolean readOnly() { return method.equals("GET"); }
-    boolean destructive() { return !readOnly() && !method.equals("POST") || "restore_backup".equals(name); }
+    boolean destructive() { return !readOnly() && !method.equals("POST") || "restore_backup".equals(name) || "close_savings".equals(name); }
   }
 
   static final List<Operation> TOOLS = List.of(
@@ -48,14 +48,19 @@ final class McpOperations {
       handoff("DELETE", "/me", "delete_account", "Open Nummivio to confirm permanent account deletion.",
           "Open Settings in Nummivio to confirm account deletion."),
       get("/wallets", "list_wallets", "List wallets and their balances in VND."),
-      write("POST", "/wallets", "create_wallet", "Create a wallet with an optional opening balance. SAVINGS wallets take optional deposit details: bankName, rateBps, termMonths, startDate and maturityDate.",
-          body(Map.of("name", STRING, "type", WALLET_TYPE, "openingBalance", MONEY, "icon", STRING,
-              "bankName", nullable(STRING), "rateBps", nullable(RATE_BPS), "termMonths", nullable(TERM_MONTHS),
-              "startDate", nullable(DATE), "maturityDate", nullable(DATE)), "name", "type")),
-      write("PATCH", "/wallets/{id}", "update_wallet", "Rename, reclassify, or archive a wallet. SAVINGS wallets take optional deposit details: bankName, rateBps, termMonths, startDate and maturityDate.",
-          body(Map.of("name", STRING, "type", WALLET_TYPE, "icon", STRING, "archived", BOOLEAN,
-              "bankName", nullable(STRING), "rateBps", nullable(RATE_BPS), "termMonths", nullable(TERM_MONTHS),
-              "startDate", nullable(DATE), "maturityDate", nullable(DATE)))),
+      write("POST", "/wallets", "create_wallet", "Create an ordinary wallet with an optional opening balance.",
+          body(Map.of("name", STRING, "type", WALLET_TYPE, "openingBalance", MONEY, "icon", STRING), "name", "type")),
+      write("PATCH", "/wallets/{id}", "update_wallet", "Rename, reclassify, or archive an ordinary wallet.",
+          body(Map.of("name", STRING, "type", WALLET_TYPE, "icon", STRING, "archived", BOOLEAN))),
+      write("POST", "/savings", "open_savings", "Record a deposit from sourceWalletId, or set existing=true without a source for untracked funds. Reuse clientRequestId on retry.",
+          body(Map.of("name", STRING, "bankName", STRING, "principal", MONEY, "rateBps", RATE_BPS,
+              "termMonths", TERM_MONTHS, "startDate", DATE, "existing", BOOLEAN,
+              "sourceWalletId", nullable(UUID), "clientRequestId", UUID),
+              "name", "bankName", "principal", "rateBps", "termMonths", "startDate", "existing", "clientRequestId")),
+      write("POST", "/savings/{id}/close", "close_savings", "Record confirmed interest and settle to destinationWalletId. Renewal requires maturity date and new terms; omit destination only for RENEW_ALL. Reuse clientRequestId on retry.",
+          body(Map.of("action", choices("SETTLE", "RENEW_PRINCIPAL", "RENEW_ALL"), "date", DATE,
+              "actualInterest", MONEY, "destinationWalletId", nullable(UUID), "rateBps", RATE_BPS,
+              "termMonths", TERM_MONTHS, "clientRequestId", UUID), "action", "date", "actualInterest", "clientRequestId")),
       get("/categories", "list_categories", "List income and expense categories, including groups."),
       write("POST", "/categories", "create_category", "Create an income or expense category.",
           body(Map.of("name", STRING, "type", CATEGORY_TYPE, "icon", STRING, "parentId", nullable(UUID)), "name", "type")),

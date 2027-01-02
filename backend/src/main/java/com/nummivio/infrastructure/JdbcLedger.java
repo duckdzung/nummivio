@@ -35,7 +35,7 @@ public class JdbcLedger implements LedgerStore {
 
   private static final String POSTINGS =
       """
-      select t.id,t.type,t.amount,t.wallet_id,t.to_wallet_id,t.category_id,t.date,t.note,t.created_at,t.sort_order,
+      select t.id,t.type,t.amount,t.wallet_id,t.to_wallet_id,t.category_id,t.date,t.note,t.created_at,t.sort_order,t.interest_for,
              (select string_agg(tag_id::text,',' order by tag_id)
               from transaction_tags where transaction_id=t.id) as tags
       from transactions t where t.user_id=?
@@ -59,7 +59,8 @@ public class JdbcLedger implements LedgerStore {
             row.getString("note"),
             row.getTimestamp("created_at"),
             tagIds,
-            row.getObject("sort_order", Integer.class));
+            row.getObject("sort_order", Integer.class),
+            row.getObject("interest_for", UUID.class));
       };
 
   private static ResponseStatusException missing() {
@@ -242,16 +243,20 @@ public class JdbcLedger implements LedgerStore {
     var result =
         db.query(
             """
-            select type,amount,wallet_id,to_wallet_id,category_id
-            from transactions where user_id=? and id=? for update
+            select type,amount,wallet_id,to_wallet_id,category_id,interest_for is not null or exists(
+              select 1 from wallets w where w.user_id=t.user_id and w.type='SAVINGS'
+                and w.id in (t.wallet_id,t.to_wallet_id)) as protected
+            from transactions t where user_id=? and id=? for update
             """,
-            (r, i) ->
-                new Posted(
+            (r, i) -> {
+              if (r.getBoolean("protected")) throw new IllegalArgumentException("Deposit posting");
+              return new Posted(
                     r.getString(1),
                     r.getLong(2),
                     r.getObject(3, UUID.class),
                     r.getObject(4, UUID.class),
-                    r.getObject(5, UUID.class)),
+                    r.getObject(5, UUID.class));
+            },
             owner,
             id);
     if (result.isEmpty()) throw missing();
@@ -293,7 +298,7 @@ public class JdbcLedger implements LedgerStore {
     args.addAll(ids);
     List<Boolean> archived =
         db.query(
-            "select archived from wallets where user_id=? and id in ("
+            "select archived from wallets where user_id=? and type<>'SAVINGS' and id in ("
                 + String.join(",", Collections.nCopies(ids.size(), "?"))
                 + ") order by id for share",
             (r, i) -> r.getBoolean(1),
@@ -308,7 +313,7 @@ public class JdbcLedger implements LedgerStore {
 
   @Override
   public void delete(UUID owner, UUID id) {
-    JdbcCategoryTree.lockForValidation(db, owner);
+    lockPosted(owner, id);
     if (db.update("delete from transactions where user_id=? and id=?", owner, id) == 0)
       throw missing();
   }

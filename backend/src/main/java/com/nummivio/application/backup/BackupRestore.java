@@ -11,6 +11,7 @@ import com.nummivio.application.backup.BackupSnapshot.Tag;
 import com.nummivio.application.backup.BackupSnapshot.Transaction;
 import com.nummivio.application.backup.BackupSnapshot.TransactionTag;
 import com.nummivio.application.backup.BackupSnapshot.Wallet;
+import com.nummivio.application.Savings;
 import com.nummivio.domain.BudgetIdentity;
 import com.nummivio.domain.BudgetScope;
 import com.nummivio.domain.BudgetTimeline;
@@ -110,6 +111,7 @@ final class BackupRestore {
   }
 
   private BackupSnapshot remap(BackupSnapshot source) {
+    validateDeposits(source);
     return new BackupSnapshot(
         source.version(),
         source.wallets().stream().map(this::wallet).toList(),
@@ -128,12 +130,6 @@ final class BackupRestore {
   private Wallet wallet(Wallet wallet) {
     var type = required(wallet.type());
     if (wallet.hasSavings() && !"SAVINGS".equals(type)) throw invalid();
-    if (wallet.rateBps() != null && (wallet.rateBps() < 0 || wallet.rateBps() > 2000)
-        || wallet.termMonths() != null && (wallet.termMonths() < 1 || wallet.termMonths() > 120)
-        || wallet.startDate() != null
-            && wallet.maturityDate() != null
-            && wallet.maturityDate().isBefore(wallet.startDate()))
-      throw invalid();
     return new Wallet(
         id(wallets, wallet.id()),
         name(wallet.name()),
@@ -145,7 +141,69 @@ final class BackupRestore {
         wallet.rateBps(),
         wallet.termMonths(),
         wallet.startDate(),
-        wallet.maturityDate());
+        wallet.maturityDate(),
+        wallet.principal(),
+        wallet.openRequestId(),
+        wallet.closeRequestId(),
+        wallet.closedDate(),
+        wallet.actualInterest());
+  }
+
+  private boolean deposit(UUID id) {
+    return id != null && "SAVINGS".equals(required(originalWallets.get(id)).type());
+  }
+
+  // A term has at most one funding transfer, one principal payout and one interest credit.
+  private void validateDeposits(BackupSnapshot source) {
+    Map<UUID, Transaction> funding = new HashMap<>(), payout = new HashMap<>(), interest = new HashMap<>();
+    Map<UUID, UUID> openings = new HashMap<>(), closings = new HashMap<>();
+    for (var tx : source.transactions()) {
+      if (tx.interestFor() != null) {
+        if (!deposit(tx.interestFor()) || !"INCOME".equals(tx.type())
+            || interest.put(tx.interestFor(), tx) != null) throw invalid();
+      } else if (deposit(tx.walletId())) {
+        if (!"TRANSFER".equals(tx.type()) || payout.put(tx.walletId(), tx) != null) throw invalid();
+      }
+      if (deposit(tx.toWalletId()) && funding.put(tx.toWalletId(), tx) != null) throw invalid();
+    }
+    for (var w : source.wallets()) {
+      if (!deposit(w.id())) continue;
+      var in = funding.get(w.id());
+      var out = payout.get(w.id());
+      var credit = interest.get(w.id());
+      var term = new Savings.Open(w.openRequestId(), w.name(), w.bankName(), w.principal(),
+          w.rateBps(), w.termMonths(), w.startDate(), in == null, in == null ? null : in.walletId());
+      if (openings.put(term.clientRequestId(), w.id()) != null
+          || !term.startDate().plusMonths(term.termMonths()).equals(w.maturityDate())
+          || required(w.openingBalance()) != (in == null ? term.principal() : 0L)
+          || in != null && !term.startDate().equals(in.date())) throw invalid();
+      long funded = in == null ? w.openingBalance() : positive(in.amount());
+      if (in != null && deposit(in.walletId())) {
+        var previous = originalWallets.get(in.walletId());
+        if (!term.clientRequestId().equals(previous.closeRequestId())
+            || !term.startDate().equals(previous.maturityDate())) throw invalid();
+        var capitalized = interest.get(previous.id());
+        if (capitalized != null && w.id().equals(capitalized.walletId()))
+          funded += positive(capitalized.amount());
+      }
+      if (funded != term.principal() || required(w.archived()) != (out != null)) throw invalid();
+      if (out == null) {
+        if (w.closedDate() != null || w.closeRequestId() != null || w.actualInterest() != null
+            || credit != null) throw invalid();
+        continue;
+      }
+      if (closings.put(required(w.closeRequestId()), required(out.toWalletId())) != null
+          || required(w.closedDate()).isBefore(term.startDate()) || !w.closedDate().equals(out.date())
+          || !term.principal().equals(out.amount())
+          || required(w.actualInterest()) != (credit == null ? 0L : positive(credit.amount())))
+        throw invalid();
+      if (credit != null && (!w.closedDate().equals(credit.date())
+          || !out.toWalletId().equals(credit.walletId())
+              && (!deposit(out.toWalletId()) || deposit(credit.walletId())))) throw invalid();
+    }
+    closings.forEach((key, target) -> {
+      if (openings.containsKey(key) && !target.equals(openings.get(key))) throw invalid();
+    });
   }
 
   private Category category(Category category) {
@@ -187,7 +245,8 @@ final class BackupRestore {
         entry.note(),
         tx.clientRequestId(),
         required(tx.createdAt()),
-        order);
+        order,
+        optionalId(wallets, tx.interestFor()));
   }
 
   private TransactionTag transactionTag(TransactionTag link) {
@@ -269,6 +328,7 @@ final class BackupRestore {
   private Rule rule(Rule rule) {
     boolean active = required(rule.active());
     var entry = required(rule.template());
+    if (deposit(entry.walletId()) || deposit(entry.toWalletId())) throw invalid();
     // Inactive templates can retain historical categories. An active rule must still be postable.
     if (entry.categoryId() != null && !hierarchy.accepts(entry.categoryId(), entry.type(), !active))
       throw invalid();

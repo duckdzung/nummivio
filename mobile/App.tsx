@@ -24,7 +24,7 @@ import type {MoveTransaction,TransactionPosition} from "./src/transactionOrder";
 import {randomUUID} from "./src/uuid";
 import {DesktopNav} from "./src/DesktopNav";
 import {GutterProvider,gutterFor,panelWidth,useDesktop,useSplit} from "./src/layout";
-import {sortTx,makeIndex,canRestore,withEntry,withoutEntry,isoLocal,dayDisplay,type Books,type DraftRoute,type Tx,type Category,type Wallet} from "./src/ledger";
+import {spendable,sortTx,makeIndex,canRestore,withEntry,withoutEntry,isoLocal,dayDisplay,type Books,type DraftRoute,type Tx,type Category,type Wallet} from "./src/ledger";
 
 type Tab="ledger"|"wallets"|"plan"|"reports";
 const tabs:readonly [Tab,IconName,string][]=[["ledger","ledger","Sổ"],["wallets","wallet","Ví"],["reports","reports","Báo cáo"],["plan","plan","Kế hoạch"]];
@@ -67,7 +67,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
   const setTab=(to:Tab)=>{if(to===tabRef.current)return;Keyboard.dismiss();N(null);tabRef.current=to;V(old=>old.has(to)?old:new Set([...old,to]));T(to);
   };
   const swipeBlock=useRef(false),swipe=useHorizontalSwipe({enabled:false,root:true,blocked:swipeBlock,onStep:step=>{const i=tabs.findIndex(t=>t[0]===tabRef.current)+step;if(i>=0&&i<tabs.length)setTab(tabs[i][0]);}});
-  const open=(r:DraftRoute)=>{Keyboard.dismiss();N(null);if(r.tx)DT(r.tx);else if(!books?.wallets.some(w=>!w.archived))ST(r);else E(r);};
+  const open=(r:DraftRoute)=>{Keyboard.dismiss();N(null);if(r.tx)DT(r.tx);else if(!books?.wallets.some(spendable))ST(r);else E(r);};
   const keepDraft=useCallback((route:DraftRoute,entry:EntryDraft|null)=>{if(entry)drafts.keep(owner,route,entry);else drafts.clear();},[owner,drafts]);
   const editing=useCallback((entry:EntryDraft|null)=>{unsaved.current=!!entry;if(edit)keepDraft(edit,entry);},[edit,keepDraft]);
   // A browser tab can be left without notice, and a page left open can fall behind another device.

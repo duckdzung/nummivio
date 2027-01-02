@@ -37,12 +37,20 @@ class BackupReader {
   private static void addLegacyFields(ObjectNode root) {
     if (!root.has("budgetPlans")) root.putArray("budgetPlans");
     if (!root.has("budgetPlanTerms")) root.putArray("budgetPlanTerms");
+    for (var row : root.path("wallets")) {
+      if (row instanceof ObjectNode wallet) {
+        for (var field : List.of("bankName", "rateBps", "termMonths", "startDate", "maturityDate",
+            "principal", "openRequestId", "closeRequestId", "closedDate", "actualInterest"))
+          if (!wallet.has(field)) wallet.putNull(field);
+      }
+    }
     for (var row : root.path("categories")) {
       if (row instanceof ObjectNode category && !category.has("parentId"))
         category.putNull("parentId");
     }
     for (var row : root.path("transactions")) {
       if (row instanceof ObjectNode transaction) {
+        if (!transaction.has("interestFor")) transaction.putNull("interestFor");
         var order = transaction.get("sortOrder");
         if (order == null) transaction.putNull("sortOrder");
         else if (!order.isNull() && (!order.isIntegralNumber() || !order.canConvertToInt()))

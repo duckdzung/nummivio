@@ -32,13 +32,19 @@ public record BackupSnapshot(
       Integer rateBps,
       Integer termMonths,
       LocalDate startDate,
-      LocalDate maturityDate) {
+      LocalDate maturityDate,
+      Long principal,
+      UUID openRequestId,
+      UUID closeRequestId,
+      LocalDate closedDate,
+      Long actualInterest) {
     public boolean hasSavings() {
       return bankName != null
           || rateBps != null
           || termMonths != null
           || startDate != null
-          || maturityDate != null;
+          || maturityDate != null || principal != null || openRequestId != null
+          || closeRequestId != null || closedDate != null || actualInterest != null;
     }
   }
 
@@ -58,7 +64,8 @@ public record BackupSnapshot(
       String note,
       UUID clientRequestId,
       Instant createdAt,
-      @JsonInclude(JsonInclude.Include.NON_NULL) Integer sortOrder) {}
+      @JsonInclude(JsonInclude.Include.NON_NULL) Integer sortOrder,
+      @JsonInclude(JsonInclude.Include.NON_NULL) UUID interestFor) {}
 
   public record TransactionTag(UUID transactionId, UUID tagId) {}
 

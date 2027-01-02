@@ -20,7 +20,7 @@ import {MotionProvider,MotionPresence,MotionGlyph,MotionMark,TabPager,useIsPrese
 import {AppText as Text,FontLoader,TypographyScope} from "./src/Typography";
 import {TransactionDetail} from "./src/TransactionDetail";
 import {TransactionEditor,type EditResult} from "./src/TransactionEditor";
-import type {TransactionPosition} from "./src/transactionOrder";
+import type {MoveTransaction,TransactionPosition} from "./src/transactionOrder";
 import {randomUUID} from "./src/uuid";
 import {DesktopNav} from "./src/DesktopNav";
 import {GutterProvider,gutterFor,panelWidth,useDesktop,useSplit} from "./src/layout";
@@ -86,7 +86,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
   const feedback=useCallback((message:string)=>{if(message.trim())N({message});},[]);
   const changed=useCallback((message?:string)=>{refresh();if(message)feedback(message);},[refresh,feedback]);
   const moving=useRef(false);
-  const moveTransaction=async(id:string,position:TransactionPosition,undoing=false)=>{
+  const moveTransaction:MoveTransaction=async(id,position,{undoing,afterLanding}={})=>{
     if(moving.current||!books)return false;
     const source=books.transactions.find(tx=>tx.id===id);
     if(!source)return false;
@@ -97,6 +97,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
     moving.current=true;
     try{
       const entries=await api.patch<Tx[]>("/transactions/"+id+"/position",position);
+      if(afterLanding)await afterLanding;
       const positions=new Map(entries.map(entry=>[entry.id,entry]));
       ++edits.current;
       B(b=>b&&{...b,transactions:sortTx(b.transactions.map(tx=>{
@@ -107,6 +108,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
       N({message:undoing?"Đã hoàn tác đổi vị trí.":"Đã đổi vị trí giao dịch.",undoPosition:!undoing&&original?{id,position:original}:undefined});
       return true;
     }catch(e){
+      if(afterLanding)await afterLanding;
       N({message:"Chưa đổi được thứ tự. "+errorMessage(e),undoPosition:undoing?{id,position}:undefined,failed:true});
       return false;
     }finally{moving.current=false;}
@@ -150,7 +152,7 @@ function Notebook({api,owner,drafts,onLogout,onSignedOutFeedback,settings,setSet
           <Icon name={notice.failed?"info":"check"} size={18} color={c.bg}/><Text style={{flex:1,color:c.bg,fontSize:font.small,fontWeight:"500",paddingVertical:9}}>{notice.message}</Text>
           {notice.review&&!detail&&<Pressable accessibilityRole="button" accessibilityLabel="Xem giao dịch vừa lưu" onPress={()=>open({tx:notice.review})} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>Xem lại</Text></Pressable>}
            {notice.undo&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác xóa giao dịch" accessibilityState={{disabled:restoring,busy:restoring}} disabled={restoring} onPress={()=>void restore(notice.undo!)} style={{minHeight:48,minWidth:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{restoring?"Đang hoàn tác…":notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
-           {notice.undoPosition&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác đổi vị trí" onPress={()=>void moveTransaction(notice.undoPosition!.id,notice.undoPosition!.position,true)} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
+           {notice.undoPosition&&<Pressable accessibilityRole="button" accessibilityLabel="Hoàn tác đổi vị trí" onPress={()=>void moveTransaction(notice.undoPosition!.id,notice.undoPosition!.position,{undoing:true})} style={{minHeight:48,justifyContent:"center",paddingHorizontal:5}}><Text style={{fontSize:font.small,color:c.bg,fontWeight:"600"}}>{notice.failed?"Thử lại":"Hoàn tác"}</Text></Pressable>}
           <Pressable accessibilityRole="button" accessibilityLabel="Ẩn thông báo" onPress={()=>N(null)} style={{width:48,height:48,justifyContent:"center",alignItems:"center"}}><Icon name="close" size={19} color={c.bg}/></Pressable>
         </View>}</MotionPresence>
       </View>
